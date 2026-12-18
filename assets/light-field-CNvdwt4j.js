@@ -1777,14 +1777,22 @@ ${N}
 // Foam grows into connected rafts first. Tiny caps break the film only
 // where it is thinning. Average the radiance of two advected films rather
 // than smearing cell coordinates across a chart reset or a steep roller.
-vec4 waRollFilm(vec2 q,float air,float pixel){
-  float m=log2(max(.001,pixel*256.));
+vec4 waRollScales(vec2 q,float m){
   float raft=read_waNoise(q*vec2(.48,.35),max(.0,m-1.42)).a;
   vec2 u=vec2(.78*q.x+.626*q.y,.78*q.y-.626*q.x);
   float thread=read_waNoise(u*vec2(1.37,2.24),max(.0,m+.59)).a;
   vec2 skin=q+vec2(.023*(thread-.5),.037*(raft-.5));
   float lace=read_waNoise(skin*4.68,max(.0,m+1.91)).a;
-  vec4 pores=read_waBubbles(skin*6.13,max(.0,m+2.49));
+  return vec4(raft,thread,lace,.0);
+}
+vec4 waRollPores(vec2 q,vec4 s,float m){
+  vec2 skin=q+vec2(.023*(s.y-.5),.037*(s.x-.5));
+  return read_waBubbles(skin*6.13,max(.0,m+2.49));
+}
+vec4 waRollCover(vec4 s,vec4 pores,float air){
+  float raft=s.x;
+  float thread=s.y;
+  float lace=s.z;
   float cracks=(raft-.5)*1.24+(thread-.5)*.88+(lace-.5)*.54;
   float stock=air*.84+cracks;
   float islands=smoothstep(.22,.82,stock);
@@ -1795,6 +1803,25 @@ vec4 waRollFilm(vec2 q,float air,float pixel){
   float cover=smoothstep(.006,.22,air)*opacity*bubbles;
   float scatter=.56+.32*raft+.32*thread+.35*lace+.21*pores.g-.18*hole;
   return vec4(cover,scatter,thread,lace);
+}
+vec4 waRollFilm(vec2 q,float air,float pixel){
+  float m=log2(max(.001,pixel*256.));
+  vec4 s=waRollScales(q,m);
+  return waRollCover(s,waRollPores(q,s,m),air);
+}
+// Exchange two material charts in the structure, ahead of the thresholds.
+// A mix of finished films shows both at once and reads as a frame step.
+vec4 waRollPair(vec2 q,vec2 r,float w,float air,float pixel){
+  float m=log2(max(.001,pixel*256.));
+  float v=1.-w;
+  float norm=1./sqrt(w*w+v*v);
+  vec4 a=waRollScales(q,m);
+  vec4 b=waRollScales(r,m);
+  vec4 mean=vec4(.5);
+  vec4 s=mean+((a-mean)*w+(b-mean)*v)*norm;
+  vec4 centre=vec4(.28,.231,.231,.569);
+  vec4 pores=centre+((waRollPores(q,a,m)-centre)*w+(waRollPores(r,b,m)-centre)*v)*norm;
+  return waRollCover(s,clamp(pores,vec4(.0),vec4(1.)),air);
 }
 // The HDR sheet stores a quarter-metre sector alongside the aeration.
 // The small remainder has enough precision even at a submerged lens.
@@ -2293,14 +2320,25 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   if(waDrift.x>.0||waDrift.z>.5)white=history.z*smoothstep(.35,.91,history.z);
   float foam=0.;
   if(white>.003&&curl<.5){
-    float a=fract(waClock.y);
-    float b=fract(a+.5);
-    vec2 warp=vec2(ripple.x,ripple.y)*.13;
-    vec2 first=materialPoint+warp-flow*((a-.5)*.81);
-    vec2 second=materialPoint+warp-flow*((b-.5)*.81);
-    float blend=abs(2.*a-1.);
-    float clump=mix(read_waNoise(first*.57,lod).a,read_waNoise(second*.57,lod).a,blend);
-    float bubbles=mix(read_waNoise(first*2.4,lod+1.).a,read_waNoise(second*2.4,lod+1.).a,blend);
+    // Three drifting samples whose weights keep a constant sum and energy.
+    // With two, both are stretched halfway through every change and the
+    // thresholds below turn that into a pulse of the whole tongue. Each
+    // pass reads a fresh piece of the pattern, or the foam plays a loop.
+    vec3 at=vec3(waClock.y)+vec3(.0,.33333333,.66666667);
+    vec3 turn=floor(at);
+    vec3 age=at-turn;
+    vec3 id=3.*(turn-128.*floor(turn/128.))+vec3(.0,1.,2.);
+    vec3 share=(vec3(1.)-cos(6.2831853*age))*.33333333;
+    float still=exp(-8.*dot(flow,flow));
+    vec2 warp=materialPoint+vec2(ripple.x,ripple.y)*.13;
+    vec2 first=warp-flow*((age.x-.5)*.81)+(1.-still)*(fract(id.x*vec2(.7548777,.5698403))-vec2(.5));
+    vec2 second=warp-flow*((age.y-.5)*.81)+(1.-still)*(fract(id.y*vec2(.7548777,.5698403))-vec2(.5));
+    vec2 third=warp-flow*((age.z-.5)*.81)+(1.-still)*(fract(id.z*vec2(.7548777,.5698403))-vec2(.5));
+    vec2 gain=inversesqrt(vec2(.5)+.5*still*exp(-length(flow)*vec2(3.4,14.3)));
+    float clump=dot(share,vec3(read_waNoise(first*.57,lod).a,read_waNoise(second*.57,lod).a,read_waNoise(third*.57,lod).a));
+    float bubbles=dot(share,vec3(read_waNoise(first*2.4,lod+1.).a,read_waNoise(second*2.4,lod+1.).a,read_waNoise(third*2.4,lod+1.).a));
+    clump=.493+gain.x*(clump-.493);
+    bubbles=.493+gain.y*(bubbles-.493);
     float crest=clamp(.5+.011*ripple.z,.0,1.);
     foam=smoothstep(.56,.94,white*.56+clump*.37+bubbles*.29+crest*.12)*min(1.,white*3.4);
     if(falling>.0)foam=mix(foam,atomized*min(1.,white*2.9),falling);
@@ -2328,17 +2366,18 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     if(beach<1.){
       float crown=max(arcCover,steep);
       if(crown<1.){
-        vec2 shift=vec2(.717,1.212);
-        vec4 oldA=waRollFilm(p-flow*((a-.5)*.81),white,width);
+        float turn=floor(waClock.y);
+        float later=floor(waClock.y+.5);
+        vec2 fresh=3.*fract(turn*vec2(.7548777,.5698403));
+        vec2 shift=vec2(.717,1.212)+3.*fract(later*vec2(.5698403,.7548777));
+        vec4 oldA=waRollFilm(p-flow*((a-.5)*.81)+fresh,white,width);
         vec4 oldB=waRollFilm(p-flow*((b-.5)*.81)+shift,white,width);
         film=mix(oldA,oldB,abs(2.*a-1.));
       }
       if(crown>.0)film=mix(film,waRollFilm(materialPoint,white,width),crown);
     }
     if(beach>.0){
-      vec4 washA=waRollFilm(p+parcels.xy,white,width);
-      vec4 washB=waRollFilm(p+parcels.zw+vec2(.717,1.212),white,width);
-      vec4 raft=mix(washB,washA,smoothstep(.11,.89,waWashState.y));
+      vec4 raft=waRollPair(p+parcels.xy,p+parcels.zw+vec2(.717,1.212),waWashState.y,white,width);
       if(steep>.0){
         vec2 lip=vec2(p.x,.27*p.y-(at.y-waEye.w));
         raft=mix(raft,waRollFilm(lip,white,width),steep);

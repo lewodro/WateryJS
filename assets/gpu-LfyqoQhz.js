@@ -1,4 +1,4 @@
-import"./three.core-BkCwB-2w.js";import{Ht as e}from"./three.webgpu-JlT9n-Db.js";import{Ct as t,Xc as n,_d as r,ad as i,gu as a,ji as o,lc as s,ld as c,pd as l,qu as u,sc as d,zd as f}from"./three.tsl-DNG-aDn0.js";import{D as p,E as m,S as h,_ as g,a as _,c as v,d as y,g as b,n as x,o as S,r as C,u as w,x as T}from"./light-field-DiZLP083.js";var E=`fn waterySurface(coord:vec2f,val_waPlume:vec4f,val_waPlumeBox:vec4f,val_waMistBox:vec4f,val_waJet0:vec4f,val_waMist0:vec4f,val_waJet1:vec4f,val_waMist1:vec4f,val_waJet2:vec4f,val_waMist2:vec4f,val_waJet3:vec4f,val_waMist3:vec4f,val_waJet4:vec4f,val_waMist4:vec4f,val_waJet5:vec4f,val_waMist5:vec4f,val_waJet6:vec4f,val_waMist6:vec4f,val_waJet7:vec4f,val_waMist7:vec4f,val_waSoilA:vec4f,val_waSoilB:vec4f,val_waLift0:vec4f,val_waLift1:vec4f,val_waLift2:vec4f,val_waLift3:vec4f,val_waLift4:vec4f,val_waLift5:vec4f,val_waSolar:vec4f,val_waLightA:vec4f,val_waLightB:vec4f,val_waLightC:vec4f,val_waTouch:vec4f,val_waBody0:vec4f,val_waMove0:vec4f,val_waBody1:vec4f,val_waMove1:vec4f,val_waBody2:vec4f,val_waMove2:vec4f,val_waBody3:vec4f,val_waMove3:vec4f,val_waDrift:vec4f,val_waFilter:vec4f,val_waPhase:vec4f,val_waTiles:vec4f,val_waBedTexel:vec4f,val_waPool:vec4f,val_waBankBounds:vec4f,val_waPort:vec4f,val_waDynamics:vec4f,val_waSurvey:vec4f,val_waVolume:vec4f,val_waOptions:vec4f,val_waMedium:vec4f,val_waBox0:vec4f,val_waBox1:vec4f,val_waBox2:vec4f,val_waBox3:vec4f,val_waPlane0:vec4f,val_waPlane1:vec4f,val_waPlane2:vec4f,val_waPlane3:vec4f,val_waReservoirDepth:vec4f,val_waCurrent0:vec4f,val_waCurrent1:vec4f,val_waCurrent2:vec4f,val_waCurrent3:vec4f,val_waOrigin:vec4f,val_waGrain:vec4f,val_waSection:vec4f,val_waInside:vec4f,val_waCut0:vec4f,val_waCut1:vec4f,val_waCut2:vec4f,val_waCut3:vec4f,val_waCutBed:vec4f,val_waEye:vec4f,val_waLens:vec4f,val_waClip:vec4f,val_waFrame:mat3x3f,val_waSun:vec4f,val_waTone:vec4f,val_waSky:vec4f,val_waLight:vec4f,val_waAir:vec4f,val_waOpt:vec4f,val_waMotion:vec4f,val_waClock:vec4f,val_waBounds:vec4f,val_waMap:vec4f,val_waBandA:vec4f,val_waBandB:vec4f,val_waBandC:vec4f,val_waHitA:vec4f,val_waHitB:vec4f,val_waHitC:vec4f,val_waHitD:vec4f,val_waHitE:vec4f,val_waHitF:vec4f,val_waShore0:vec4f,val_waShore1:vec4f,val_waShore2:vec4f,val_waShore3:vec4f,val_waShoreRange:vec4f,val_waShoreState:vec4f,val_waHollow0:vec4f,val_waHollow1:vec4f,val_waHollow2:vec4f,val_waHollow3:vec4f,val_waHollowLevel0:vec4f,val_waHollowLevel1:vec4f,val_waHollowLevel2:vec4f,val_waHollowLevel3:vec4f,val_waOccC0:vec4f,val_waOccU0:vec4f,val_waOccV0:vec4f,val_waOccC1:vec4f,val_waOccU1:vec4f,val_waOccV1:vec4f,val_waTransit:vec4f,val_waInspect:vec4f,val_waChart:vec4f,val_waWashBox:vec4f,val_waWashState:vec4f,val_waFetch:vec4f,val_waTurnA:vec4f,val_waTurnB:vec4f,waRays:texture_2d<f32>,waRaysS:sampler,waBubbles:texture_2d<f32>,waBubblesS:sampler,waBank:texture_2d<f32>,waBankS:sampler,waAirProbe:texture_2d<f32>,waAirProbeS:sampler,waColour:texture_2d<f32>,waColourS:sampler,waMirror:texture_2d<f32>,waMirrorS:sampler,waHistory:texture_2d<f32>,waHistoryS:sampler,waBed:texture_2d<f32>,waBedS:sampler,waBedDepth:texture_depth_2d,waSheet:texture_2d<f32>,waSheetS:sampler,waSheetDepth:texture_depth_2d,waDepth:texture_depth_2d,waField:texture_2d<f32>,waFieldS:sampler,waEnv:texture_2d<f32>,waEnvS:sampler,waNoise:texture_2d<f32>,waNoiseS:sampler,waAtlas:texture_2d_array<f32>,waAtlasS:sampler)->vec4f{
+import"./three.core-BkCwB-2w.js";import{Ht as e}from"./three.webgpu-JlT9n-Db.js";import{Ct as t,Xc as n,_d as r,ad as i,gu as a,ji as o,lc as s,ld as c,pd as l,qu as u,sc as d,zd as f}from"./three.tsl-DNG-aDn0.js";import{D as p,E as m,S as h,_ as g,a as _,c as v,d as y,g as b,n as x,o as S,r as C,u as w,x as T}from"./light-field-CNvdwt4j.js";var E=`fn waterySurface(coord:vec2f,val_waPlume:vec4f,val_waPlumeBox:vec4f,val_waMistBox:vec4f,val_waJet0:vec4f,val_waMist0:vec4f,val_waJet1:vec4f,val_waMist1:vec4f,val_waJet2:vec4f,val_waMist2:vec4f,val_waJet3:vec4f,val_waMist3:vec4f,val_waJet4:vec4f,val_waMist4:vec4f,val_waJet5:vec4f,val_waMist5:vec4f,val_waJet6:vec4f,val_waMist6:vec4f,val_waJet7:vec4f,val_waMist7:vec4f,val_waSoilA:vec4f,val_waSoilB:vec4f,val_waLift0:vec4f,val_waLift1:vec4f,val_waLift2:vec4f,val_waLift3:vec4f,val_waLift4:vec4f,val_waLift5:vec4f,val_waSolar:vec4f,val_waLightA:vec4f,val_waLightB:vec4f,val_waLightC:vec4f,val_waTouch:vec4f,val_waBody0:vec4f,val_waMove0:vec4f,val_waBody1:vec4f,val_waMove1:vec4f,val_waBody2:vec4f,val_waMove2:vec4f,val_waBody3:vec4f,val_waMove3:vec4f,val_waDrift:vec4f,val_waFilter:vec4f,val_waPhase:vec4f,val_waTiles:vec4f,val_waBedTexel:vec4f,val_waPool:vec4f,val_waBankBounds:vec4f,val_waPort:vec4f,val_waDynamics:vec4f,val_waSurvey:vec4f,val_waVolume:vec4f,val_waOptions:vec4f,val_waMedium:vec4f,val_waBox0:vec4f,val_waBox1:vec4f,val_waBox2:vec4f,val_waBox3:vec4f,val_waPlane0:vec4f,val_waPlane1:vec4f,val_waPlane2:vec4f,val_waPlane3:vec4f,val_waReservoirDepth:vec4f,val_waCurrent0:vec4f,val_waCurrent1:vec4f,val_waCurrent2:vec4f,val_waCurrent3:vec4f,val_waOrigin:vec4f,val_waGrain:vec4f,val_waSection:vec4f,val_waInside:vec4f,val_waCut0:vec4f,val_waCut1:vec4f,val_waCut2:vec4f,val_waCut3:vec4f,val_waCutBed:vec4f,val_waEye:vec4f,val_waLens:vec4f,val_waClip:vec4f,val_waFrame:mat3x3f,val_waSun:vec4f,val_waTone:vec4f,val_waSky:vec4f,val_waLight:vec4f,val_waAir:vec4f,val_waOpt:vec4f,val_waMotion:vec4f,val_waClock:vec4f,val_waBounds:vec4f,val_waMap:vec4f,val_waBandA:vec4f,val_waBandB:vec4f,val_waBandC:vec4f,val_waHitA:vec4f,val_waHitB:vec4f,val_waHitC:vec4f,val_waHitD:vec4f,val_waHitE:vec4f,val_waHitF:vec4f,val_waShore0:vec4f,val_waShore1:vec4f,val_waShore2:vec4f,val_waShore3:vec4f,val_waShoreRange:vec4f,val_waShoreState:vec4f,val_waHollow0:vec4f,val_waHollow1:vec4f,val_waHollow2:vec4f,val_waHollow3:vec4f,val_waHollowLevel0:vec4f,val_waHollowLevel1:vec4f,val_waHollowLevel2:vec4f,val_waHollowLevel3:vec4f,val_waOccC0:vec4f,val_waOccU0:vec4f,val_waOccV0:vec4f,val_waOccC1:vec4f,val_waOccU1:vec4f,val_waOccV1:vec4f,val_waTransit:vec4f,val_waInspect:vec4f,val_waChart:vec4f,val_waWashBox:vec4f,val_waWashState:vec4f,val_waFetch:vec4f,val_waTurnA:vec4f,val_waTurnB:vec4f,waRays:texture_2d<f32>,waRaysS:sampler,waBubbles:texture_2d<f32>,waBubblesS:sampler,waBank:texture_2d<f32>,waBankS:sampler,waAirProbe:texture_2d<f32>,waAirProbeS:sampler,waColour:texture_2d<f32>,waColourS:sampler,waMirror:texture_2d<f32>,waMirrorS:sampler,waHistory:texture_2d<f32>,waHistoryS:sampler,waBed:texture_2d<f32>,waBedS:sampler,waBedDepth:texture_depth_2d,waSheet:texture_2d<f32>,waSheetS:sampler,waSheetDepth:texture_depth_2d,waDepth:texture_depth_2d,waField:texture_2d<f32>,waFieldS:sampler,waEnv:texture_2d<f32>,waEnvS:sampler,waNoise:texture_2d<f32>,waNoiseS:sampler,waAtlas:texture_2d_array<f32>,waAtlasS:sampler)->vec4f{
 waPlume=val_waPlume;
 waPlumeBox=val_waPlumeBox;
 waMistBox=val_waMistBox;
@@ -1293,14 +1293,22 @@ fn waWetGround(waBank:texture_2d<f32>,waBankS:sampler,waNoise:texture_2d<f32>,wa
 // Foam grows into connected rafts first. Tiny caps break the film only
 // where it is thinning. Average the radiance of two advected films rather
 // than smearing cell coordinates across a chart reset or a steep roller.
-fn waRollFilm(waNoise:texture_2d<f32>,waNoiseS:sampler,waBubbles:texture_2d<f32>,waBubblesS:sampler, q: vec2f, air: f32, pixel: f32 ) -> vec4f {
-	let m: f32 = log2( max( .001, pixel * 256. ) );
+fn waRollScales(waNoise:texture_2d<f32>,waNoiseS:sampler, q: vec2f, m: f32 ) -> vec4f {
 	let raft: f32 = read_waNoise(waNoise,waNoiseS, q * vec2f( .48, .35 ), max( .0, m - 1.42 ) ).a;
 	let u: vec2f = vec2f( ( .78 * q.x ) + ( .626 * q.y ), ( .78 * q.y ) - ( .626 * q.x ) );
 	let thread: f32 = read_waNoise(waNoise,waNoiseS, u * vec2f( 1.37, 2.24 ), max( .0, m + .59 ) ).a;
 	let skin: vec2f = q + vec2f( .023 * ( thread - .5 ), .037 * ( raft - .5 ) );
 	let lace: f32 = read_waNoise(waNoise,waNoiseS, skin * 4.68, max( .0, m + 1.91 ) ).a;
-	let pores: vec4f = read_waBubbles(waBubbles,waBubblesS, skin * 6.13, max( .0, m + 2.49 ) );
+	return vec4f( raft, thread, lace, .0 );
+}
+fn waRollPores(waBubbles:texture_2d<f32>,waBubblesS:sampler, q: vec2f, s: vec4f, m: f32 ) -> vec4f {
+	let skin: vec2f = q + vec2f( .023 * ( s.y - .5 ), .037 * ( s.x - .5 ) );
+	return read_waBubbles(waBubbles,waBubblesS, skin * 6.13, max( .0, m + 2.49 ) );
+}
+fn waRollCover( s: vec4f, pores: vec4f, air: f32 ) -> vec4f {
+	let raft: f32 = s.x;
+	let thread: f32 = s.y;
+	let lace: f32 = s.z;
 	let cracks: f32 = ( ( ( raft - .5 ) * 1.24 ) + ( ( thread - .5 ) * .88 ) ) + ( ( lace - .5 ) * .54 );
 	let stock: f32 = ( air * .84 ) + cracks;
 	let islands: f32 = smoothstep( .22, .82, stock );
@@ -1311,6 +1319,25 @@ fn waRollFilm(waNoise:texture_2d<f32>,waNoiseS:sampler,waBubbles:texture_2d<f32>
 	let cover: f32 = ( smoothstep( .006, .22, air ) * opacity ) * bubbles;
 	let scatter: f32 = ( ( ( ( .56 + ( .32 * raft ) ) + ( .32 * thread ) ) + ( .35 * lace ) ) + ( .21 * pores.g ) ) - ( .18 * hole );
 	return vec4f( cover, scatter, thread, lace );
+}
+fn waRollFilm(waNoise:texture_2d<f32>,waNoiseS:sampler,waBubbles:texture_2d<f32>,waBubblesS:sampler, q: vec2f, air: f32, pixel: f32 ) -> vec4f {
+	let m: f32 = log2( max( .001, pixel * 256. ) );
+	let s: vec4f = waRollScales(waNoise,waNoiseS, q, m );
+	return waRollCover( s, waRollPores(waBubbles,waBubblesS, q, s, m ), air );
+}
+// Exchange two material charts in the structure, ahead of the thresholds.
+// A mix of finished films shows both at once and reads as a frame step.
+fn waRollPair(waNoise:texture_2d<f32>,waNoiseS:sampler,waBubbles:texture_2d<f32>,waBubblesS:sampler, q: vec2f, r: vec2f, w: f32, air: f32, pixel: f32 ) -> vec4f {
+	let m: f32 = log2( max( .001, pixel * 256. ) );
+	let v: f32 = 1. - w;
+	let norm: f32 = 1. / sqrt( ( w * w ) + ( v * v ) );
+	let a: vec4f = waRollScales(waNoise,waNoiseS, q, m );
+	let b: vec4f = waRollScales(waNoise,waNoiseS, r, m );
+	let mean: vec4f = vec4f( .5 );
+	let s: vec4f = mean + ( ( ( ( a - mean ) * w ) + ( ( b - mean ) * v ) ) * norm );
+	let centre: vec4f = vec4f( .28, .231, .231, .569 );
+	let pores: vec4f = centre + ( ( ( ( waRollPores(waBubbles,waBubblesS, q, a, m ) - centre ) * w ) + ( ( waRollPores(waBubbles,waBubblesS, r, b, m ) - centre ) * v ) ) * norm );
+	return waRollCover( s, clamp( pores, vec4f( .0 ), vec4f( 1. ) ), air );
 }
 // The HDR sheet stores a quarter-metre sector alongside the aeration.
 // The small remainder has enough precision even at a submerged lens.
@@ -2719,14 +2746,25 @@ fn waComposite(waDepth:texture_depth_2d,waColour:texture_2d<f32>,waColourS:sampl
 	}
 	var foam: f32 = 0.;
 	if ( ( white > .003 ) && ( curl < .5 ) ) {
-		let a: f32 = fract( waClock.y );
-		let b: f32 = fract( a + .5 );
-		let warp: vec2f = vec2f( ripple.x, ripple.y ) * .13;
-		let first: vec2f = ( materialPoint + warp ) - ( flow * ( ( a - .5 ) * .81 ) );
-		let second: vec2f = ( materialPoint + warp ) - ( flow * ( ( b - .5 ) * .81 ) );
-		let blend: f32 = abs( ( 2. * a ) - 1. );
-		let clump: f32 = mix( read_waNoise(waNoise,waNoiseS, first * .57, lod ).a, read_waNoise(waNoise,waNoiseS, second * .57, lod ).a, blend );
-		let bubbles: f32 = mix( read_waNoise(waNoise,waNoiseS, first * 2.4, lod + 1. ).a, read_waNoise(waNoise,waNoiseS, second * 2.4, lod + 1. ).a, blend );
+		// Three drifting samples whose weights keep a constant sum and energy.
+		// With two, both are stretched halfway through every change and the
+		// thresholds below turn that into a pulse of the whole tongue. Each
+		// pass reads a fresh piece of the pattern, or the foam plays a loop.
+		let at: vec3f = vec3f( waClock.y ) + vec3f( .0, .33333333, .66666667 );
+		let turn: vec3f = floor( at );
+		let age: vec3f = at - turn;
+		let id: vec3f = ( 3. * ( turn - ( 128. * floor( turn / 128. ) ) ) ) + vec3f( .0, 1., 2. );
+		let share: vec3f = ( vec3f( 1. ) - cos( 6.2831853 * age ) ) * .33333333;
+		let still: f32 = exp( -8. * dot( flow, flow ) );
+		let warp: vec2f = materialPoint + ( vec2f( ripple.x, ripple.y ) * .13 );
+		let first: vec2f = ( warp - ( flow * ( ( age.x - .5 ) * .81 ) ) ) + ( ( 1. - still ) * ( fract( id.x * vec2f( .7548777, .5698403 ) ) - vec2f( .5 ) ) );
+		let second: vec2f = ( warp - ( flow * ( ( age.y - .5 ) * .81 ) ) ) + ( ( 1. - still ) * ( fract( id.y * vec2f( .7548777, .5698403 ) ) - vec2f( .5 ) ) );
+		let third: vec2f = ( warp - ( flow * ( ( age.z - .5 ) * .81 ) ) ) + ( ( 1. - still ) * ( fract( id.z * vec2f( .7548777, .5698403 ) ) - vec2f( .5 ) ) );
+		let gain: vec2f = inverseSqrt( vec2f( .5 ) + ( ( .5 * still ) * exp( -length( flow ) * vec2f( 3.4, 14.3 ) ) ) );
+		var clump: f32 = dot( share, vec3f( read_waNoise(waNoise,waNoiseS, first * .57, lod ).a, read_waNoise(waNoise,waNoiseS, second * .57, lod ).a, read_waNoise(waNoise,waNoiseS, third * .57, lod ).a ) );
+		var bubbles: f32 = dot( share, vec3f( read_waNoise(waNoise,waNoiseS, first * 2.4, lod + 1. ).a, read_waNoise(waNoise,waNoiseS, second * 2.4, lod + 1. ).a, read_waNoise(waNoise,waNoiseS, third * 2.4, lod + 1. ).a ) );
+		clump = .493 + ( gain.x * ( clump - .493 ) );
+		bubbles = .493 + ( gain.y * ( bubbles - .493 ) );
 		let crest: f32 = clamp( .5 + ( .011 * ripple.z ), .0, 1. );
 		foam = smoothstep( .56, .94, ( ( ( white * .56 ) + ( clump * .37 ) ) + ( bubbles * .29 ) ) + ( crest * .12 ) ) * min( 1., white * 3.4 );
 		if ( falling > .0 ) {
@@ -2758,8 +2796,11 @@ fn waComposite(waDepth:texture_depth_2d,waColour:texture_2d<f32>,waColourS:sampl
 		if ( beach < 1. ) {
 			let crown: f32 = max( arcCover, steep );
 			if ( crown < 1. ) {
-				let shift: vec2f = vec2f( .717, 1.212 );
-				let oldA: vec4f = waRollFilm(waNoise,waNoiseS,waBubbles,waBubblesS, p - ( flow * ( ( a - .5 ) * .81 ) ), white, width );
+				let turn: f32 = floor( waClock.y );
+				let later: f32 = floor( waClock.y + .5 );
+				let fresh: vec2f = 3. * fract( turn * vec2f( .7548777, .5698403 ) );
+				let shift: vec2f = vec2f( .717, 1.212 ) + ( 3. * fract( later * vec2f( .5698403, .7548777 ) ) );
+				let oldA: vec4f = waRollFilm(waNoise,waNoiseS,waBubbles,waBubblesS, ( p - ( flow * ( ( a - .5 ) * .81 ) ) ) + fresh, white, width );
 				let oldB: vec4f = waRollFilm(waNoise,waNoiseS,waBubbles,waBubblesS, ( p - ( flow * ( ( b - .5 ) * .81 ) ) ) + shift, white, width );
 				film = mix( oldA, oldB, abs( ( 2. * a ) - 1. ) );
 			}
@@ -2768,9 +2809,7 @@ fn waComposite(waDepth:texture_depth_2d,waColour:texture_2d<f32>,waColourS:sampl
 			}
 		}
 		if ( beach > .0 ) {
-			let washA: vec4f = waRollFilm(waNoise,waNoiseS,waBubbles,waBubblesS, p + parcels.xy, white, width );
-			let washB: vec4f = waRollFilm(waNoise,waNoiseS,waBubbles,waBubblesS, ( p + parcels.zw ) + vec2f( .717, 1.212 ), white, width );
-			var raft: vec4f = mix( washB, washA, smoothstep( .11, .89, waWashState.y ) );
+			var raft: vec4f = waRollPair(waNoise,waNoiseS,waBubbles,waBubblesS, p + parcels.xy, ( p + parcels.zw ) + vec2f( .717, 1.212 ), waWashState.y, white, width );
 			if ( steep > .0 ) {
 				let lip: vec2f = vec2f( p.x, ( .27 * p.y ) - ( at.y - waEye.w ) );
 				raft = mix( raft, waRollFilm(waNoise,waNoiseS,waBubbles,waBubblesS, lip, white, width ), steep );
@@ -3270,6 +3309,22 @@ fn waGridFroth( p: vec2f ) -> f32 {
 
 }
 
+// One of three samples drifting a third of a cycle apart. Raised cosines
+// keep the sum and the energy of their weights constant. Two samples would
+// beat twice per cycle. Each pass reads a fresh piece, so nothing loops.
+
+fn waGridParcel( p: vec2f, flow: vec2f, fresh: f32, clock: f32, i: f32 ) -> f32 {
+
+	let at: f32 = clock + ( i * .33333333 );
+	let age: f32 = fract( at );
+	let n: f32 = floor( at );
+	let id: f32 = ( 3. * ( n - ( 128. * floor( n / 128. ) ) ) ) + i;
+	let q: vec2f = ( p - ( flow * ( ( age - .5 ) * .81 ) ) ) + ( fresh * ( fract( id * vec2f( .7548777, .5698403 ) ) - vec2f( .5 ) ) );
+
+	return waGridFroth( q ) * ( 1. - cos( 6.2831853 * age ) );
+
+}
+
 fn waDisplace( p: vec4f, a: vec4f, clockData: vec4f, shape: vec4f ) -> vec4f {
 
 	if ( clockData.w > .5 ) {
@@ -3278,11 +3333,11 @@ fn waDisplace( p: vec4f, a: vec4f, clockData: vec4f, shape: vec4f ) -> vec4f {
 
 	}
 
-	let phase: f32 = fract( clockData.x / .81 );
-	let next: f32 = fract( phase + .5 );
-	let first: f32 = waGridFroth( p.xz - ( a.xy * ( ( phase - .5 ) * .81 ) ) );
-	let second: f32 = waGridFroth( p.xz - ( a.xy * ( ( next - .5 ) * .81 ) ) );
-	let grain: f32 = mix( first, second, abs( ( 2. * phase ) - 1. ) );
+	let at: f32 = clockData.x / .81;
+	let s: f32 = dot( a.xy, a.xy );
+	let fresh: f32 = .9 * ( 1. - exp( -8. * s ) );
+	var grain: f32 = ( waGridParcel( p.xz, a.xy, fresh, at, .0 ) + waGridParcel( p.xz, a.xy, fresh, at, 1. ) ) + waGridParcel( p.xz, a.xy, fresh, at, 2. );
+	grain *= .33333333 / sqrt( .5 + ( .5 * exp( -10.5 * s ) ) );
 	let y: f32 = ( p.y + a.z ) + ( a.w * ( ( grain + ( ( .43 * grain ) * grain ) ) - .038 ) );
 	let air: f32 = clamp( ( p.w * ( .88 + ( .77 * grain ) ) ) + ( ( max( .0, grain - .29 ) * a.w ) * 3.1 ), .0, 1. );
 
