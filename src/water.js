@@ -728,8 +728,25 @@ export async function createWater({
       mesh.visible=mixed||(radius?gap>=-bound:!u.waMedium.value.y)
       underwater.visible=mixed||(radius?gap<=bound:!!u.waMedium.value.y)
     }
+    if(splash){
+      splash.frame(camera,seconds,source.depthTexture,cfg.sheet?layer.depthTexture:null,source.height)
+      if(u.waMedium.value.y)splash.object.visible=false
+    }
     renderer.render(screen, camera2d)
     frame++
+  }
+
+  // Airborne water from createSplash(), drawn over the finished surface.
+  // The host keeps ownership. Pass null to detach it.
+  let splash=null
+  async function setSplash(next){
+    splash?.object?.removeFromParent()
+    splash=null
+    if(!next)return
+    const object=next.object??await next.prepare(target.depthTexture)
+    if(disposed)return
+    screen.add(object)
+    splash=next
   }
 
   function pass(scene, camera, source, seconds, output) {
@@ -799,6 +816,7 @@ export async function createWater({
   function dispose() {
     if (disposed) return
     disposed = true
+    splash?.object?.removeFromParent()
     mesh?.geometry.dispose()
     mesh?.material.dispose()
     underwater?.material.dispose()
@@ -1015,7 +1033,7 @@ export async function createWater({
     cfg.weatherField?.set(state)
   }
   return {
-    set, disturb, wade, clear, dispose, contact, heightAt, columnAt, sample,
+    set, setSplash, disturb, wade, clear, dispose, contact, heightAt, columnAt, sample,
     weather,
     levelAt,
     /**

@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { createBeach } from '../../src/swash/beach.js'
 import { createWaveTrain, createOffshore } from '../../src/swash/waves.js'
-import { createSwashSimulation } from '../../src/swash/solver.js'
+import { createSwash, createSwashSimulation } from '../../src/swash/solver.js'
+import { createSplash, createShoreSplash } from '../../src/splash.js'
 import { createSwashWater } from '../../src/swash/water.js'
 import { scenery } from './scenery.js'
 
@@ -27,6 +28,12 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
   const offshore = createOffshore({ train, profile: z => beach.profileAt(0, z) - beach.level, edge: swash.minZ })
   const world = scenery(scene, beach, { seed, ...light })
   const water = await createSwashWater({ renderer: r, swash, offshore, stones: beach.stones, ...light })
+  // A coarse CPU twin of the same waves finds the impacts. The visible
+  // solver stays on the device and is never read back.
+  const splash = params.get('spray') === '0' ? null : await createSplash({ renderer: r, seed, level: beach.level - .4, sun: light.sun,
+    diffuse: light.sunlight.map(v => v * 1.9), ambient: [.78, .79, .8], budget: 6000,
+    source: createShoreSplash(createSwash({ beach, waves: train, cell: .14, rate: 60 })) })
+  await water.setSplash(splash)
   camera.near = .03
   camera.far = 900
   camera.updateProjectionMatrix()
@@ -104,6 +111,7 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
 
   function dispose() {
     water.dispose()
+    splash?.dispose()
     swash.dispose?.()
     world.dispose()
   }

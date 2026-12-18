@@ -126,6 +126,18 @@ export async function createSwashWater({ renderer, swash, offshore, stones = [],
     uploads++
   }
 
+  // Airborne water from createSplash(). The host keeps ownership.
+  let splash = null
+  async function setSplash(next) {
+    splash?.object?.removeFromParent()
+    splash = null
+    if (!next) return
+    const object = next.object ?? await next.prepare(target.depthTexture)
+    if (disposed) return
+    screen.add(object)
+    splash = next
+  }
+
   function render(scene, camera, seconds, output = null) {
     if (disposed || swash.disposed) throw new Error('Swash water has been disposed')
     if (!Number.isFinite(seconds)) throw new RangeError('Expected finite seconds')
@@ -145,6 +157,7 @@ export async function createSwashWater({ renderer, swash, offshore, stones = [],
     u.swLens.value.set(.5 * p[0], .5 * p[5], .5 - .5 * p[8], .5 - .5 * p[9])
     u.swClip.value.set(camera.near, camera.far, 1 / w, 1 / h)
     u.swSunColor.value.w = 2 / (p[5] * h)
+    splash?.frame(camera, seconds, target.depthTexture, null, h)
     const previous = renderer.getRenderTarget(), clear = renderer.autoClear
     const face = renderer.getActiveCubeFace?.() ?? 0, mip = renderer.getActiveMipmapLevel?.() ?? 0
     try {
@@ -164,6 +177,7 @@ export async function createSwashWater({ renderer, swash, offshore, stones = [],
   function dispose() {
     if (disposed) return
     disposed = true
+    splash?.object?.removeFromParent()
     target.dispose()
     if (!compute) for (const t of [flowMap, memMap, coordMap]) t.dispose()
     for (const t of [farMap, noise, grain, caps]) t.dispose()
@@ -172,7 +186,7 @@ export async function createSwashWater({ renderer, swash, offshore, stones = [],
   }
 
   return {
-    set, render, dispose, material,
+    set, setSplash, render, dispose, material,
     measure: out => swash.measure(out),
     get stats() {
       return { renderer: gpu ? 'webgpu' : 'webgl2', hdr, cells: nx * nz, cell: swash.cell, rate: swash.rate,

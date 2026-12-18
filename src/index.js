@@ -27,6 +27,7 @@ export { createWaterSheet } from './sheet.js';
 export { createBedSurvey } from './bed.js'
 
 export { createWaterSpray } from './spray.js'
+export { createSplash, createSurfSplash, createShoreSplash, splashKinds } from './splash.js'
 
 export { createBreaker } from './breaker.js'
 export { createRapids } from './rapids.js'

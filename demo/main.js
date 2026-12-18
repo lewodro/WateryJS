@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { diveRig } from './dive.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { createAirProbe, createWaterSpray, createBedSurvey, createWater, createWaterSound, createWaterListener } from '../src/index.js'
+import { createAirProbe, createWaterSpray, createSplash, createSurfSplash, createBedSurvey, createWater, createWaterSound, createWaterListener } from '../src/index.js'
 import { wadeStudy } from './wade.js'
 import { inland as names, setPlay } from './dock.js'
 import { preparePlants } from './plants.js'
@@ -91,7 +91,19 @@ async function start() {
   let clipEnded = false
   const soundMix = () => ({current: {creek:0.43,rapids:0.94,falls:1,rain:0.28,lake:0.03,shore:0.49}[mode],
     wind:site.settings.wind, rain:site.settings.rain, gain:mode === 'rapids' ? 0.57 : 0.73})
-  let preparing
+  let preparing, splash = null
+  // The surf throws real sheets and mist. Other scenes keep plain drops.
+  async function splashes() {
+    const old = splash, zone = site.settings.sheet?.zone
+    splash = null
+    await water.setSplash(null)
+    old?.dispose()
+    if (mode !== 'shore' || !zone || params.get('spray') === '0') return
+    const {sun, sunlight} = site.settings
+    splash = await createSplash({renderer:r, seed, sun, level:zone.level-.3, budget:6000,
+      diffuse:sunlight.map(v=>v*.6), ambient:[.57,.6,.62], source:createSurfSplash(zone)})
+    await water.setSplash(splash)
+  }
   function discard(scene,site){
     site.probe?.dispose()
     site.settings.survey?.dispose()
@@ -162,6 +174,7 @@ async function start() {
     if(!replant)auto = true
     plants.setAttribute('aria-pressed',String(!neutral))
     plants.title=neutral?'Show vegetation':'Hide vegetation'
+    if(water)await splashes()
     sound?.set(soundMix())
     return true
   }
@@ -170,6 +183,7 @@ async function start() {
     dynamics: +(params.get('cells') ?? (params.has('lean') || !r.isWebGPURenderer && !r.extensions.has('EXT_color_buffer_float') ? 0 : 384)),
     mirror: +(params.get('mirror') ?? (innerWidth < 700 ? 0 : 0.46)), sediment:0.72,
     debug: params.get('debug') ?? 'final'})
+  await splashes()
   const listener=createWaterListener({water})
   const right=[1,0,0]
   let lastHeard=-Infinity
