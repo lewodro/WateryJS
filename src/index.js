@@ -16,6 +16,15 @@ export {
   getWaterPreset,
 } from './presets.js'
 
+export {
+  MAX_IMPACTS,
+  IMPACT_RIPPLE_GLSL,
+  SHORE_WETNESS_GLSL,
+  createImpactRing,
+  createSplashPool,
+  computeShoreWetness,
+} from './impacts.js'
+
 /**
  * Create a FeldenEngine-compatible water module implementing the createModuleHost contract.
  *

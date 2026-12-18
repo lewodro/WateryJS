@@ -14,6 +14,7 @@
  */
 
 import { getWaterPreset } from './presets.js'
+import { IMPACT_RIPPLE_GLSL, MAX_IMPACTS } from './impacts.js'
 
 export const WATER_VERTEX_GLSL = /* glsl */ `
 precision highp float;
@@ -221,6 +222,7 @@ vec2 rainRippleOffset(vec2 xz, float t, float intensity) {
   return dir * ring * intensity * 0.35;
 }
 
+${IMPACT_RIPPLE_GLSL}
 void main() {
   vec2 flowOffset = uFlowDir * (uFlowSpeed * uTime);
   vec2 sampleXZ = vWorldPos.xz - flowOffset;
@@ -236,9 +238,10 @@ void main() {
   float nz = fbm((sampleXZ + vec2(0.0, nEps)) * 0.9 + wDir * uTime * 0.6);
   vec2 microGrad = vec2(nx - n0, nz - n0) / nEps;
   vec2 rainGrad = rainRippleOffset(vWorldPos.xz, uTime, uRainIntensity * liquidFactor);
+  vec3 impactData = sampleImpactRipples(vWorldPos.xz, uTime) * liquidFactor;
 
   float detailScale = clamp(0.18 + uWindSpeed * 0.04, 0.15, 0.55) * liquidFactor;
-  vec3 N = normalize(vNormal + vec3(-(microGrad.x * detailScale + rainGrad.x), 0.0, -(microGrad.y * detailScale + rainGrad.y)));
+  vec3 N = normalize(vNormal + vec3(-(microGrad.x * detailScale + rainGrad.x + impactData.x), 0.0, -(microGrad.y * detailScale + rainGrad.y + impactData.y)));
 
   vec3 V = normalize(cameraPosition - vWorldPos);
   vec3 L = normalize(uSunDir);
@@ -320,7 +323,7 @@ void main() {
   float foamNoise = fbm(sampleXZ * 1.6 - wDir * uTime * 0.4);
   float shoreFoam = (1.0 - smoothstep(0.0, 0.22, vDepthHint)) * smoothstep(0.35, 0.72, foamNoise) * shoreClip;
   float crestFoam = smoothstep(0.55, 0.92, vCrest + foamNoise * 0.35) * clamp(uWindSpeed * 0.12, 0.0, 1.0);
-  float foamMask = clamp((shoreFoam + crestFoam) * uFoamStrength * liquidFactor, 0.0, 1.0);
+  float foamMask = clamp((shoreFoam + crestFoam + impactData.z) * uFoamStrength * liquidFactor, 0.0, 1.0);
   color = mix(color, vec3(0.92, 0.96, 0.99), foamMask);
 
   // Ice/frost surface blend when uTemperatureC < 0
@@ -397,6 +400,7 @@ export function createWaterUniforms(options = {}, THREE = null) {
     uShoreFade: { value: merged.shoreFade ?? 0.35 },
     uIOR: { value: merged.ior ?? 1.333 },
     uShaftStrength: { value: merged.shaftStrength ?? 0.45 },
+    uImpacts: { value: merged.impacts instanceof Float32Array ? merged.impacts : new Float32Array(MAX_IMPACTS * 4) },
   }
 }
 
