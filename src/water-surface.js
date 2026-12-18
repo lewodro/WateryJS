@@ -5,6 +5,9 @@
  * - 4-wave Gerstner + FBM surface displacement & analytical normal perturbation
  * - Wind-driven waves (uWindSpeed, uWindDir) + river/stream current (uFlowDir, uFlowSpeed)
  * - Schlick Fresnel (F0 = 0.02) sky/sun reflection + GGX-like sun specular glints
+ * - Analytic Snell's law refraction + projected underwater caustics & floor tint
+ * - Depth-aware shoreline clipping & soft foam/alpha fade
+ * - Underwater Total Internal Reflection (Snell's Window) via DoubleSide & !gl_FrontFacing
  * - Shallow-to-deep absorption + dual-layer animated caustics + crest/shoreline foam
  * - Rain ripple rings (uRainIntensity) + sub-zero ice/frost surface blend (uTemperatureC < 0)
  * - Zero-allocation per-frame uniform updates via syncSignals(signals, dt)
@@ -152,6 +155,9 @@ uniform vec3 uDeepColor;
 uniform float uClarity;
 uniform float uCausticsStrength;
 uniform float uFoamStrength;
+uniform float uWaterDepth;
+uniform float uShoreFade;
+uniform float uIOR;
 
 varying vec3 vWorldPos;
 varying vec3 vNormal;
@@ -235,6 +241,37 @@ void main() {
   vec3 L = normalize(uSunDir);
   vec3 H = normalize(V + L);
 
+  // Depth-aware shoreline clipping factor
+  float depth = max(0.0, vDepthHint * uWaterDepth);
+  float shoreClip = smoothstep(0.0, max(uShoreFade, 0.001), depth);
+
+  // Underwater Total Internal Reflection (Snell's Window) when viewed from below
+  if (!gl_FrontFacing) {
+    vec3 Nunder = -N;
+    vec3 refrUnder = refract(-V, Nunder, uIOR);
+    float underNdotV = max(dot(Nunder, V), 0.0);
+    float underFresnel = 0.02 + 0.98 * pow(1.0 - underNdotV, 5.0);
+    vec3 tirColor = mix(uDeepColor * 0.45, uShallowColor * 0.38, clamp(Nunder.y * 0.5 + 0.5, 0.0, 1.0));
+
+    vec3 underColor;
+    float underAlpha;
+    if (length(refrUnder) == 0.0) {
+      // Beyond critical angle (~48.6 deg for IOR 1.333): Total Internal Reflection
+      underColor = tirColor;
+      underAlpha = 0.96;
+    } else {
+      // Inside Snell's Window: clear sky & sun transmission cone
+      vec3 windowSky = mix(uSkyColor * 0.72, uSkyColor * 1.12, clamp(refrUnder.y, 0.0, 1.0));
+      float sunCone = pow(max(dot(refrUnder, L), 0.0), 48.0);
+      windowSky += uSunColor * sunCone * 1.35;
+      underColor = mix(windowSky, tirColor, clamp(underFresnel * 0.85, 0.0, 0.92));
+      underAlpha = mix(0.78, 0.94, underFresnel);
+    }
+
+    gl_FragColor = vec4(underColor, underAlpha * shoreClip);
+    return;
+  }
+
   // Schlick Fresnel (F0 = 0.02 for water)
   float NdotV = max(dot(N, V), 0.0);
   float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
@@ -249,12 +286,19 @@ void main() {
   float NdotL = max(dot(N, L), 0.0);
   vec3 specular = uSunColor * (D * 0.18 * NdotL * mix(1.0, 0.35, iceFactor));
 
-  // Shallow-to-deep absorption
-  float depthFactor = clamp(vDepthHint * (1.2 - uClarity * 0.4), 0.0, 1.0);
-  vec3 waterBody = mix(uShallowColor, uDeepColor, depthFactor);
+  // Analytic Refraction: project refracted underwater floor UV
+  vec3 refr = refract(-V, N, 1.0 / uIOR);
+  vec2 refractedXZ = vWorldPos.xz + refr.xz * (depth / max(0.15, abs(refr.y)));
+  vec2 refractedSampleXZ = refractedXZ - flowOffset;
 
-  // Dual-layer animated caustics (strongest in clear, shallow, liquid water)
-  float caustics = causticsPattern(sampleXZ, uTime) * uCausticsStrength * (1.0 - depthFactor * 0.65) * uClarity * liquidFactor;
+  // Shallow-to-deep absorption + refracted underwater floor tint
+  float depthFactor = clamp(vDepthHint * (1.2 - uClarity * 0.4), 0.0, 1.0);
+  float floorNoise = fbm(refractedSampleXZ * 0.65);
+  vec3 floorTint = mix(uShallowColor * 0.82, uShallowColor * 1.15, floorNoise);
+  vec3 waterBody = mix(floorTint, uDeepColor, depthFactor);
+
+  // Dual-layer animated refracted caustics (strongest in clear, shallow, liquid water)
+  float caustics = causticsPattern(refractedSampleXZ, uTime) * uCausticsStrength * (1.0 - depthFactor * 0.65) * uClarity * liquidFactor;
   waterBody += uSunColor * caustics * 0.45;
 
   // Sky reflection blended via Fresnel
@@ -262,9 +306,9 @@ void main() {
   vec3 color = mix(waterBody, skyReflect, clamp(fresnel * 0.85, 0.0, 0.92));
   color += specular;
 
-  // Shoreline & wave crest foam
+  // Shoreline & wave crest foam (depth-aware shoreline fade)
   float foamNoise = fbm(sampleXZ * 1.6 - wDir * uTime * 0.4);
-  float shoreFoam = (1.0 - smoothstep(0.0, 0.22, vDepthHint)) * smoothstep(0.35, 0.72, foamNoise);
+  float shoreFoam = (1.0 - smoothstep(0.0, 0.22, vDepthHint)) * smoothstep(0.35, 0.72, foamNoise) * shoreClip;
   float crestFoam = smoothstep(0.55, 0.92, vCrest + foamNoise * 0.35) * clamp(uWindSpeed * 0.12, 0.0, 1.0);
   float foamMask = clamp((shoreFoam + crestFoam) * uFoamStrength * liquidFactor, 0.0, 1.0);
   color = mix(color, vec3(0.92, 0.96, 0.99), foamMask);
@@ -276,7 +320,8 @@ void main() {
     color = mix(color, iceColor, iceFactor * 0.85);
   }
 
-  float alpha = mix(clamp(0.72 + depthFactor * 0.24 + fresnel * 0.2 + foamMask * 0.25, 0.65, 0.98), 0.96, iceFactor);
+  float baseAlpha = mix(clamp(0.72 + depthFactor * 0.24 + fresnel * 0.2 + foamMask * 0.25, 0.65, 0.98), 0.96, iceFactor);
+  float alpha = baseAlpha * shoreClip;
   gl_FragColor = vec4(color, alpha);
 }
 `
@@ -334,6 +379,9 @@ export function createWaterUniforms(options = {}, THREE = null) {
     uClarity: { value: options.clarity ?? 0.75 },
     uCausticsStrength: { value: options.causticsStrength ?? 0.65 },
     uFoamStrength: { value: options.foamStrength ?? 0.7 },
+    uWaterDepth: { value: options.waterDepth ?? 2.5 },
+    uShoreFade: { value: options.shoreFade ?? 0.35 },
+    uIOR: { value: options.ior ?? 1.333 },
   }
 }
 
@@ -450,7 +498,7 @@ export function createWaterSurface(THREE, options = {}) {
     uniforms,
     transparent: true,
     depthWrite: false,
-    side: options.side ?? THREE.FrontSide,
+    side: options.side ?? THREE.DoubleSide,
   })
 
   const mesh = new THREE.Mesh(geometry, material)

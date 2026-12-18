@@ -34,9 +34,15 @@ test('WATER_VERTEX_GLSL and WATER_FRAGMENT_GLSL are non-empty and declare key un
     'uClarity',
     'uCausticsStrength',
     'uFoamStrength',
+    'uWaterDepth',
+    'uShoreFade',
+    'uIOR',
   ]) {
     assert.ok(WATER_FRAGMENT_GLSL.includes(uniform), `fragment shader missing ${uniform}`)
   }
+
+  assert.ok(WATER_FRAGMENT_GLSL.includes('gl_FrontFacing'), 'fragment shader should detect underwater view via gl_FrontFacing')
+  assert.ok(WATER_FRAGMENT_GLSL.includes('refract('), 'fragment shader should compute analytic refraction via refract(')
 })
 
 test('createWaterUniforms and syncWaterUniforms mutate uniforms in-place with zero allocations', () => {
@@ -46,6 +52,10 @@ test('createWaterUniforms and syncWaterUniforms mutate uniforms in-place with ze
     rainIntensity: 0,
     temperatureC: 18,
   })
+
+  assert.equal(uniforms.uWaterDepth.value, 2.5)
+  assert.equal(uniforms.uShoreFade.value, 0.35)
+  assert.equal(uniforms.uIOR.value, 1.333)
 
   const windDirRef = uniforms.uWindDir.value
   const flowDirRef = uniforms.uFlowDir.value
@@ -96,6 +106,7 @@ test('createWaterSurface integrates with Three.js-compatible namespace, syncSign
 
   const mockTHREE = {
     FrontSide: 0,
+    DoubleSide: 2,
     Vector2: class {
       constructor(x = 0, y = 0) {
         this.x = x
@@ -155,6 +166,7 @@ test('createWaterSurface integrates with Three.js-compatible namespace, syncSign
   assert.ok(rotated, 'plane geometry should be rotated horizontally')
   assert.equal(surface.mesh.position.y, 1.2)
   assert.equal(surface.material.transparent, true)
+  assert.equal(surface.material.side, mockTHREE.DoubleSide, 'material should default to DoubleSide for underwater TIR')
 
   const signals = new Map([
     ['windSpeed', 4.2],
