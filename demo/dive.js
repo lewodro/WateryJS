@@ -186,7 +186,7 @@ export function diveRig(camera,orbit,canvas,refresh) {
   canvas.addEventListener('pointerup',end)
   canvas.addEventListener('pointercancel',end)
   window.addEventListener('keydown',e=>{
-    if(!enabled||!mounted||e.altKey||e.ctrlKey||e.metaKey||e.target===slider)return
+    if(!enabled||!mounted||e.altKey||e.ctrlKey||e.metaKey||e.target.closest('input,select,textarea'))return
     if(e.code==='KeyD'&&!e.repeat)preset(active&&aim<0?'air':'dive')
     if(e.code==='KeyX')preset('surface')
     if(e.code==='ArrowUp'||e.code==='ArrowDown'){

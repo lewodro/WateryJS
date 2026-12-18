@@ -167,4 +167,5 @@ export function landscape(scene,uniforms,seed){
   }
   add(ridge)
  }
+ return pine
 }

@@ -111,7 +111,7 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
   return {
     water, draw, proof, dispose, reset,
     resize() { invalidate?.() },
-    hint: 'Ziehen/Pfeile: Blick · Rad/+−: Zoom · 1–3: Ansicht · Leertaste: Pause · R: Neustart',
+    hint: 'Drag or use arrows to look · Scroll to zoom',
     get time() { return last }
   }
 }

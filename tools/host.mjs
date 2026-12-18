@@ -113,8 +113,8 @@ try {
   await page.waitForFunction(()=>document.querySelector('#sound').getAttribute('aria-pressed')==='true')
   await page.locator('#sound').click()
   for (const mode of ['rapids','falls','shore','rain','lake','creek']) {
-    await page.locator('[data-scene='+mode+']').click()
-    await page.waitForFunction(m=>document.querySelector('[data-scene='+m+']').getAttribute('aria-pressed')==='true',mode)
+    await page.locator('#area').selectOption(mode)
+    await page.waitForFunction(m=>new URLSearchParams(location.search).get('scene')===m,mode)
     await page.mouse.click(180,476)
     await page.waitForTimeout(180)
     await page.screenshot({path:'test-results/mobile-'+mode+'.jpg'})

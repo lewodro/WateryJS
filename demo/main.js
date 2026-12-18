@@ -3,6 +3,7 @@ import { diveRig } from './dive.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { createAirProbe, createWaterSpray, createBedSurvey, createWater, createWaterSound, createWaterListener } from '../src/index.js'
 import { wadeStudy } from './wade.js'
+import { inland as names, setPlay } from './dock.js'
 import { preparePlants } from './plants.js'
 import { shore, surfStudy } from './shore.js'
 import { gustStudy } from './gust.js'
@@ -14,7 +15,7 @@ import { opticsClearing, opticsStudy } from './optics.js'
 
 const params = new URLSearchParams(location.search)
 const fixed = params.has('frame')
-const neutral = params.get('env') !== 'original'
+let neutral = params.get('env') !== 'original'
 // Public study paths. An unknown name fails loudly instead of quietly
 // showing the ordinary scene. `terrain` asks the scene for study ground.
 // `scene` lists every scene that hosts the study; the first is primary.
@@ -31,8 +32,7 @@ const studyName = params.get('study')
 let studying = studyName
 const $ = s => document.querySelector(s)
 const status = $('#status')
-const tabs = [...document.querySelectorAll('[data-scene]')]
-const names = tabs.map(b => b.dataset.scene)
+const panel=$('#panel'), plants=$('#plants')
 const seed = Number(params.get('seed') ?? 6138) >>> 0
 
 async function renderer() {
@@ -98,9 +98,9 @@ async function start() {
     site.settings.sheet?.dispose()
     release(scene)
   }
-  async function choose(name) {
+  async function choose(name,replant=false) {
     preparing?.abort()
-    if (name === mode) return false
+    if (name === mode && !replant) return false
     const next = new T.Scene()
     const terrain = Object.hasOwn(studies, studying ?? '') ? studies[studying].terrain : undefined
     const discharge=params.get('flow')??(studying==='plunge'?'cycle':'normal')
@@ -154,13 +154,14 @@ async function start() {
     scene = next
     site = landscape
     mode = name
-    rig.change(name,site,fixed)
+    if(!replant)rig.change(name,site,fixed)
     if (!fixed && mode === 'shore') seconds = 1.84
     spray=createWaterSpray({emitters:params.get('spray')==='0'?[]:site.emitters,track:site.track,seed,budget:mode==='falls'?3100:mode==='shore'?2800:240})
     if(site.settings.sheet)site.settings.sheet.mist=params.get('spray')!=='0'
     scene.add(spray.object)
-    auto = true
-    for (const b of tabs) b.setAttribute('aria-pressed', b.dataset.scene === mode)
+    if(!replant)auto = true
+    plants.setAttribute('aria-pressed',String(!neutral))
+    plants.title=neutral?'Show vegetation':'Hide vegetation'
     sound?.set(soundMix())
     return true
   }
@@ -255,7 +256,7 @@ async function start() {
   }
   function draw(t, bare = false) {
     seconds = t
-    if (rig.active && camera.view?.enabled && params.get('view')==='snell') clearView()
+    if (rig.active && camera.view?.enabled && params.get('view')==='snell') {clearView();panel.update(mode)}
     if (auto && !rig.active) frame(t)
     const moving = rig.apply(performance.now())
     if(sound && audible){
@@ -312,8 +313,7 @@ async function start() {
     if (playing || dirty) schedule()
   }
   function label() {
-    pause.setAttribute('aria-pressed',playing)
-    pause.title = playing ? 'Pause' : 'Play'
+    setPlay(playing)
     audio.setAttribute('aria-pressed',audible)
   }
   async function mute() {
@@ -345,6 +345,7 @@ async function start() {
       lab?.dispose()
       lab=null
       studying=null
+      panel.classList.remove('inspect')
       $('footer').hidden=false
       $('#reset').title='Reset camera'
     }
@@ -368,14 +369,16 @@ async function start() {
     url.searchParams.set('scene',mode)
     history.replaceState(null,'',url)
   }
-  $('#reset').onclick = () => { clearView(); rig.reset(); auto = true; refresh() }
-  for (const tab of tabs) tab.onclick = async () => {
-    if(mode===tab.dataset.scene){preparing?.abort();return}
-    // Leaving a study restores the ordinary ground on every later visit.
-    studying = null
+  $('#reset').onclick = () => { clearView(); rig.reset(); auto = true; panel.update(mode); refresh() }
+  panel.choose = async name => {
+    studying=null
     try{
-      if(!await choose(tab.dataset.scene))return
+      if(name!==mode&&!await choose(name))return
+      if(lab){lab.dispose();lab=null}
       clearView()
+      rig.reset()
+      auto=true
+      panel.update(mode)
       status.hidden=true
       refresh()
     }catch(error){
@@ -383,6 +386,28 @@ async function start() {
       status.hidden=false
       console.error(error)
     }
+  }
+  plants.onclick=async()=>{
+    const url=new URL(location.href)
+    url.searchParams.set('env',neutral?'original':'plain')
+    // Studies can own their own ground, probes and water contacts.
+    if(lab){location.assign(url);return}
+    const old=neutral
+    plants.disabled=true
+    try{
+      if(old)await preparePlants()
+      neutral=!old
+      if(!await choose(mode,true)){neutral=old;return}
+      params.set('env',url.searchParams.get('env'))
+      history.replaceState(null,'',url)
+      status.hidden=true
+      last=undefined
+      refresh()
+    }catch(error){
+      neutral=old
+      status.textContent=error.message
+      status.hidden=false
+    }finally{plants.disabled=false}
   }
   orbit.addEventListener('change',()=>{auto = false; refresh()})
   const ray = new T.Raycaster(), plane = new T.Plane(new T.Vector3(0,1,0),0)
@@ -411,10 +436,10 @@ async function start() {
     if (lab) Object.assign(window.study, {active: studyName, proof: () => lab?.proof() ?? null,
       chooseView(name) {params.set('view',name);auto=true}})
   } else {
-    $('header').hidden=false
+    panel.hidden=params.has('clean')
     // The three optical readouts occupy the bottom of the viewport.
     $('footer').hidden=studyName==='optics' && params.get('inspect')==='1'
-    if($('footer').hidden)$('#reset').title='Return to the water scenes'
+    if($('footer').hidden){panel.classList.add('inspect');$('#reset').title='Return to the water scenes'}
   }
   if (!fixed && ['creek','lake'].includes(mode) && (params.has('swim')||params.has('height'))) {
     frame(seconds)

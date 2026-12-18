@@ -70,7 +70,7 @@ export async function build({r,scene,camera,params,seed,inputs}) {
     else boot.update(state,u.foot.value,thickness)
     r.render(scene,camera)
   }
-  return {water,draw,hint:'Ziehen · Zoomen · R für neuen Schritt',
+  return {water,draw,hint: 'Drag to orbit · Scroll to zoom · R to replay',
     timeline:{sound:audio.toggle,duration:view=>view==='crystal'?0:view==='lake'?18:4.25,loop:view=>view==='lake',
       rate:(t,view)=>view!=='lake'&&t>.91&&t<2.1?.6:1},
     proof:()=>({study:'freeze',view,value:view==='lake'?coverage*100:state.drop*1000+state.bend*1000,unit:view==='lake'?'%':'mm',stress:state.stress,opened:state.opened}),

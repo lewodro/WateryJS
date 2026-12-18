@@ -6,6 +6,7 @@ export const species = {whiteWaterLily:2,waterCrowfoot:1,yellowIris:1,woodFern:1
 // resources. Only the small packed input survives a change of scene.
 let packed
 export async function preparePlants() {
+  if(packed)return
   const response = await fetch(new URL('./land/plants.bin',import.meta.url))
   if (!response.ok) throw Error('Could not load the bank plants')
   packed = await response.arrayBuffer()

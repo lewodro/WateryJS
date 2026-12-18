@@ -1,10 +1,11 @@
 import * as T from 'three'
+import { setPlay } from './dock.js'
 
 const params = new URLSearchParams(location.search)
 const fixed = params.has('frame')
 const seed = Number(params.get('seed') ?? 6138) >>> 0
 const $ = id => document.getElementById(id)
-const state = $('state'), panel = $('panel')
+const state = $('status'), panel = $('panel')
 const fail = e => { window.failure = String(e?.message || e); state.textContent = window.failure; console.error(e) }
 
 async function renderer() {
@@ -18,7 +19,7 @@ async function renderer() {
       r.dispose()
     } catch (e) { if (params.has('gpu')) throw e }
   }
-  if (params.has('gpu')) throw new Error('WebGPU fehlt auf diesem Gerät.')
+  if (params.has('gpu')) throw new Error('WebGPU is unavailable. Open without ?gpu to try WebGL 2.')
   return new T.WebGLRenderer(options)
 }
 
@@ -71,7 +72,7 @@ export async function open(build,{label,views}) {
   }
   lab = await build({r,scene,camera,params,seed,fixed,inputs,invalidate})
   const water = lab.water
-  if (water?.stats?.renderer !== (r.isWebGPURenderer ? 'webgpu':'webgl2')) throw Error('Wasser-Backend nicht initialisiert')
+  if (water?.stats?.renderer !== (r.isWebGPURenderer ? 'webgpu':'webgl2')) throw Error('Water renderer failed to initialise')
   function choose(next) {
     if (!Object.hasOwn(views,next)) return
     const old = view
@@ -83,31 +84,31 @@ export async function open(build,{label,views}) {
     invalidate()
   }
   const restart = () => { inputs.keys.clear(); lab.reset?.(); previous = time; draw(0); last = null; invalidate() }
-  const toggle = () => { playing = !playing; last = null; $('play').textContent = playing ? 'Pause' : 'Start'; schedule() }
+  const toggle = () => { playing = !playing; last = null; setPlay(playing); schedule() }
   window.study = {r,scene,camera,water,inputs,lab,choose,reset:restart,proof:()=>lab.proof(),get time(){return time},get view(){return view}}
   window.renderAt = draw
   document.title = 'WateryJS · '+label
   for (const [k,v] of Object.entries(views)) $('view').add(new Option(v,k))
   $('view').value = view
   $('view').onchange = e => { choose(e.target.value); e.target.blur() }
-  $('keys').textContent = lab.hint || 'Ziehen · Zoomen'
+  $('keys').textContent = lab.hint || 'Drag to orbit · Scroll to zoom'
   $('play').onclick = toggle
-  $('play').textContent = playing ? 'Pause' : 'Start'
+  setPlay(playing)
+  $('sound').hidden=true
   if(lab.timeline && !fixed) {
     const {duration,rate,sound}=lab.timeline
     const bar=document.createElement('div')
     bar.id='timeline'
     const track=document.createElement('input')
     track.type='range';track.step='.005';track.min='0'
-    track.setAttribute('aria-label','Zeit in Sekunden')
+    track.setAttribute('aria-label','Time in seconds')
     const stamp=document.createElement('span')
     const slow=document.createElement('button')
-    slow.type='button';slow.textContent='Zeitlupe'
-    const audio=document.createElement('button')
-    audio.type='button';audio.textContent='Ton'
+    slow.type='button';slow.textContent='Slow motion'
+    const audio=$('sound')
+    audio.hidden=!sound
     bar.append(track,stamp,slow)
-    if(sound)bar.append(audio)
-    panel.append(bar)
+    panel.querySelector('footer').append(bar)
     let slowed=false
     const updateSpeed=()=>slow.setAttribute('aria-pressed',String(slowed))
     updateSpeed()
@@ -133,7 +134,7 @@ export async function open(build,{label,views}) {
         if(!length)return
         const local=lab.timeline.loop?.(view)?time%length:Math.min(length,time)
         track.value=String(local)
-        stamp.textContent=local.toFixed(2).replace('.',',')+' s'
+        stamp.textContent=local.toFixed(2)+' s'
       }
     }
     change()
@@ -150,9 +151,6 @@ export async function open(build,{label,views}) {
     panel.hidden = params.has('clean')
     addEventListener('keydown',e=>{
       if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest('select, input, textarea')) return
-      if (e.code === 'Space') {e.preventDefault(); if (!e.repeat) toggle()}
-      if (e.code === 'KeyH' && !e.repeat) panel.hidden = !panel.hidden
-      if (e.code === 'KeyR' && !e.repeat) replay()
       if (e.code.startsWith('Digit')) choose(Object.keys(views)[Number(e.key)-1])
       inputs.keys.add(e.code);invalidate()
     })

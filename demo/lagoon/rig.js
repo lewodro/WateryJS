@@ -1,6 +1,6 @@
 // Camera paths of the R04 study, in metres, seconds and radians. Pure
 // functions of time; pointer, wheel and keys are applied on top.
-export const lagoonViews = Object.freeze({ reef: 'Sandbank', cross: 'Durchtauchen', up: 'Wasserspiegel' })
+export const lagoonViews = Object.freeze({ reef: 'Sandbar', cross: 'Dive', up: 'Look up' })
 export const crossPeriod = 16
 const TAU = 2 * Math.PI
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x))

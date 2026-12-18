@@ -52,7 +52,7 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
   return {
     water, draw, proof, reset, dispose,
     resize() { invalidate() },
-    hint: 'Ziehen: Blick · Rad: Zoom · E/Q: Höhe · W/A/S/D: Schwimmen',
+    hint: 'WASD to swim · E / Q to rise or dive · Drag to look',
     receiver, site, rig
   }
 }

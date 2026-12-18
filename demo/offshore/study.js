@@ -123,7 +123,7 @@ export async function build({ r, scene, camera, params, seed, inputs }) {
 
   return {
     water: ocean,
-    hint: 'Ziehen/Rad: Kamera · ↑/↓: Seegang · 1–3: Ansicht · Leertaste: Pause · R: Neustart',
+    hint: '↑ / ↓ adjust swell · Drag to orbit · Scroll to zoom',
     draw,
     proof: () => ({...sim.proof(),waves:ocean.stats.waves,steps:ocean.stats.steps}),
     reset() {

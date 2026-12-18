@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {dock,setPlay} from '../demo/dock.js'
 import {createWaterUniforms,getWaterPreset,createSplashPool,createBuoyancySolver,
   createWetnessTracker,sampleWaveHeight} from '../src/index.js'
 import {createHullForm} from '../src/skiff/hull.js'
@@ -33,11 +34,18 @@ const shadow=new T.WebGLRenderTarget(3072,3072)
 shadow.depthTexture=new T.DepthTexture(3072,3072,T.UnsignedIntType)
 u.occlusion={value:null}
 u.uSunDir.value.set(.31,.38,-1).normalize()
-landscape(scene,u,seed)
+const panel=dock('cove',{cove:true}),trees=landscape(scene,u,seed)
+trees.visible=params.get('env')!=='plain'
 // Static coastal occlusion is reused across the flight. The moving hull
 // casts a local shadow in the surface pass.
-renderer.setRenderTarget(shadow);renderer.render(scene,sunCam);renderer.setRenderTarget(null)
-u.occlusion.value=shadow.depthTexture
+function captureShadow(){
+ // Never sample the depth attachment while it is being refreshed.
+ u.occlusion.value=null
+ renderer.setRenderTarget(shadow)
+ try{renderer.render(scene,sunCam)}
+ finally{renderer.setRenderTarget(null);u.occlusion.value=shadow.depthTexture}
+}
+captureShadow()
 const hull=createHullForm({draft:.20}),boat=buildBoat(hull)
 u.hullInverse={value:new T.Matrix4()}
 scene.add(boat.group)
@@ -148,7 +156,16 @@ function direct(t){
    fov=54-1.53*a
  }
  eye.add(pos);look.add(pos)
- if(camera.aspect<1)eye.sub(look).multiplyScalar(min(1.7,1.2/camera.aspect)).add(look)
+ if(camera.aspect<1){
+   // Stay in the channel on narrow screens. Pulling back along the full
+   // viewing ray placed the camera among the trees on the right bank.
+   const portrait=1-camera.aspect
+   fov+=portrait*42
+   if(!manual&&t<2){
+     eye.x=pos.x+(eye.x-pos.x)*(1-.69*portrait)
+     eye.z+=portrait*1.6
+   }
+ }
  eye.y=Math.max(eye.y,bed(eye.x,eye.z)+.49)
  camera.near=(!manual&&t>=7.5&&t<10.5) ? .14 : .032
  camera.fov=fov;camera.updateProjectionMatrix();camera.position.copy(eye);camera.lookAt(look);camera.updateMatrixWorld()
@@ -190,7 +207,22 @@ document.querySelector('#load').remove()
 renderAt(0)
 window.cinema={canvas,renderAt,stats}
 if(!capture){
- const pause=document.querySelector('#pause'),toggle=document.querySelector('#dive')
+ panel.hidden=false
+ const pause=document.querySelector('#play'),toggle=document.querySelector('#dive'),plants=document.querySelector('#plants')
+ const vegetation=()=>{plants.setAttribute('aria-pressed',String(trees.visible));plants.title=trees.visible?'Hide vegetation':'Show vegetation'}
+ vegetation()
+ setPlay(true)
+ plants.onclick=()=>{
+  trees.visible=!trees.visible
+  const url=new URL(location.href)
+  url.searchParams.set('env',trees.visible?'original':'plain')
+  history.replaceState(null,'',url)
+  vegetation()
+  boat.group.visible=drops.visible=false
+  captureShadow()
+  boat.group.visible=drops.visible=true
+  schedule()
+ }
  let last=0,id=0,drag=null
  function schedule(){if(!document.hidden&&!id)id=requestAnimationFrame(loop)}
  function loop(now){
@@ -204,7 +236,7 @@ if(!capture){
    renderAt(clock)
    if(!freeze||dest!==altitude)schedule()
  }
- function togglePause(){freeze=!freeze;pause.textContent=freeze?'▶':'Ⅱ';pause.setAttribute('aria-label',freeze?'Play':'Pause');last=0;schedule()}
+ function togglePause(){freeze=!freeze;setPlay(!freeze);last=0;schedule()}
  function select(key){
    from=freeze?key:active;active=key;manual=true;start=clock;schedule()
  }
@@ -222,12 +254,8 @@ if(!capture){
    drag=null;schedule()
  }
  canvas.onpointercancel=()=>{drag=null}
- addEventListener('keydown',e=>{if(e.target instanceof HTMLButtonElement)return
-   if(e.code==='Space'){e.preventDefault();togglePause()}
-   if(e.key.toLowerCase()==='h')document.body.classList.toggle('clean')
-   if(e.key.toLowerCase()==='d')toggle.click()
-   if(e.key.toLowerCase()==='r'){manual=false;clock=start=orbit=altitude=dive=0;toggle.textContent='Dive ↓';schedule()}
- })
+ document.querySelector('#reset').onclick=()=>{manual=false;clock=start=orbit=altitude=dive=0;toggle.textContent='Dive ↓';schedule()}
+ addEventListener('keydown',e=>{if(e.code==='KeyD'&&!e.repeat&&!e.target.closest('input,select,textarea'))toggle.click()})
  document.addEventListener('visibilitychange',()=>{last=0;if(document.hidden){cancelAnimationFrame(id);id=0}else schedule()})
  addEventListener('resize',()=>{resize();schedule()})
  if(matchMedia('(prefers-reduced-motion: reduce)').matches)togglePause()

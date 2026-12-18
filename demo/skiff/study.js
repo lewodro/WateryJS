@@ -120,5 +120,5 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
   }
   void params
   return { water, draw, proof: () => ({ ...sim.proof(), renderer: water.stats.renderer }), reset, dispose,
-    hint: 'W/S Gas · Bremse   A/D Kurve   Ziehen/Rad Kamera', resize() {}, sim }
+    hint: 'W / S throttle and brake · A / D steer · Drag to look', resize() {}, sim }
 }
