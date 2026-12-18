@@ -1,0 +1,17 @@
+{
+  "name": "wateryjs",
+  "version": "0.1.0",
+  "description": "Procedural water module for Three.js and FeldenEngine.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "peerDependencies": {
+    "three": ">=0.185.1 <0.188.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}
