@@ -25,6 +25,18 @@ export {
   computeShoreWetness,
 } from './impacts.js'
 
+export {
+  MAX_SWE_IMPULSES,
+  KELVIN_HALF_ANGLE_RAD,
+  KELVIN_TAN_ANGLE,
+  SWE_STEP_GLSL,
+  createSWERippleField,
+  KELVIN_WAKE_GLSL,
+  sampleKelvinWake,
+  createWetnessTracker,
+  createWaterAudioBus,
+} from './sota-water.js'
+
 /**
  * Create a FeldenEngine-compatible water module implementing the createModuleHost contract.
  *
