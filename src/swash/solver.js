@@ -1,0 +1,506 @@
+import { filmLife } from '../shore-memory.js'
+import { lattice, stoneTop } from './beach.js'
+
+// Swash and backwash on a real bed: nonlinear shallow water on a staggered
+// grid (depth at cells, velocities on faces), upwind momentum advection,
+// quadratic bed friction, a thin-film drag, infiltration into unsaturated
+// sand and wetting/drying by face depth. Fluxes are limited so depth never
+// becomes negative and volume is conserved apart from the boundary and
+// infiltration. Offshore, a characteristic (Flather) edge lets incoming
+// bores in and the backwash out.
+//
+// Foam is an areal density moved in flux form by the same face velocities,
+// so it collects where the flow converges (bore front, swash tip, stones)
+// and strands where the film drains. Staggered material coordinates let
+// an individual bubble follow the water without unbounded stretch.
+//
+// Units: metres, seconds, Y up. Fixed time steps from a fixed warm start:
+// any time is reproducible regardless of the frame sequence.
+
+const g = 9.81
+const dryDepth = 1e-4
+// The swash front is the connected film, including water that went
+// around a stone. Independent scans of each column truncate it at exposed
+// crowns and count isolated puddles if they happen to be close enough.
+export function connectedFilm(nx, nz) {
+  const count = nx*nz, seen = new Uint8Array(count), queue = new Int32Array(count)
+  const last = new Int32Array(nx)
+  return (depth, threshold = .002) => {
+    let end=0
+    seen.fill(0)
+    last.fill(-1)
+    function add(k) {
+      if (!seen[k] && depth[k] > threshold) {
+        queue[end++] = k
+        seen[k] = 1
+      }
+    }
+    for (let x=0;x<nx;x++) add(x)
+    for (let i=0;i<end;i++) {
+      const k = queue[i], x = k % nx
+      last[x] = Math.max(last[x], Math.floor(k/nx))
+      if (x>0) add(k-1)
+      if (x+1<nx) add(k+1)
+      if (k>=nx) add(k-nx)
+      if (k+nx<count) add(k+nx)
+    }
+    return last
+  }
+}
+
+const wetDepth = 6e-4
+
+const F64 = m => new Float64Array(m), F32 = m => new Float32Array(m)
+const maxReplay = 16384
+
+// Keep absolute time out of the replay loop. An explicit primeAt jump can
+// rebuild the physical warm-up window without integrating hours of history.
+export function swashTick(t, rate) {
+  const ticks = Math.floor(t * rate + 1e-6)
+  if (!Number.isFinite(t) || t < 0 || !Number.isSafeInteger(ticks + maxReplay))
+    throw new RangeError('Invalid swash time')
+  return ticks
+}
+export function swashGoal(t, rate, origin, warmTicks, tick) {
+  const absolute = swashTick(t, rate)
+  const target = warmTicks + Math.floor((t - origin) * rate + 1e-6)
+  const reset = target < tick
+  if ((reset ? absolute : target - tick) > maxReplay) throw new RangeError('Long swash seek requires primeAt(t)')
+  return { reset, target: reset ? warmTicks + absolute : target }
+}
+
+// Bed sampling, parameters and time discretisation for both solvers.
+export function swashDomain({ beach, waves, minX = -4.2, maxX = 4.2, minZ = -4.3, maxZ = 3.85, cell = .07,
+  rate = 120, warm = 9, friction = .0042, laminar = 6e-6, infiltration = .0023, drying = 18,
+  foamLife = 6, strandLife = 5.5, breaking = 1.1, stir = .5, vmax = 3.6 } = {}) {
+  if (!beach || typeof beach.coarse !== 'function' || !waves || typeof waves.elevation !== 'function' || typeof waves.foam !== 'function')
+    throw new TypeError('Expected a beach and a wave train')
+  if (![minX, maxX, minZ, maxZ, cell, rate, warm, friction, laminar, infiltration, drying, foamLife, strandLife, breaking, stir, vmax, beach.level].every(Number.isFinite) ||
+      minX >= maxX || minZ >= maxZ || cell <= 0 || rate < 30 || warm < 0 || drying <= 0 ||
+      rate > 10000 || Math.round(warm * rate) > maxReplay || friction < 0 || laminar < 0 || infiltration < 0 ||
+      foamLife <= 0 || strandLife <= 0 || breaking < 0 || stir < 0 || vmax <= 0)
+    throw new RangeError('Invalid swash domain')
+  const level = beach.level
+  const nx = Math.round((maxX - minX) / cell), nz = Math.round((maxZ - minZ) / cell)
+  if (nx < 8 || nz < 8 || nx * nz > 90000) throw new RangeError('Swash grid must have 64–90000 cells')
+  maxX = minX + nx * cell
+  maxZ = minZ + nz * cell
+  const n = nx * nz, N1 = nx + 1, dt = 1 / rate, inv = 1 / cell, area = cell * cell
+  const cx = i => minX + (i + .5) * cell, cz = j => minZ + (j + .5) * cell
+  const b = F64(n), sand = F32(n), sink = F32(n), near = F32(n), life = F32(n), damp = F32(n), stone = new Uint8Array(n)
+  // Bed, stones, infiltration and film life.
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i, x = cx(i), z = cz(j)
+    let y = 0
+    // Average the ground over the cell (2×2) so relief is not aliased.
+    for (const [a, c] of [[-.25, -.25], [.25, -.25], [-.25, .25], [.25, .25]]) y += beach.coarse(x + a * cell, z + c * cell)
+    y *= .25
+    sand[k] = y
+    for (const s of beach.stones) {
+      const top = stoneTop(s, x, z)
+      if (top > y) { y = top; stone[k] = 1 }
+    }
+    b[k] = y
+    const above = y - level
+    sink[k] = infiltration * Math.min(1, Math.max(0, (above - .01) / .11))
+    const porosity = .7 + .6 * lattice(beach.seed ^ 0x7f4a7c15, i >> 1, j >> 1) + .2 * lattice(beach.seed, i, j)
+    life[k] = filmLife(drying, porosity, above - .02)
+    damp[k] = .55 * Math.exp(-Math.max(0, above) / .16)
+  }
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    let s = 0
+    for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) {
+      const a = i + di, c = j + dj
+      if (a >= 0 && c >= 0 && a < nx && c < nz && stone[c * nx + a]) s = Math.max(s, 1 - Math.hypot(di, dj) / 3)
+    }
+    near[j * nx + i] = stone[j * nx + i] ? 0 : s
+  }
+  // Still-water shoreline per column, for the run-up measure.
+  const shore = F64(nx), frontier = connectedFilm(nx,nz)
+  for (let i = 0; i < nx; i++) {
+    shore[i] = NaN
+    for (let j = 1; j < nz; j++) {
+      const a = sand[(j - 1) * nx + i] - level, c = sand[j * nx + i] - level
+      if (a < 0 && c >= 0) { shore[i] = cz(j - 1) + cell * a / (a - c); break }
+    }
+  }
+  const chartStride = Math.max(1, Math.floor(rate / 60))
+  const period = 2 * chartStride * Math.max(2, Math.round(.28 * rate / chartStride))
+  const warmTicks = Math.round(warm * rate)
+  // Run-up front: connected film edge per column, relative to the
+  // still-water line, averaged over the central beach. Metres.
+  function measure(h, foam, u, w, time, out = {}) {
+    const sheet = frontier(h)
+    let front = 0, columns = 0, wetArea = 0, volume = 0, foamArea = 0, speed = 0, reach = -Infinity
+    for (let i = 0; i < nx; i++) {
+      const x = cx(i)
+      if (Math.abs(x) <= 3 && Number.isFinite(shore[i])) {
+        const last = sheet[i]
+        if (last >= 0) {
+          front += cz(last) + .5 * cell - shore[i]
+          columns++
+        }
+      }
+    }
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const k = j * nx + i
+      if (h[k] > 1e-3 && b[k] > level) {
+        wetArea += area
+        volume += h[k] * area
+        reach = Math.max(reach, b[k] + h[k] - level)
+      }
+      foamArea += Math.min(1, foam[k]) * area
+      const sp = Math.hypot(.5 * (u[j * N1 + i] + u[j * N1 + i + 1]), .5 * (w[k] + w[k + nx]))
+      if (h[k] > 2e-3 && sp > speed) speed = sp
+    }
+    out.front = columns ? front / columns : 0
+    out.wetArea = wetArea
+    out.volume = volume
+    out.foamArea = foamArea
+    out.speed = speed
+    out.reach = Number.isFinite(reach) ? reach : 0
+    out.time = time
+    return out
+  }
+
+  return {nx, nz, n, N1, minX, maxX, minZ, maxZ, cell, level, waves, rate, warm, warmTicks, period, chartStride,
+    dt, inv, friction, laminar, foamLife, strandLife, vmax, breaking, stir, cx, b, sand, sink, near, life, damp, shore, measure}
+}
+
+// A synchronous CPU solver is still available for immediate gameplay
+// samples. The GPU version exposes its fields directly to the renderer
+// and resolves physical measurements asynchronously, on request only.
+export async function createSwashSimulation({renderer, backend='auto', signal, ...options}={}) {
+  signal?.throwIfAborted()
+  if (!['cpu','auto','webgpu'].includes(backend)) throw new RangeError('Unknown swash backend')
+  if (backend !== 'cpu' && renderer?.isWebGPURenderer) {
+    await renderer.init()
+    const limits = renderer.backend?.device?.limits
+    if (renderer.backend?.isWebGPUBackend && limits.maxStorageBuffersPerShaderStage >= 8 &&
+        limits.maxStorageTexturesPerShaderStage >= 3) {
+      const { createGpuSwash } = await import('./compute.js')
+      signal?.throwIfAborted()
+      return createGpuSwash(renderer, swashDomain(options), signal)
+    }
+  }
+  if (backend === 'webgpu') throw new RangeError('Swash requires a native WebGPU device')
+  signal?.throwIfAborted()
+  return createSwash(options)
+}
+
+export function createSwash(options) {
+  return swashFromDomain(swashDomain(options))
+}
+
+// A shore can reuse one bed survey for GPU rendering and CPU probes.
+export function swashFromDomain(domain) {
+  const {nx, nz, n, N1, minX, maxX, minZ, maxZ, cell, level, waves, rate, warm, warmTicks, period, chartStride,
+    dt, inv, friction, laminar, foamLife, strandLife, vmax, breaking, stir, cx, b, sand, sink, near, life, damp, shore} = domain
+  let h = F64(n), u = F64(N1 * nz), w = F64(nx * (nz + 1)), uN = F64(N1 * nz), wN = F64(nx * (nz + 1))
+  const hu = F64(N1 * nz), hw = F64(nx * (nz + 1)), scale = F64(n), inflow = F64(nx)
+  let foam = F64(n), foamN = F64(n)
+  let D = F32(2 * n), DN = F32(2 * n), B = F32(2 * n), BN = F32(2 * n)
+  const wet = F32(n), sheen = F32(n), crest = F32(n), age = F32(n)
+  let tick = 0, steps = 0, snapshot = null, origin = 0
+
+  function initial() {
+    tick = 0
+    for (let k = 0; k < n; k++) {
+      h[k] = Math.max(0, level - b[k])
+      foam[k] = 0
+      wet[k] = h[k] > 0 ? 1 : damp[k]
+      sheen[k] = 0
+      age[k] = h[k] > 0 ? 0 : 600
+      crest[k] = b[k] + h[k]
+    }
+    u.fill(0); w.fill(0); D.fill(0); B.fill(0)
+  }
+
+  function momentum(t) {
+    // x faces
+    for (let j = 0; j < nz; j++) {
+      const row = j * nx, fr = j * N1
+      uN[fr] = 0; uN[fr + nx] = 0; hu[fr] = 0; hu[fr + nx] = 0
+      for (let i = 1; i < nx; i++) {
+        const f = fr + i, kL = row + i - 1, kR = kL + 1
+        const bL = b[kL], bR = b[kR], eL = bL + h[kL], eR = bR + h[kR]
+        const hf = (eL > eR ? eL : eR) - (bL > bR ? bL : bR)
+        if (hf <= dryDepth) { uN[f] = 0; hu[f] = 0; continue }
+        const uf = u[f]
+        let adv = uf > 0 ? uf * (uf - u[f - 1]) : uf * (u[f + 1] - uf)
+        const wa = .25 * (w[row + i - 1] + w[row + i] + w[row + nx + i - 1] + w[row + nx + i])
+        if (wa > 0) { if (j > 0) adv += wa * (uf - u[f - N1]) } else if (j < nz - 1) adv += wa * (u[f + N1] - uf)
+        let v = uf - dt * inv * (g * (eR - eL) + adv)
+        const speed = Math.sqrt(v * v + wa * wa)
+        v /= 1 + dt * (friction * speed / hf + laminar / (hf * hf))
+        uN[f] = v > vmax ? vmax : v < -vmax ? -vmax : v
+        hu[f] = hf
+      }
+    }
+    // z faces, interior
+    for (let j = 1; j < nz; j++) {
+      const fr = j * nx, ur0 = (j - 1) * N1, ur1 = j * N1
+      for (let i = 0; i < nx; i++) {
+        const f = fr + i, kS = f - nx, kN = f
+        const bS = b[kS], bN = b[kN], eS = bS + h[kS], eN = bN + h[kN]
+        const hf = (eS > eN ? eS : eN) - (bS > bN ? bS : bN)
+        if (hf <= dryDepth) { wN[f] = 0; hw[f] = 0; continue }
+        const wf = w[f]
+        let adv = wf > 0 ? wf * (wf - w[f - nx]) : wf * (w[f + nx] - wf)
+        const ua = .25 * (u[ur0 + i] + u[ur0 + i + 1] + u[ur1 + i] + u[ur1 + i + 1])
+        if (ua > 0) { if (i > 0) adv += ua * (wf - w[f - 1]) } else if (i < nx - 1) adv += ua * (w[f + 1] - wf)
+        let v = wf - dt * inv * (g * (eN - eS) + adv)
+        const speed = Math.sqrt(v * v + ua * ua)
+        v /= 1 + dt * (friction * speed / hf + laminar / (hf * hf))
+        wN[f] = v > vmax ? vmax : v < -vmax ? -vmax : v
+        hw[f] = hf
+      }
+    }
+    // Offshore characteristic edge and the closed landward edge.
+    for (let i = 0; i < nx; i++) {
+      const top = nz * nx + i
+      wN[top] = 0; hw[top] = 0
+      if (b[i] > level - .03) { wN[i] = 0; hw[i] = 0; inflow[i] = 0; continue }
+      const x = cx(i), d0 = level - b[i], c = Math.sqrt(g * d0)
+      const incoming = waves.elevation(x, t), e0 = b[i] + h[i] - level
+      const v = c / d0 * (2 * incoming - e0)
+      wN[i] = v > vmax ? vmax : v < -vmax ? -vmax : v
+      hw[i] = Math.max(0, d0 + .5 * (incoming + e0))
+      inflow[i] = waves.foam(x, t)
+    }
+    let s = u; u = uN; uN = s
+    s = w; w = wN; wN = s
+  }
+
+  function continuity() {
+    // Volume fluxes live in hu/hw (velocity × face depth) from here on.
+    for (let f = 0; f < hu.length; f++) hu[f] *= u[f]
+    for (let f = 0; f < hw.length; f++) hw[f] *= w[f]
+    for (let j = 0; j < nz; j++) {
+      const fr = j * N1
+      for (let i = 0; i < nx; i++) {
+        const k = j * nx + i, l = hu[fr + i], r = hu[fr + i + 1], d = hw[k], t = hw[k + nx]
+        const out = dt * inv * ((r > 0 ? r : 0) - (l < 0 ? l : 0) + (t > 0 ? t : 0) - (d < 0 ? d : 0))
+        scale[k] = out > h[k] ? h[k] / out : 1
+      }
+    }
+    for (let j = 0; j < nz; j++) {
+      const fr = j * N1, row = j * nx
+      for (let i = 1; i < nx; i++) {
+        const f = fr + i, q = hu[f]
+        const s = q > 0 ? scale[row + i - 1] : scale[row + i]
+        if (s < 1) { hu[f] = q * s; u[f] *= s }
+      }
+    }
+    for (let j = 0; j <= nz; j++) for (let i = 0; i < nx; i++) {
+      const f = j * nx + i, q = hw[f]
+      if (q > 0 && j === 0) continue
+      const s = q > 0 ? scale[f - nx] : j < nz ? scale[f] : 1
+      if (s < 1) { hw[f] = q * s; w[f] *= s }
+    }
+    const k0 = dt * inv
+    for (let j = 0; j < nz; j++) {
+      const fr = j * N1
+      for (let i = 0; i < nx; i++) {
+        const k = j * nx + i
+        let d = h[k] + k0 * (hu[fr + i] - hu[fr + i + 1] + hw[k] - hw[k + nx])
+        if (d > 0) {
+          d -= dt * sink[k]
+          if (d < 1e-5) d = 0
+        } else d = 0
+        h[k] = d
+      }
+    }
+  }
+
+  const decayWet = Math.exp(-dt / foamLife), decayDry = Math.exp(-dt / strandLife)
+  function transport() {
+    // Outflow fraction per cell, limited so foam stays non-negative.
+    for (let j = 0; j < nz; j++) {
+      const fr = j * N1
+      for (let i = 0; i < nx; i++) {
+        const k = j * nx + i, l = u[fr + i], r = u[fr + i + 1], d = w[k], t = w[k + nx]
+        const out = dt * inv * ((r > 0 ? r : 0) - (l < 0 ? l : 0) + (t > 0 ? t : 0) - (d < 0 ? d : 0))
+        scale[k] = out > 1 ? 1 / out : 1
+      }
+    }
+    const k0 = dt * inv
+    for (let j = 0; j < nz; j++) {
+      const fr = j * N1
+      for (let i = 0; i < nx; i++) {
+        const k = j * nx + i, l = u[fr + i], r = u[fr + i + 1], d = w[k], t = w[k + nx]
+        const own = foam[k]
+        let next = own
+        if (l !== 0 || r !== 0 || d !== 0 || t !== 0) {
+          const out = k0 * ((r > 0 ? r : 0) - (l < 0 ? l : 0) + (t > 0 ? t : 0) - (d < 0 ? d : 0)) * scale[k]
+          let gain = 0
+          if (l > 0) gain += l * foam[k - 1] * scale[k - 1]
+          if (r < 0) gain -= r * foam[k + 1] * scale[k + 1]
+          if (d > 0) gain += d * (j ? foam[k - nx] * scale[k - nx] : inflow[i])
+          if (t < 0) gain -= t * foam[k + nx] * scale[k + nx]
+          next = own * (1 - out) + k0 * gain
+          // Breaking: strong convergence in a deep enough sheet entrains air.
+          const div = (r - l + t - d) * inv, depth = h[k]
+          const speed = Math.abs(l + r) + Math.abs(d + t)
+          let source = 0
+          if (depth > .004) source += breaking * Math.max(0, -div - .55) * Math.min(1, depth / .03)
+          source += stir * near[k] * Math.max(0, .5 * speed - .3)
+          next += dt * source * (1.9 - next)
+        }
+        next *= h[k] > wetDepth ? decayWet : decayDry
+        next -= dt * .06 * next * next
+        foamN[k] = next < 0 ? 0 : next > 1.9 ? 1.9 : next
+      }
+    }
+    const s = foam; foam = foamN; foamN = s
+  }
+
+  // Advect two short-lived charts. Reset only the chart whose weight is
+  // zero. The active chart stays close to the current flow even where an
+  // incoming bore runs into the preceding backwash. This bounds stretching
+  // without dragging stretched bubbles backwards as a map relaxes.
+  function material() {
+    const span = dt * chartStride
+    const k0 = span * inv
+    const resetA = tick % period === 0, resetB = (tick + period / 2) % period === 0
+    for (let j = 0; j < nz; j++) {
+      const fr = j * N1
+      for (let i = 0; i < nx; i++) {
+        const k = j * nx + i, a0 = k * 2
+        const uc = .5 * (u[fr + i] + u[fr + i + 1]), wc = .5 * (w[k] + w[k + nx])
+        if (h[k] < wetDepth * .3 && !uc && !wc) {
+          DN[a0] = DN[a0+1] = BN[a0] = BN[a0+1] = 0
+          continue
+        }
+        const px = Math.max(0, Math.min(nx - 1, i - uc * k0))
+        const pz = Math.max(0, Math.min(nz - 1, j - wc * k0))
+        const a = Math.min(nx - 2, Math.floor(px)), c = Math.min(nz - 2, Math.floor(pz)), fx = px - a, fz = pz - c
+        const q = 2 * (c * nx + a), q2 = q + 2 * nx
+        const w00 = (1 - fx) * (1 - fz), w10 = fx * (1 - fz), w01 = (1 - fx) * fz, w11 = fx * fz
+        const dx = uc * span, dz = wc * span
+        DN[a0] = resetA ? 0 : D[q]*w00 + D[q+2]*w10 + D[q2]*w01 + D[q2+2]*w11 - dx
+        DN[a0+1] = resetA ? 0 : D[q+1]*w00 + D[q+3]*w10 + D[q2+1]*w01 + D[q2+3]*w11 - dz
+        BN[a0] = resetB ? 0 : B[q]*w00 + B[q+2]*w10 + B[q2]*w01 + B[q2+2]*w11 - dx
+        BN[a0+1] = resetB ? 0 : B[q+1]*w00 + B[q+3]*w10 + B[q2+1]*w01 + B[q2+3]*w11 - dz
+      }
+    }
+    const s = D; D = DN; DN = s
+    const t = B; B = BN; BN = t
+  }
+
+  function memory(span) {
+    for (let k = 0; k < n; k++) {
+      if (h[k] > wetDepth) {
+        age[k] = 0; wet[k] = 1; sheen[k] = 1
+        const top = b[k] + h[k]
+        if (top > crest[k]) crest[k] = top
+      } else {
+        const a = age[k] += span
+        wet[k] = Math.max(damp[k], Math.exp(-a / life[k]))
+        sheen[k] = a < 6 ? Math.exp(-a / .85) : 0
+        crest[k] = Math.max(b[k], crest[k] - .02 * span)
+      }
+    }
+  }
+
+  function step() {
+    const t = origin + tick * dt
+    momentum(t)
+    continuity()
+    transport()
+    tick++
+    if (tick % chartStride === 0) material()
+    steps++
+    if (tick % 2 === 0) memory(2 * dt)
+  }
+
+  function reset() {
+    origin = 0
+    if (!snapshot) {
+      initial()
+      while (tick < warmTicks) step()
+      snapshot = { tick, h: h.slice(), u: u.slice(), w: w.slice(), foam: foam.slice(), D: D.slice(), B: B.slice(),
+        wet: wet.slice(), sheen: sheen.slice(), crest: crest.slice(), age: age.slice() }
+    } else {
+      tick = snapshot.tick
+      h.set(snapshot.h); u.set(snapshot.u); w.set(snapshot.w); foam.set(snapshot.foam); D.set(snapshot.D); B.set(snapshot.B)
+      wet.set(snapshot.wet); sheen.set(snapshot.sheen); crest.set(snapshot.crest); age.set(snapshot.age)
+    }
+  }
+  reset()
+
+  /** Advance to display time t (s). Earlier times restart from the warm state. */
+  function advance(t) {
+    const goal = swashGoal(t, rate, origin, warmTicks, tick)
+    if (goal.reset) reset()
+    while (tick < goal.target) step()
+    return tick
+  }
+
+  // Large time jumps in an interactive host need not replay hours of
+  // spent foam. Rebuild only the configured physical warm-up window.
+  function primeAt(t) {
+    origin=swashTick(t, rate)/rate
+    initial()
+    while(tick<warmTicks)step()
+    return tick
+  }
+
+  function measure(out) { return domain.measure(h, foam, u, w, origin + tick * dt - warm, out) }
+
+  /** Bilinear water depth at (x,z), metres. */
+  function depthAt(x, z) {
+    const px = Math.min(nx - 1.0001, Math.max(0, (x - minX) / cell - .5)), pz = Math.min(nz - 1.0001, Math.max(0, (z - minZ) / cell - .5))
+    const i = Math.floor(px), j = Math.floor(pz), fx = px - i, fz = pz - j, k = j * nx + i
+    return (h[k] * (1 - fx) + h[k + 1] * fx) * (1 - fz) + (h[k + nx] * (1 - fx) + h[k + nx + 1] * fx) * fz
+  }
+
+  /**
+   * Pack the state for a shader, RGBA per cell:
+   *  flow   - surface (dry cells: neighbour level clipped under the bed), depth, u, w
+   *  memory - foam, wetness, sheen, crest
+   *  coords - material offsets x,z for charts A and B
+   */
+  function pack(flow, mem, coords) {
+    for (let j = 0; j < nz; j++) {
+      const fr = j * N1
+      for (let i = 0; i < nx; i++) {
+        const k = j * nx + i, q = 4 * k, d = h[k]
+        let surface = b[k] + d
+        if (d <= wetDepth * .5) {
+          let m = -Infinity
+          if (i > 0 && h[k - 1] > wetDepth * .5) m = Math.max(m, b[k - 1] + h[k - 1])
+          if (i < nx - 1 && h[k + 1] > wetDepth * .5) m = Math.max(m, b[k + 1] + h[k + 1])
+          if (j > 0 && h[k - nx] > wetDepth * .5) m = Math.max(m, b[k - nx] + h[k - nx])
+          if (j < nz - 1 && h[k + nx] > wetDepth * .5) m = Math.max(m, b[k + nx] + h[k + nx])
+          surface = m > -Infinity ? Math.min(m, b[k] - .0015) : sand[k] - .02
+        }
+        flow[q] = surface
+        flow[q + 1] = d
+        flow[q + 2] = .5 * (u[fr + i] + u[fr + i + 1])
+        flow[q + 3] = .5 * (w[k] + w[k + nx])
+        mem[q] = foam[k]
+        mem[q + 1] = wet[k]
+        mem[q + 2] = sheen[k]
+        mem[q + 3] = crest[k]
+        coords[q] = D[2 * k]
+        coords[q + 1] = D[2 * k + 1]
+        coords[q + 2] = B[2 * k]
+        coords[q + 3] = B[2 * k + 1]
+      }
+    }
+  }
+
+  return {
+    backend: 'cpu', nx, nz, cell, minX, maxX, minZ, maxZ, rate, warm, level, shore,
+    get bed() { return b }, get depth() { return h }, get foam() { return foam }, get offset() { return D }, get secondOffset() { return B },
+    get blend() { return .5 - .5 * Math.cos(2 * Math.PI * (tick % period) / period) },
+    get u() { return u }, get w() { return w }, wet, sheen, crest,
+    get time() { return origin + tick * dt - warm }, get clock() { return origin + tick * dt }, get tick() { return tick }, get steps() { return steps },
+    advance, primeAt, reset, measure, depthAt, pack,
+    get bytes() {
+      return [b, sand, h, u, w, uN, wN, hu, hw, scale, foam, foamN, D, DN, B, BN, wet, sheen, crest, age, sink, near, life, damp]
+        .reduce((s, a) => s + a.byteLength, 0) * (snapshot ? 1.6 : 1)
+    }
+  }
+}

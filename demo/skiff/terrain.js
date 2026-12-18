@@ -1,0 +1,251 @@
+// Grey stone channel opening into a wide lake. One continuous height field:
+// a signed shore distance (channel ∪ lake, minus islands) drives the bed
+// shelf and the land rise; jointed slabs from continuous F2−F1 crack
+// distances break the banks (no categorical cell IDs in displacement).
+// Loose stones are small separate instances placed without overlap.
+import * as T from 'three'
+import { hash12, mulberry, smoothstep, valueNoise } from '../../src/skiff/waves.js'
+
+export const lake = { cx: -10, cz: -128, ax: 122, az: 97 }
+const islands = [{ x: -74, z: -178, r: 15, h: 7 }, { x: 52, z: -212, r: 22, h: 11 }, { x: -18, z: -232, r: 9, h: 4 }]
+
+/** Channel centre line (x) at z: the gentle S the boat first follows. */
+export function channelX(z) {
+  const u = Math.min(1, Math.max(0, (22 - z) / 52))
+  return 0.8 - 3.0 * Math.sin(Math.PI * u) + 0.9 * Math.sin(z * 0.031) * smoothstep(20, 60, z)
+}
+function channelHalf(z) { return 10.2 + 1.6 * Math.sin(z * 0.093 + 1.3) + 1.0 * Math.sin(z * 0.21) }
+
+function fbm(x, z) { return 0.5 * valueNoise(x, z) + 0.28 * valueNoise(x * 2.03 + 7.1, z * 2.03 - 3.3) + 0.14 * valueNoise(x * 4.1 - 2.2, z * 4.1 + 9.4) + 0.08 * valueNoise(x * 8.3, z * 8.3) }
+
+// Continuous crack distance of a rotated jittered lattice (F1, F2).
+function cracks(x, z, size) {
+  const c = 0.8829, s = 0.4695
+  const u = (c * x - s * z) / size, v = (s * x + c * z) / size * 1.3
+  const iu = Math.floor(u), iv = Math.floor(v)
+  let f1 = 9, f2 = 9
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    const a = iu + i, b = iv + j
+    const px = a + 0.15 + 0.7 * hash12(a * 1.7, b * 3.1), pz = b + 0.15 + 0.7 * hash12(a * 5.3 + 11, b * 0.7 - 4)
+    const d = Math.hypot(px - u, pz - v)
+    if (d < f1) { f2 = f1; f1 = d } else if (d < f2) f2 = d
+  }
+  return f2 - f1
+}
+
+/** Signed distance into the water, metres (negative on land). */
+export function shore(x, z) {
+  const ch = channelHalf(z) - Math.abs(x - channelX(z))
+  const inChannel = z > -60 ? ch : -99
+  const ex = (x - lake.cx) / lake.ax, ez = (z - lake.cz) / lake.az
+  const lk = (1 - Math.hypot(ex, ez)) * Math.min(lake.ax, lake.az)
+  const k = 6, h = Math.max(k - Math.abs(inChannel - lk), 0) / k
+  let d = Math.max(inChannel, lk) + h * h * k * 0.25
+  for (const i of islands) d = Math.min(d, Math.hypot(x - i.x, z - i.z) - i.r)
+  return d + 3.2 * (fbm(x / 11, z / 11) - 0.5) + 1.1 * (valueNoise(x / 3.4, z / 3.4) - 0.5)
+}
+/** Fraction of open lake (0 in the channel, 1 well inside the lake). */
+export function lakeness(x, z) {
+  const ex = (x - lake.cx) / lake.ax, ez = (z - lake.cz) / lake.az
+  return smoothstep(0, 28, (1 - Math.hypot(ex, ez)) * Math.min(lake.ax, lake.az))
+}
+
+/** Ground height (m) and a material hint. */
+export function ground(x, z, out = null) {
+  const s = shore(x, z), open = lakeness(x, z)
+  // Flat-topped slabs: a steep rise from the joint, then a plateau with a
+  // slow tilt, finer secondary joints cut shallower.
+  const crack = cracks(x, z, 4.6), crack2 = cracks(x + 31, z - 17, 2.1)
+  const tilt = 0.55 + 0.45 * valueNoise(x / 7, z / 7) + 0.12 * (valueNoise(x / 2.3 + 5, z / 2.3) - 0.5)
+  const slab = Math.pow(smoothstep(0.015, 0.16, crack), 0.45) * tilt * (0.82 + 0.18 * smoothstep(0.01, 0.1, crack2))
+  const bank = Math.exp(-(((s + 3) / 7) ** 2))
+  let h
+  if (s >= 0) {
+    const deep = 3.1 + 19 * open
+    h = -(0.85 * (1 - Math.exp(-s / 1.3)) + (deep - 0.85) * smoothstep(1.2, 7 + 26 * open, s))
+    h += 0.16 * (fbm(x / 2.6, z / 2.6) - 0.5) + 0.05 * (valueNoise(x * 1.4, z * 1.4) - 0.5)
+  } else {
+    const e = -s
+    h = 0.32 * (1 - Math.exp(-e / 0.7)) + 1.3 * smoothstep(0.4, 6, e) + 2.2 * smoothstep(5, 18, e) +
+      (9 + 26 * fbm(x / 60, z / 60)) * smoothstep(16, 90, e) * (0.4 + 0.6 * fbm(x / 23, z / 23))
+  }
+  h += bank * (0.95 * slab - 0.35) * (1 - 0.6 * open)
+  for (const i of islands) {
+    const d = Math.hypot(x - i.x, z - i.z) / i.r
+    h += i.h * Math.exp(-d * d * 1.6) * (0.7 + 0.3 * slab)
+  }
+  if (out) { out.shore = s; out.slab = slab; out.bank = bank; out.open = open; out.crack = crack }
+  return h
+}
+
+function axis(lo, hi, a, b, fine, coarse) {
+  const xs = []
+  let x = lo
+  while (x < hi) {
+    xs.push(x)
+    const gap = x < a ? a - x : x > b ? x - b : 0
+    x += Math.min(coarse, fine * Math.pow(1.065, gap / fine * 0.2) + gap * 0.045)
+  }
+  xs.push(hi)
+  return xs
+}
+
+export function buildTerrain(seed) {
+  const xs = axis(-260, 260, -27, 27, 0.36, 7), zs = axis(-330, 115, -48, 62, 0.36, 7)
+  const nx = xs.length, nz = zs.length
+  const pos = new Float32Array(nx * nz * 3), col = new Float32Array(nx * nz * 3)
+  const info = {}
+  void seed
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const x = xs[i], z = zs[j], k = (j * nx + i) * 3
+    const y = ground(x, z, info)
+    pos[k] = x; pos[k + 1] = y; pos[k + 2] = z
+    // Warm and cool greys: slabs, joints, bed gravel, wet band, far slopes.
+    const n = fbm(x / 4.5, z / 4.5), fine = valueNoise(x * 1.7, z * 1.7)
+    const warm = 0.5 + 0.5 * (valueNoise(x / 17 + 4, z / 17) - 0.5) * 2
+    let r = 0.31 + 0.04 * warm, g = 0.305 + 0.025 * warm, b = 0.3 - 0.012 * warm
+    const joint = 1 - smoothstep(0.015, 0.12, info.crack)
+    let l = 0.84 + 0.28 * n + 0.07 * fine - 0.42 * joint * info.bank
+    if (y < 0) {
+      // Gravel and sand of the bed, slightly lighter on the shelf.
+      r = 0.34 + 0.025 * warm; g = 0.322 + 0.015 * warm; b = 0.285
+      l *= 0.9 + 0.14 * smoothstep(-2.5, -0.3, y)
+    }
+    const wet = 1 - smoothstep(0.0, 0.22, y)
+    l *= 1 - 0.34 * wet * smoothstep(-0.4, 0.0, y)
+    const far = smoothstep(14, 60, -info.shore)
+    r = r + (0.3 - r) * far; g = g + (0.3 - g) * far; b = b + (0.295 - b) * far
+    col[k] = r * l; col[k + 1] = g * l; col[k + 2] = b * l
+  }
+  const index = new Uint32Array((nx - 1) * (nz - 1) * 6)
+  let o = 0
+  for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const a = j * nx + i, b2 = a + 1, c = a + nx, d = c + 1
+    // Alternate diagonals so the grid never reads as squares.
+    if ((i + j) & 1) { index[o++] = a; index[o++] = c; index[o++] = b2; index[o++] = b2; index[o++] = c; index[o++] = d }
+    else { index[o++] = a; index[o++] = c; index[o++] = d; index[o++] = a; index[o++] = d; index[o++] = b2 }
+  }
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', new T.BufferAttribute(pos, 3))
+  geometry.setAttribute('color', new T.BufferAttribute(col, 3))
+  geometry.setIndex(new T.BufferAttribute(index, 1))
+  geometry.computeVertexNormals()
+  geometry.computeBoundingSphere()
+  const mesh = new T.Mesh(geometry, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0 }))
+  mesh.name = 'Skiff terrain'
+  mesh.receiveShadow = mesh.castShadow = true
+  return mesh
+}
+
+/** Height samples for the water's terrain-shadow march. */
+export function landSamples({ minX = -96, maxX = 96, minZ = -170, maxZ = 80, width = 256, height = 336 } = {}) {
+  const data = new Float32Array(width * height)
+  for (let j = 0; j < height; j++) for (let i = 0; i < width; i++)
+    data[j * width + i] = ground(minX + (maxX - minX) * i / (width - 1), minZ + (maxZ - minZ) * j / (height - 1))
+  return { minX, maxX, minZ, maxZ, width, height, data }
+}
+
+function stoneGeometry(seed, detail = 3) {
+  const g = new T.IcosahedronGeometry(1, detail)
+  const p = g.attributes.position, v = new T.Vector3()
+  const rnd = mulberry(seed)
+  const ox = rnd() * 50, oz = rnd() * 50, flat = 0.5 + 0.2 * rnd(), lean = rnd() * 0.3
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i)
+    const n = valueNoise(v.x * 1.3 + ox, v.z * 1.3 + v.y * 0.7 + oz)
+    const m = valueNoise(v.x * 3.1 + oz, v.y * 3.1 - ox)
+    const r = 0.82 + 0.3 * n + 0.06 * m
+    v.multiplyScalar(r)
+    v.y *= flat * (v.y < 0 ? 0.8 : 1)
+    v.x += lean * v.y
+    p.setXYZ(i, v.x, v.y, v.z)
+  }
+  g.computeVertexNormals()
+  return g
+}
+
+/** Non-intersecting loose stones on the shelf and at the waterline. */
+export function buildStones(seed) {
+  const rnd = mulberry(seed ^ 0x5701e)
+  const kinds = [0, 1, 2, 3].map(k => stoneGeometry(seed * 7 + k * 131))
+  const placed = []
+  const cell = 1.2, grid = new Map()
+  const key = (i, j) => i * 73856093 ^ j * 19349663
+  const free = (x, z, r) => {
+    const i0 = Math.floor((x - r - 1.6) / cell), i1 = Math.floor((x + r + 1.6) / cell)
+    const j0 = Math.floor((z - r - 1.6) / cell), j1 = Math.floor((z + r + 1.6) / cell)
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const s of grid.get(key(i, j)) ?? [])
+      if (Math.hypot(s.x - x, s.z - z) < (s.r + r) * 1.08) return false
+    return true
+  }
+  const info = {}
+  for (let n = 0; n < 9000 && placed.length < 520; n++) {
+    const z = -44 + rnd() * 100, side = rnd() < 0.5 ? -1 : 1
+    const x = channelX(z) + side * (4 + rnd() * 14)
+    const y = ground(x, z, info)
+    const s = info.shore
+    if (s < -2.5 || s > 6.5 || y < -2.2) continue
+    const big = s < 1.2 && rnd() < 0.12
+    const r = big ? 0.55 + rnd() * 0.7 : 0.1 + Math.pow(rnd(), 2.2) * 0.42
+    if (!free(x, z, r)) continue
+    const st = { x, z, r, y, kind: Math.floor(rnd() * kinds.length), yaw: rnd() * 6.283, tilt: (rnd() - 0.5) * 0.3, tone: rnd() }
+    placed.push(st)
+    const i = Math.floor(x / cell), j = Math.floor(z / cell)
+    if (!grid.has(key(i, j))) grid.set(key(i, j), [])
+    grid.get(key(i, j)).push(st)
+  }
+  const material = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0 })
+  const group = new T.Group()
+  group.name = 'Skiff stones'
+  const m = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), c = new T.Color()
+  kinds.forEach((geometry, k) => {
+    const list = placed.filter(s => s.kind === k)
+    const mesh = new T.InstancedMesh(geometry, material, list.length)
+    list.forEach((s, i) => {
+      q.setFromEuler(e.set(s.tilt, s.yaw, s.tilt * 0.6))
+      const sink = s.r * (0.3 + 0.15 * s.tone)
+      m.compose(new T.Vector3(s.x, s.y + s.r * 0.55 - sink, s.z), q, new T.Vector3(s.r, s.r, s.r))
+      mesh.setMatrixAt(i, m)
+      const warm = s.tone
+      const l = 0.27 + 0.12 * hash12(s.x * 3.1, s.z * 1.7)
+      mesh.setColorAt(i, c.setRGB(l * (1.02 + 0.06 * warm), l * (1.0 + 0.02 * warm), l * (0.98 - 0.05 * warm)))
+    })
+    mesh.instanceMatrix.needsUpdate = true
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    mesh.castShadow = mesh.receiveShadow = true
+    mesh.computeBoundingSphere()
+    group.add(mesh)
+  })
+  group.userData.count = placed.length
+  return group
+}
+
+/** Layered far ridges in haze (no vegetation backdrop). */
+export function buildRidges(seed) {
+  const group = new T.Group()
+  group.name = 'Skiff ridges'
+  const layers = [{ z: -372, h: 70, k: 0.0065, tone: 0.33 }, { z: -428, h: 120, k: 0.0042, tone: 0.36 },
+    { z: -300, h: 34, k: 0.011, tone: 0.3, x0: -520, x1: -150 }, { z: -320, h: 42, k: 0.009, tone: 0.31, x0: 170, x1: 560 }]
+  for (const [li, L] of layers.entries()) {
+    const x0 = L.x0 ?? -760, x1 = L.x1 ?? 760, n = Math.round((x1 - x0) / 6)
+    const pos = [], idx = []
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + (x1 - x0) * i / n
+      const ridge = L.h * (0.35 + 0.65 * Math.pow(fbm(x * L.k + li * 13 + seed % 97, li * 3.3), 1.6)) * smoothstep(x0 - 1, x0 + 90, x) * (1 - smoothstep(x1 - 90, x1 + 1, x))
+      const zz = L.z + 30 * (valueNoise(x * 0.004, li) - 0.5)
+      pos.push(x, -6, zz + 25, x, ridge * 0.55, zz + 8, x, ridge, zz)
+      if (i < n) {
+        const a = i * 3
+        idx.push(a, a + 3, a + 1, a + 1, a + 3, a + 4, a + 1, a + 4, a + 2, a + 2, a + 4, a + 5)
+      }
+    }
+    const g = new T.BufferGeometry()
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+    g.setIndex(idx)
+    g.computeVertexNormals()
+    const mesh = new T.Mesh(g, new T.MeshStandardMaterial({ color: new T.Color(L.tone, L.tone * 1.02, L.tone * 1.06), roughness: 1 }))
+    mesh.name = 'Skiff ridge ' + li
+    group.add(mesh)
+  }
+  return group
+}
