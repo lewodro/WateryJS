@@ -30,13 +30,13 @@ export function createRig({ ground }) {
     s.z += (c.z - s.z) * k
   }
   tick.reset = reset
-  /** Place the camera for a framing; inputs {yaw, pitch, zoom} are additive. */
-  function place(camera, view, inputs, aspect) {
+  /** Place the camera for a framing; inputs {yaw, pitch, zoom} are additive. `at` is the displayed anchor. */
+  function place(camera, view, inputs, aspect, at = s) {
     const v = shots[view] ?? shots.chase
-    const h = view === 'high' ? s.slow : s.heading
+    const h = view === 'high' ? at.slow : at.heading
     const fx = -Math.sin(h), fz = -Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h)
-    const tx = s.x + fx * v.ahead, tz = s.z + fz * v.ahead, ty = v.lookY
-    const ex = s.x - fx * v.back + rx * v.side, ez = s.z - fz * v.back + rz * v.side
+    const tx = at.x + fx * v.ahead, tz = at.z + fz * v.ahead, ty = v.lookY
+    const ex = at.x - fx * v.back + rx * v.side, ez = at.z - fz * v.back + rz * v.side
     let dx = ex - tx, dy = v.up - ty, dz = ez - tz
     let rad = Math.hypot(dx, dy, dz)
     let az = Math.atan2(dx, dz), el = Math.asin(dy / rad)

@@ -98,8 +98,9 @@ export function createSpray({ budget = 720, seed = 1, wind = [0, 0], gravity = 9
 
   // Fill instanced attributes sorted back to front: a = [x,y,z,radius],
   // b = [alpha, tag, stretch, horizontal drift]. Returns the instance count.
+  // `ahead` (s) carries the drops on from the last step for this frame only.
   const order = new Uint32Array(budget), depth = new Float32Array(budget)
-  function pack(a, b, eye, forward, right = [1,0,0]) {
+  function pack(a, b, eye, forward, right = [1,0,0], ahead = 0) {
     let n = 0
     for (let k = 0; k < budget; k++) {
       if (!alive[k]) continue
@@ -110,7 +111,7 @@ export function createSpray({ budget = 720, seed = 1, wind = [0, 0], gravity = 9
     const list = order.subarray(0, n).sort((i, j) => depth[j] - depth[i])
     for (let q = 0; q < n; q++) {
       const k = list[q], o = q * 4, l = look(k)
-      a[o] = px[k]; a[o + 1] = py[k]; a[o + 2] = pz[k]; a[o + 3] = l.radius
+      a[o] = px[k] + vx[k]*ahead; a[o + 1] = py[k] + vy[k]*ahead; a[o + 2] = pz[k] + vz[k]*ahead; a[o + 3] = l.radius
       b[o] = l.alpha; b[o + 1] = tag[k]; b[o + 2] = Math.min(1.5, Math.max(0,vy[k]) * .15)
       b[o + 3] = Math.tanh((vx[k]*right[0]+vz[k]*right[2])*.27)*.73
     }

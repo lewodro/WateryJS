@@ -238,9 +238,10 @@ export function createContactField({
 
   // RGBA8: R/G a 16-bit linear height (filtering commutes with the split),
   // B foam, A entrained air. Edges fade to zero in the shader.
-  function pack(bytes) {
+  // `ahead` (s) carries the height on from the last step at its own rate.
+  function pack(bytes, ahead = 0) {
     for (let k = 0, o = 0; k < count; k++, o += 4) {
-      const e = (Math.min(1, Math.max(0, h[k] / range * 0.5 + 0.5)) * 65535 + 0.5) | 0
+      const e = (Math.min(1, Math.max(0, (h[k] + v[k] * ahead) / range * 0.5 + 0.5)) * 65535 + 0.5) | 0
       bytes[o] = e >> 8
       bytes[o + 1] = e & 255
       bytes[o + 2] = Math.min(255, foam[k] * 160 + 0.5)

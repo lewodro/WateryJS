@@ -77,13 +77,20 @@ export async function build({ r, scene, camera, params, seed, inputs }) {
     }
     if(t<sim.time-1e-7&&sea.scale===startScale)restoreStart()
     sim.advance(t)
+    // Ticks run at 60 Hz. Show the time that has passed since the last one,
+    // so the ship keeps moving evenly on any display.
+    const ahead = Math.min(TICK, Math.max(0, t - sim.time))
+    hull.between(ahead, () => present(t, ahead, view))
+  }
+
+  function present(t, ahead, view) {
     boatMatrix.fromArray(hull.matrix(matrixArray))
     boat.group.matrix.copy(boatMatrix)
     boat.wet(sim.wetLine)
     boat.group.matrixWorldNeedsUpdate = true
     // Crane wire hangs from the jib tip; the hook swings with the ship.
     tip.fromArray(form.crane.tip).applyMatrix4(boatMatrix)
-    hook.set(tip.x + sim.pendulum.x, tip.y - form.crane.wire, tip.z + sim.pendulum.z)
+    hook.set(tip.x + sim.pendulum.x + sim.pendulum.vx*ahead, tip.y - form.crane.wire, tip.z + sim.pendulum.z + sim.pendulum.vz*ahead)
     span.subVectors(hook, tip)
     boat.wire.position.copy(tip).addScaledVector(span, 0.5)
     boat.wire.scale.set(1, span.length(), 1)
@@ -94,10 +101,12 @@ export async function build({ r, scene, camera, params, seed, inputs }) {
     fine.update(t)
     const stem = hull.point(plan.half, 0, 0, pw)
     wake.x = stem[0]; wake.z = stem[2]
-    rig.apply(camera, view, inputs, (x, z) => ocean.heightAt(x, z, t))
-    ocean.update({ camera, seconds: t, hull: boatMatrix, wake })
-    ocean.uploadField({skipUnchanged:true})
-    ocean.uploadSpray(sim.spray)
+    rig.apply(camera, view, inputs, (x, z) => ocean.heightAt(x, z, t), ahead)
+    // The contact film steps on every second tick.
+    const drift = ahead + (sim.tick & 1)*TICK
+    ocean.update({ camera, seconds: t, hull: boatMatrix, wake, drift })
+    ocean.uploadField({skipUnchanged:true, ahead:drift})
+    ocean.uploadSpray(sim.spray, ahead)
     const centre = hull.point(hull.centre[0], 0, 0, pw)
     sun.target.position.set(centre[0], 0, centre[2])
     sun.position.set(centre[0] + sunDir.x * 90, sunDir.y * 90, centre[2] + sunDir.z * 90)

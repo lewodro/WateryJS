@@ -1082,14 +1082,25 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   if(waDrift.x>.0||waDrift.z>.5)white=history.z*smoothstep(.35,.91,history.z);
   float foam=0.;
   if(white>.003&&curl<.5){
-    float a=fract(waClock.y);
-    float b=fract(a+.5);
-    vec2 warp=vec2(ripple.x,ripple.y)*.13;
-    vec2 first=materialPoint+warp-flow*((a-.5)*.81);
-    vec2 second=materialPoint+warp-flow*((b-.5)*.81);
-    float blend=abs(2.*a-1.);
-    float clump=mix(read_waNoise(first*.57,lod).a,read_waNoise(second*.57,lod).a,blend);
-    float bubbles=mix(read_waNoise(first*2.4,lod+1.).a,read_waNoise(second*2.4,lod+1.).a,blend);
+    // Three drifting samples whose weights keep a constant sum and energy.
+    // With two, both are stretched halfway through every change and the
+    // thresholds below turn that into a pulse of the whole tongue. Each
+    // pass reads a fresh piece of the pattern, or the foam plays a loop.
+    vec3 at=vec3(waClock.y)+vec3(.0,.33333333,.66666667);
+    vec3 turn=floor(at);
+    vec3 age=at-turn;
+    vec3 id=3.*(turn-128.*floor(turn/128.))+vec3(.0,1.,2.);
+    vec3 share=(vec3(1.)-cos(6.2831853*age))*.33333333;
+    float still=exp(-8.*dot(flow,flow));
+    vec2 warp=materialPoint+vec2(ripple.x,ripple.y)*.13;
+    vec2 first=warp-flow*((age.x-.5)*.81)+(1.-still)*(fract(id.x*vec2(.7548777,.5698403))-vec2(.5));
+    vec2 second=warp-flow*((age.y-.5)*.81)+(1.-still)*(fract(id.y*vec2(.7548777,.5698403))-vec2(.5));
+    vec2 third=warp-flow*((age.z-.5)*.81)+(1.-still)*(fract(id.z*vec2(.7548777,.5698403))-vec2(.5));
+    vec2 gain=inversesqrt(vec2(.5)+.5*still*exp(-length(flow)*vec2(3.4,14.3)));
+    float clump=dot(share,vec3(read_waNoise(first*.57,lod).a,read_waNoise(second*.57,lod).a,read_waNoise(third*.57,lod).a));
+    float bubbles=dot(share,vec3(read_waNoise(first*2.4,lod+1.).a,read_waNoise(second*2.4,lod+1.).a,read_waNoise(third*2.4,lod+1.).a));
+    clump=.493+gain.x*(clump-.493);
+    bubbles=.493+gain.y*(bubbles-.493);
     float crest=clamp(.5+.011*ripple.z,.0,1.);
     foam=smoothstep(.56,.94,white*.56+clump*.37+bubbles*.29+crest*.12)*min(1.,white*3.4);
     if(falling>.0)foam=mix(foam,atomized*min(1.,white*2.9),falling);
@@ -1117,8 +1128,11 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     if(beach<1.){
       float crown=max(arcCover,steep);
       if(crown<1.){
-        vec2 shift=vec2(.717,1.212);
-        vec4 oldA=waRollFilm(p-flow*((a-.5)*.81),white,width);
+        float turn=floor(waClock.y);
+        float later=floor(waClock.y+.5);
+        vec2 fresh=3.*fract(turn*vec2(.7548777,.5698403));
+        vec2 shift=vec2(.717,1.212)+3.*fract(later*vec2(.5698403,.7548777));
+        vec4 oldA=waRollFilm(p-flow*((a-.5)*.81)+fresh,white,width);
         vec4 oldB=waRollFilm(p-flow*((b-.5)*.81)+shift,white,width);
         film=mix(oldA,oldB,abs(2.*a-1.));
       }

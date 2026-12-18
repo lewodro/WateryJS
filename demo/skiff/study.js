@@ -97,16 +97,17 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
     helm.state.keysAfter = t < voyage.time - 1e-9 ? t : voyage.time
     if(voyage.advance(t).rewound)spray.clear()
     const c = voyage.craft.state
-    boat.group.position.set(c.x, c.y, c.z)
-    boat.group.rotation.set(c.pitch, c.heading, -c.roll, 'YXZ')
-    boat.motor.rotation.y = -c.motor
-    boat.prop.rotation.z = sim.spin
-    light.target.position.set(c.x, 0, c.z - 4)
+    const shown = sim.display(t), b = shown.boat
+    boat.group.position.set(b.x, b.y, b.z)
+    boat.group.rotation.set(b.pitch, b.heading, -b.roll, 'YXZ')
+    boat.motor.rotation.y = -b.motor
+    boat.prop.rotation.z = b.spin
+    light.target.position.set(b.x, 0, b.z - 4)
     light.position.copy(light.target.position).addScaledVector(sun, 120)
     light.target.updateMatrixWorld()
     spray.update(t)
     Object.assign(pointer, { yaw: inputs.yaw || 0, pitch: inputs.pitch || 0, zoom: inputs.zoom || 1 })
-    rig.place(camera, view, pointer, camera.aspect)
+    rig.place(camera, view, pointer, camera.aspect, shown.rig)
     dome.position.copy(camera.position)
     water.boat(boat.frame, Math.hypot(c.u, c.v))
     water.render(scene, camera, t)

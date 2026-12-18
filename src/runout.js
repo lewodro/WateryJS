@@ -57,6 +57,7 @@ export function surfBoundary(zone,{edge=zone.shore-1.42,warm=0}={}){
   return {elevation:(x,t)=>at(x,t).elevation,foam:(x,t)=>at(x,t).foam}
 }
 
+const between=(old,now,f)=>now+(old-now)*(1-f)
 export function createRunout(zone,{minX=-7.2,maxX=7.2,minZ=zone.shore-1.42,maxZ=zone.shore+2.42,
     cell=.12,rate=72,warm=zone.period,stones=[],seed=6138,backend='auto'}={}){
   if(!['auto','cpu','webgpu'].includes(backend))throw RangeError('Invalid runout backend')
@@ -147,9 +148,10 @@ export function createRunout(zone,{minX=-7.2,maxX=7.2,minZ=zone.shore-1.42,maxZ=
     ready()
     const t=Math.max(0,seconds)
     const goal=Math.floor(t*rate+1e-6)
-    if(goal===last)return
+    const fraction=sim.fraction
     seek(sim,t)
     if(sim.backend==='webgpu'){last=goal;return}
+    if(goal===last&&sim.fraction===fraction)return
     const edge=pack(sim,data,true)
     reach=edge>=0?minZ+(Math.floor(edge/nx)+.5)*cell:minZ
     for(let i=0;i<2;i++){
@@ -163,6 +165,9 @@ export function createRunout(zone,{minX=-7.2,maxX=7.2,minZ=zone.shore-1.42,maxZ=
   function pack(state,values,upload){
     const {bed,depth,foam,wet,w,offset,secondOffset}=state
     const half=DataUtils.toHalfFloat
+    // Gameplay samples stay on exact ticks. Only the picture moves between.
+    const {fraction:f,chartFraction:g}=state
+    const {previousDepth:h0,previousFoam:foam0,previousW:w0,previousOffset:o0,previousSecondOffset:s0}=state
     let edge=-Infinity
     for(let i=0,k=0;i<depth.length;i++,k+=4){
       const h=depth[i],v=.5*(w[i]+w[i+nx])
@@ -171,9 +176,13 @@ export function createRunout(zone,{minX=-7.2,maxX=7.2,minZ=zone.shore-1.42,maxZ=
       values[k]=z;values[k+1]=foam[i];values[k+2]=wet[i];values[k+3]=v
       if(!upload)continue
       const a=k+row,b=a+gap,j=2*i
-      pixels[a]=half(z);pixels[a+1]=half(foam[i]);pixels[a+2]=half(wet[i]);pixels[a+3]=half(v)
-      pixels[b]=half(offset[j]);pixels[b+1]=half(offset[j+1])
-      pixels[b+2]=half(secondOffset[j]);pixels[b+3]=half(secondOffset[j+1])
+      const d=between(h0[i],h,f),thin=Math.max(0,1-d/.003)
+      pixels[a]=half(bed[i]-zone.level+d-.003*thin*thin);pixels[a+1]=half(between(foam0[i],foam[i],f))
+      pixels[a+2]=half(wet[i]);pixels[a+3]=half(between(.5*(w0[i]+w0[i+nx]),v,f))
+      for(let n=0;n<2;n++){
+        pixels[b+n]=half(between(o0[j+n],offset[j+n],g))
+        pixels[b+n+2]=half(between(s0[j+n],secondOffset[j+n],g))
+      }
       if(h>.0016&&i>edge)edge=i
     }
     return edge

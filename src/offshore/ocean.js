@@ -211,7 +211,7 @@ export async function createOcean({ renderer, sea, field, plan, optics = {}, gri
   field.pack(fieldData)
   fieldTex.needsUpdate = true
   // Revision last packed; undefined when the field does not report one.
-  let packedRevision = Number.isFinite(field.revision) ? field.revision : undefined
+  let packedAhead = 0, packedRevision = Number.isFinite(field.revision) ? field.revision : undefined
 
   const v4 = (...a) => ({ value: new Vector4(...a) })
   const sigma = breakingSlope(sea)
@@ -280,7 +280,7 @@ export async function createOcean({ renderer, sea, field, plan, optics = {}, gri
   const scratch = {}, local = {}, sampleOpts = { iterations: 3, channels:'heave' }
   let disposed = false, time = 0, uploads = 0
 
-  function update({ camera, seconds, hull, wake }) {
+  function update({ camera, seconds, hull, wake, drift = 0 }) {
     if (disposed) throw new Error('Ocean has been disposed')
     if (!Number.isFinite(seconds)) throw new RangeError('Invalid ocean time')
     fields?.sim.update(seconds,sea.windGain,sea.swellGain)
@@ -300,25 +300,27 @@ export async function createOcean({ renderer, sea, field, plan, optics = {}, gri
       u.wake2.value.set(wake.speed, wake.amplitude, wake.foam, wake.offset ?? 0)
     }
     u.rect.value.set(...field.rect(rect))
+    // Carry the contact film on with the water since its last step.
+    u.rect.value.x += sea.flow[0] * drift; u.rect.value.y += sea.flow[1] * drift
     sky.position.copy(eye)
   }
   // Default always uploads, as a host may mutate the raw field arrays without
   // bumping the revision. skipUnchanged trusts the revision and returns false
   // when that exact revision is already packed.
-  function uploadField({ skipUnchanged = false } = {}) {
+  function uploadField({ skipUnchanged = false, ahead = 0 } = {}) {
     if(disposed)throw Error('Ocean has been disposed')
     const revision = Number.isFinite(field.revision) ? field.revision : undefined
-    if (skipUnchanged && revision !== undefined && revision === packedRevision) return false
-    field.pack(fieldData)
+    if (skipUnchanged && revision !== undefined && revision === packedRevision && ahead === packedAhead) return false
+    field.pack(fieldData, ahead)
     fieldTex.needsUpdate = true
-    packedRevision = revision
+    packedRevision = revision; packedAhead = ahead
     uploads++
     return true
   }
-  function uploadSpray(source) {
+  function uploadSpray(source, ahead = 0) {
     if(disposed)throw Error('Ocean has been disposed')
     if(source.budget>sprayBudget)throw RangeError('Spray source exceeds GPU capacity')
-    const n = source.pack(ia.array, ib.array, [eye.x, eye.y, eye.z], [fwd.x, fwd.y, fwd.z], u.right.value.toArray())
+    const n = source.pack(ia.array, ib.array, [eye.x, eye.y, eye.z], [fwd.x, fwd.y, fwd.z], u.right.value.toArray(), ahead)
     sprayGeometry.instanceCount = n
     spray.visible = n > 0
     ia.needsUpdate = ib.needsUpdate = true

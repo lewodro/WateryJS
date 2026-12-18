@@ -523,6 +523,10 @@ export function swashFromDomain(domain) {
     get u() { return u }, get w() { return w }, wet, sheen, crest,
     get time() { return origin + tick * dt - warm }, get clock() { return origin + tick * dt }, get tick() { return tick }, get steps() { return steps },
     advance, primeAt, reset, measure, depthAt, pack,
+    // The preceding tick and its share in the picture, for other packers.
+    get fraction() { return fraction }, get chartFraction() { return tick % chartStride === 0 ? fraction : 1 },
+    previousDepth, get previousFoam() { return foamN }, get previousW() { return wN },
+    get previousOffset() { return DN }, get previousSecondOffset() { return BN },
     get bytes() {
       return previousDepth.byteLength + [b, sand, h, u, w, uN, wN, hu, hw, scale, foam, foamN, D, DN, B, BN, wet, sheen, crest, age, sink, near, life, damp]
         .reduce((s, a) => s + a.byteLength, 0) * (snapshot ? 1.6 : 1)

@@ -152,7 +152,7 @@ export async function createGpuSwash(renderer, domain, signal, {runout=false}={}
       const goal=swashGoal(t,rate,origin,warmTicks,tick)
       if(goal.reset)reset()
       const last=fraction
-      fraction=runout ? 1 : displayFraction(t,rate,origin,warmTicks,goal.target)
+      fraction=displayFraction(t,rate,origin,warmTicks,goal.target)
       if(goal.target!==tick)integrate(goal.target,timestampWrites)
       else if(last!==fraction){
         const encoder=device.createCommandEncoder()

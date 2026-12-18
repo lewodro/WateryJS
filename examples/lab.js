@@ -24,7 +24,7 @@ const opaque=target(),reflected=target(),final=target()
 opaque.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
 const ripple=createRipples(renderer,bed)
 const u=createWaterUniforms({preset:'lagoon',windDir:[.6,-.8]},T)
-for(const [key,value] of Object.entries({craft:new T.Vector4(),res:new T.Vector2(),waves:ripple.texture,
+for(const [key,value] of Object.entries({craft:new T.Vector4(),res:new T.Vector2(),waves:ripple.texture,ahead:0,
   wet:1,glacier:0,below:0,lightTint:v(1,.74,.46),grain:grain(seed),reflected:reflected.texture,
   reflectionVP:new T.Matrix4(),invView:new T.Matrix4(),mirror:0,substrate:opaque.texture,depthMap:opaque.depthTexture,hdr:final.texture}))u[key]={value}
 const sunCam=new T.OrthographicCamera(-51,51,49,-49,.25,210)
@@ -66,19 +66,33 @@ for(let i=0;i<p.count;i++){
 const sheet=new T.Mesh(grid,new T.ShaderMaterial({uniforms:u,vertexShader:vertex,fragmentShader:surface.replace('void main()','float select(float a,float b,bool c){return c?b:a;}\n'+hull.shader()+'void main()'),side:T.DoubleSide}))
 const quad=frag=>{const mesh=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms:u,vertexShader:screen,fragmentShader:frag,depthWrite:false,depthTest:false}));mesh.frustumCulled=false;return mesh}
 const copy=quad(scenePlate),output=quad(finish)
+// The passage is 15 s long. Dissolve from its last picture into the next
+// round, as the channel would otherwise change under the boat in one frame.
+const held=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms:{plate:{value:null},amount:{value:0}},
+ vertexShader:screen,fragmentShader:'uniform sampler2D plate;uniform float amount;varying vec2 vUv;void main(){gl_FragColor=vec4(texture2D(plate,vUv).rgb,amount);}',
+ transparent:true,depthTest:false,depthWrite:false,toneMapped:false}))
+held.frustumCulled=false
+let plate=null,dissolve=0
+function hold(){
+ renderer.setRenderTarget(null);renderer.render(output,flat)
+ const {x,y}=u.res.value
+ if(!plate||plate.image.width!==x||plate.image.height!==y){plate?.dispose();plate=new T.FramebufferTexture(x,y)}
+ renderer.copyFramebufferToTexture(plate)
+ held.material.uniforms.plate.value=plate;dissolve=1
+}
 
 const spray=createSplashPool({maxParticles:1850}),g=new T.BufferGeometry()
-for(const [k,src,n] of [['position',spray.positions,3],['aScale',spray.scales,1],['opacity',spray.alphas,1]])
+for(const [k,src,n] of [['position',spray.positions,3],['aScale',spray.scales,1],['opacity',spray.alphas,1],['speed',spray.velocities,3]])
  g.setAttribute(k,new T.BufferAttribute(src,n).setUsage(T.DynamicDrawUsage))
 const drops=new T.Points(g,new T.ShaderMaterial({uniforms:u,transparent:true,depthWrite:false,
- vertexShader:`attribute float opacity,aScale;varying float strength;uniform vec2 res;void main(){vec4 eye=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*eye;
+ vertexShader:`attribute float opacity,aScale;attribute vec3 speed;varying float strength;uniform vec2 res;uniform float ahead;void main(){vec4 eye=modelViewMatrix*vec4(position+speed*ahead,1.);gl_Position=projectionMatrix*eye;
  gl_PointSize=clamp(res.y*aScale*.05/-eye.z,1.,11.);strength=opacity*smoothstep(-.03,.13,position.y);}`,
  fragmentShader:`varying float strength;void main(){float a=1.-smoothstep(.0,.51,length(gl_PointCoord-.5));gl_FragColor=vec4(1.7,1.53,1.24,a*strength*.62);}`}))
 drops.frustumCulled=false;scene.add(drops)
 const {sin,cos,min,max}=Math,clamp=x=>max(0,min(1,x)),S=(a,b,x)=>{const f=clamp((x-a)/(b-a));return f*f*(3-2*f)}
 const body={points:[[-.66,-1.28],[.66,-1.28],[-.66,1.28],[.66,1.28]],stiffness:173,draft:-.006}
 const hydro=createBuoyancySolver({windSpeed:2.5,windDir:[.6,-.8],damping:.79}),wet=createWetnessTracker()
-let tick=-1,active='lagoon',dive=0,altitude=0,manual=false,orbit=0
+let tick=-1,still={y:0,pitch:0,roll:0},active='lagoon',dive=0,altitude=0,manual=false,orbit=0
 let from='lagoon',start=0,clock=0,freeze=false
 const presets=['lagoon','river','ocean','glacier']
 const palette=Object.fromEntries(presets.map(key=>{
@@ -103,9 +117,10 @@ function style(t){
 }
 function run(t){
  const end=Math.round(t*60)
- if(end<tick){tick=-1;body.vy=body.y=body.pitch=body.roll=0;wet.reset();ripple.reset();spray.clear()}
+ if(end<tick){tick=-1;body.vy=body.y=body.pitch=body.roll=0;still={y:0,pitch:0,roll:0};wet.reset();ripple.reset();spray.clear()}
  while(tick<end){
   const sec=++tick/60
+  still={y:body.y,pitch:body.pitch,roll:body.roll}
   body.z=14-sec*4.05;body.x=1.2*sin(sec*.36)
   hydro.stepBody(body,1/60,sec)
   const h=sampleWaveHeight(-7,1,sec,{windDir:[.6,-.8],windSpeed:2.5}).height
@@ -120,11 +135,16 @@ function run(t){
  u.waves.value=ripple.texture
  for(const a of Object.values(g.attributes))a.needsUpdate=true
  g.setDrawRange(0,spray.activeCount)
- boat.group.position.set(body.x,body.y,body.z)
- boat.group.rotation.set(body.pitch+.036,-.104*cos(t*.36),body.roll,'YXZ')
+ // The path is known at any time. Carry heave, trim, roll and the drops on
+ // from the nearest tick, or the hull jerks against a smooth camera.
+ const f=clamp(t*60-tick+.5)-.5,at=k=>body[k]+(body[k]-(still[k]??body[k]))*f
+ const x=1.2*sin(t*.36),z=14-t*4.05
+ boat.group.position.set(x,at('y'),z)
+ boat.group.rotation.set(at('pitch')+.036,-.104*cos(t*.36),at('roll'),'YXZ')
+ u.ahead.value=f/60
  boat.prop.rotation.z=t*31
  boat.frame.updateWorldMatrix(true,false);u.hullInverse.value.copy(boat.frame.matrixWorld).invert()
- u.craft.value.set(body.x,body.z,.432*cos(.36*t),-4.05)
+ u.craft.value.set(x,z,.432*cos(.36*t),-4.05)
 }
 const up=v(0,1,0),look=v(),eye=v()
 function direct(t){
@@ -199,6 +219,7 @@ function resize(){
  const {x,y}=u.res.value
  for(const f of [opaque,final])f.setSize(x,y)
  reflected.setSize(Math.ceil(x*.58),Math.ceil(y*.58))
+ dissolve=0
 }
 function stats(){return [renderer.info.render.calls,renderer.info.render.triangles,spray.activeCount]}
 resize()
@@ -229,11 +250,16 @@ if(!capture){
    id=0
    if(!freeze&&last&&now-last<16.3){schedule();return}
    const d=last?min(.066,(now-last)/1000):0;last=now
-   if(!freeze){clock+=d;if(clock>=15){clock-=15;start-=15}}
+   if(!freeze){clock+=d;if(clock>=15){hold();clock-=15;start-=15}}
    const dest=Number(dive)
    if(Math.abs(dest-altitude)>.001)altitude+=(dest-altitude)*(1-Math.exp(-max(.016,d)*3.2))
    else altitude=dest
    renderAt(clock)
+   if(dissolve>0){
+     if(!freeze)dissolve=max(0,dissolve-d/1.3)
+     held.material.uniforms.amount.value=dissolve*dissolve
+     renderer.autoClear=false;renderer.render(held,flat);renderer.autoClear=true
+   }
    if(!freeze||dest!==altitude)schedule()
  }
  function togglePause(){freeze=!freeze;setPlay(!freeze);last=0;schedule()}
@@ -254,7 +280,7 @@ if(!capture){
    drag=null;schedule()
  }
  canvas.onpointercancel=()=>{drag=null}
- document.querySelector('#reset').onclick=()=>{manual=false;clock=start=orbit=altitude=dive=0;toggle.textContent='Dive ↓';schedule()}
+ document.querySelector('#reset').onclick=()=>{manual=false;clock=start=orbit=altitude=dive=dissolve=0;toggle.textContent='Dive ↓';schedule()}
  addEventListener('keydown',e=>{if(e.code==='KeyD'&&!e.repeat&&!e.target.closest('input,select,textarea'))toggle.click()})
  document.addEventListener('visibilitychange',()=>{last=0;if(document.hidden){cancelAnimationFrame(id);id=0}else schedule()})
  addEventListener('resize',()=>{resize();schedule()})

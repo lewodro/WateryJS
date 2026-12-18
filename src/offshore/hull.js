@@ -267,13 +267,23 @@ export function createHullDynamics({
     out[12] = o[0]; out[13] = o[1]; out[14] = o[2]; out[15] = 1
     return out
   }
+  /** Run `draw` with the pose carried on by `dt` at the current rates, e.g.
+   * for a frame between two ticks. The simulated state is left untouched. */
+  function between(dt, draw) {
+    const {y,roll,pitch,yaw}=state
+    state.y=y+state.vy*dt;state.roll=roll+state.vroll*dt
+    state.pitch=pitch+state.vpitch*dt;state.yaw=yaw+state.vyaw*dt
+    rotation()
+    try { return draw() }
+    finally { state.y=y;state.roll=roll;state.pitch=pitch;state.yaw=yaw;rotation() }
+  }
   rotation()
   return {
     state, columns: cols, mass, volume, draft, centre, inertia, plan,
     get time() { return time },
     get buoyancy() { return lastForce },
     set target(v) { if (!Number.isFinite(v)) throw new RangeError('Invalid heading'); state.target = v },
-    step, reset, checkpoint, point, velocity, matrix, rotation: (out = new Float64Array(9)) => rotation(out)
+    step, reset, checkpoint, between, point, velocity, matrix, rotation: (out = new Float64Array(9)) => rotation(out)
   }
 }
 

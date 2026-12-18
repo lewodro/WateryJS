@@ -20,10 +20,19 @@ function band(x,z){
   return mix(mix(hash(i,j),hash(i+1,j),u),mix(hash(i,j+1),hash(i+1,j+1),u),v)
 }
 function froth(x,z){return .67*band(x*3.86+z*.91,z*3.86-x*.91)+.33*band(x*8.34-z*3.32,z*8.34+x*3.32)}
+// Three samples drift with the water, a third of a cycle apart. Raised
+// cosine weights keep both their sum and their sum of squares constant,
+// so neither the relief nor its stretching beats with the cycle. Every
+// pass takes a fresh piece of the pattern, or the stream plays a loop.
 function parcel(x,z,vx,vz,t){
-  const a=fract(t/.81),b=fract(a+.5)
-  return mix(froth(x-vx*(a-.5)*.81,z-vz*(a-.5)*.81),
-    froth(x-vx*(b-.5)*.81,z-vz*(b-.5)*.81),Math.abs(2*a-1))
+  const s=vx*vx+vz*vz,fresh=.9*(1-Math.exp(-8*s))
+  let sum=0
+  for(let i=0;i<3;i++){
+    const at=t/.81+i/3,a=fract(at),d=(a-.5)*.81
+    const id=3*(Math.floor(at)-128*Math.floor(Math.floor(at)/128))+i
+    sum+=froth(x-vx*d+fresh*(fract(id*.7548777)-.5),z-vz*d+fresh*(fract(id*.5698403)-.5))*(1-Math.cos(2*Math.PI*a))
+  }
+  return sum/3/Math.sqrt(.5+.5*Math.exp(-10.5*s))
 }
 
 // Bake the pressure jump from the same velocities and bed sampled by the

@@ -19,13 +19,24 @@ float waGridBand(vec2 p){
 float waGridFroth(vec2 p){
   return .67*waGridBand(3.86*p+vec2(.91*p.y,-.91*p.x))+.33*waGridBand(8.34*p+vec2(-3.32*p.y,3.32*p.x));
 }
+// One of three samples drifting a third of a cycle apart. Raised cosines
+// keep the sum and the energy of their weights constant. Two samples would
+// beat twice per cycle. Each pass reads a fresh piece, so nothing loops.
+float waGridParcel(vec2 p,vec2 flow,float fresh,float clock,float i){
+  float at=clock+i*.33333333;
+  float age=fract(at);
+  float n=floor(at);
+  float id=3.*(n-128.*floor(n/128.))+i;
+  vec2 q=p-flow*((age-.5)*.81)+fresh*(fract(id*vec2(.7548777,.5698403))-vec2(.5));
+  return waGridFroth(q)*(1.-cos(6.2831853*age));
+}
 vec4 waDisplace(vec4 p,vec4 a,vec4 clockData,vec4 shape){
   if(clockData.w>.5)return p;
-  float phase=fract(clockData.x/.81);
-  float next=fract(phase+.5);
-  float first=waGridFroth(p.xz-a.xy*((phase-.5)*.81));
-  float second=waGridFroth(p.xz-a.xy*((next-.5)*.81));
-  float grain=mix(first,second,abs(2.*phase-1.));
+  float at=clockData.x/.81;
+  float s=dot(a.xy,a.xy);
+  float fresh=.9*(1.-exp(-8.*s));
+  float grain=waGridParcel(p.xz,a.xy,fresh,at,.0)+waGridParcel(p.xz,a.xy,fresh,at,1.)+waGridParcel(p.xz,a.xy,fresh,at,2.);
+  grain*=.33333333/sqrt(.5+.5*exp(-10.5*s));
   float y=p.y+a.z+a.w*(grain+.43*grain*grain-.038);
   float air=clamp(p.w*(.88+.77*grain)+max(.0,grain-.29)*a.w*3.1,.0,1.);
   return vec4(p.x,y,p.z,air);

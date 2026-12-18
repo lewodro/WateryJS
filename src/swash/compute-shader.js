@@ -319,6 +319,12 @@ fn evolve(@builtin(global_invocation_id) id: vec3u) {
   nextState[k] = Cell(vec4f(h, l, d, clamp(next, 0.0, 1.9)), film, chart);
 }
 
+// After the final ping-pong swap, nextState is the preceding tick.
+// Interpolate only the published textures. Physics never reads them.
+fn displayFlow(k: u32, fraction: f32) -> vec4f {
+  return mix(nextState[k].flow, previous[k].flow, fraction);
+}
+
 ${runout ? `
 // Runout uses two (NZ+2)-tall tiles (flow/wetness and both material
 // charts) with 1-texel duplicated top/bottom rows to prevent bilinear bleed.
@@ -329,30 +335,29 @@ fn pack(@builtin(global_invocation_id) id: vec3u) {
   if (i >= NX || j >= NZ) { return; }
   let k = j * NX + i;
   let c = previous[k];
-  let d = c.flow.x;
+  let fraction = f32(stepInfo.w)/65535.0;
+  let state = displayFlow(k, fraction);
+  let chart = mix(nextState[k].chart, c.chart, fraction);
+  let d = state.x;
   let dry = max(0.0, 1.0 - d/0.003);
   let surface = terrain[k].x + d - 0.003*dry*dry;
-  let flow = vec4f(surface, c.flow.w, c.film.x, 0.5 * (c.flow.z + wFace(i, j + 1u)));
+  var top = 0.0;
+  if (j+1u < NZ) { top = displayFlow(k+NX, fraction).z; }
+  let flow = vec4f(surface, state.w, c.film.x, 0.5 * (state.z + top));
   let tile = i32(NZ) + 2;
   let x = i32(i);
   let y = i32(j) + 1;
   textureStore(runoutOut, vec2i(x, y), flow);
-  textureStore(runoutOut, vec2i(x, y + tile), c.chart);
+  textureStore(runoutOut, vec2i(x, y + tile), chart);
   if (j == 0u) {
     textureStore(runoutOut, vec2i(x, 0), flow);
-    textureStore(runoutOut, vec2i(x, tile), c.chart);
+    textureStore(runoutOut, vec2i(x, tile), chart);
   }
   if (j == NZ - 1u) {
     textureStore(runoutOut, vec2i(x, tile - 1), flow);
-    textureStore(runoutOut, vec2i(x, 2 * tile - 1), c.chart);
+    textureStore(runoutOut, vec2i(x, 2 * tile - 1), chart);
   }
 }` : `
-// After the final ping-pong swap, nextState is the preceding tick.
-// Interpolate only the published textures. Physics never reads them.
-fn displayFlow(k: u32, fraction: f32) -> vec4f {
-  return mix(nextState[k].flow, previous[k].flow, fraction);
-}
-
 @compute @workgroup_size(8, 8)
 fn pack(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;

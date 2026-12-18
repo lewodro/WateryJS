@@ -632,7 +632,7 @@ export async function createWater({
     u.waSection.value.set(active.sx,active.sz,radius,Number(!!cfg.network))
     u.waInside.value.set(active.vx,active.vz,0,0)
     const swash=cfg.sheet?.runout
-    u.waWashState.value.set(swash?.sim.nz??0,swash?.sim.blend??0,0,0)
+    u.waWashState.value.set(swash?.sim.nz??0,swash?.sim.displayBlend??swash?.sim.blend??0,0,0)
     if(profileAt(v[12],v[14])&&!cutSwash(swash,camera.near,v,p,seconds)) {
       columnBody.gap=undefined;columnBody.foam=columnBody.vy=0
       const probe=cfg.sheet.columnAt(v[12],v[13],v[14],seconds,columnBody)
@@ -676,7 +676,7 @@ export async function createWater({
     u.waClip.value.set(camera.near, camera.far, 1 / source.width, 1 / source.height)
     u.waOpt.value.w = camera.reversedDepth ? 1 : 0
     // Keep the drop cycle continuous over long-running clocks (1.83 and 2.24 Hz).
-    u.waClock.value.set(time % 100, (time % 0.81) / 0.81,
+    u.waClock.value.set(time % 100, (time / 0.81) % 128,
       time * (cfg.current[0] + 0.016), time * (cfg.current[1] + 0.009))
     const {phase,short,fine,light:lightTime}=waveTime(time,cfg,origin,clock)
     clockActive=true

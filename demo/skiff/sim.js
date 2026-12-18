@@ -64,6 +64,23 @@ export function createSimulation({ seed = 6138 } = {}) {
   // Pose history (spray launch points) at the tick rate, 4 s deep.
   const history = new Float32Array(240 * 8)
   let spin=0
+  // Displayed pose: the last completed tick carried on by its own change.
+  // Exact on a tick and without delay in between, at any display rate.
+  const now=new Float64Array(12),was=new Float64Array(12),shown={boat:{},rig:{}}
+  function record(c) {
+    was.set(now)
+    const r=rig.state
+    now.set([c.x,c.y,c.z,c.pitch,c.heading,c.roll,c.motor,spin,r.x,r.z,r.heading,r.slow])
+  }
+  function display(time) {
+    const f=Math.max(0,Math.min(1,time*60-voyage.tick))
+    const at=k=>now[k]+(now[k]-was[k])*f
+    const turn=k=>now[k]+Math.atan2(Math.sin(now[k]-was[k]),Math.cos(now[k]-was[k]))*f
+    const b=shown.boat,r=shown.rig
+    b.x=at(0);b.y=at(1);b.z=at(2);b.pitch=at(3);b.heading=turn(4);b.roll=at(5);b.motor=at(6);b.spin=turn(7)
+    r.x=at(8);r.z=at(9);r.heading=turn(10);r.slow=turn(11)
+    return shown
+  }
   function onTick(time, dt, craft) {
     const c = craft.state, k = (Math.round(time * 60) % 240)*8
     spin=(spin+dt*c.thrust*.05)%(2*Math.PI)
@@ -72,8 +89,9 @@ export function createSimulation({ seed = 6138 } = {}) {
     history[k+3]=c.heading; history[k+4]=Math.hypot(c.u,c.v)
     history[k+5]=b*c.v-a*c.u; history[k+6]=-b*c.u-a*c.v; history[k+7]=c.r
     rig.tick(dt, craft)
+    record(c)
   }
-  onTick.reset = craft => { spin=0; history.fill(-1); rig.reset(craft); helm.reset() }
+  onTick.reset = craft => { spin=0; history.fill(-1); rig.reset(craft); helm.reset(); record(craft.state); record(craft.state) }
   const voyage = createVoyage({ hull, waves, wake, ground, start, helm: helm.control, onTick })
   // Use only completed ticks. A drop born between ticks keeps the
   // same sub-frame launch position regardless of the display rate.
@@ -94,5 +112,5 @@ export function createSimulation({ seed = 6138 } = {}) {
       roll: +(c.roll * 180 / Math.PI).toFixed(3), heave: +c.y.toFixed(4), thrust: +c.thrust.toFixed(1), x: +c.x.toFixed(3), z: +c.z.toFixed(3),
       time: voyage.time, manual: helm.state.manual }
   }
-  return { hull, waves, wake, route, rig, helm, voyage, pose, proof, get spin(){return spin} }
+  return { hull, waves, wake, route, rig, helm, voyage, pose, display, proof, get spin(){return spin} }
 }

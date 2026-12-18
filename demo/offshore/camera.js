@@ -39,24 +39,25 @@ export function createCameraRig({ length }) {
   function reset() { anchor.ready = false }
 
   // Body-frame vector to world using the filtered heading.
-  function toWorld(v, out) {
-    const c = Math.cos(anchor.yaw), s = Math.sin(anchor.yaw)
+  function toWorld(v, out, yaw) {
+    const c = Math.cos(yaw), s = Math.sin(yaw)
     out.set(c * v[0] + s * v[2], v[1], -s * v[0] + c * v[2])
     return out
   }
 
   /**
    * Place the camera. `surface(x,z)` gives the rendered water height so a
-   * low camera stays above the crests.
+   * low camera stays above the crests. `ahead` is the time since the last tick.
    */
-  function apply(camera, name, inputs, surface) {
+  function apply(camera, name, inputs, surface, ahead = 0) {
+    const yaw = anchor.yaw + anchor.vyaw*ahead
     const v = views[name] || views.beam
     const portrait = camera.aspect < 0.95
     const fov = portrait && v.portraitFov ? v.portraitFov : v.fov
     camera.fov = fov
     const tv = [...v.target]
     if (portrait && v.portraitShift) tv[0] += v.portraitShift
-    toWorld(tv, target).add(tmp.set(anchor.x, anchor.y, anchor.z))
+    toWorld(tv, target, yaw).add(tmp.set(anchor.x, anchor.y + anchor.vy*ahead, anchor.z))
     let distance = v.distance
     if (!distance) {
       // Fit the hull length into the horizontal field of view.
@@ -70,7 +71,7 @@ export function createCameraRig({ length }) {
     if (v.height != null) el = Math.asin(T.MathUtils.clamp((v.height - target.y) / distance, -0.6, 0.6))
     el = T.MathUtils.clamp(el + inputs.pitch, -0.2, 1.35)
     const dir = [Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)]
-    toWorld(dir, pos).multiplyScalar(distance).add(target)
+    toWorld(dir, pos, yaw).multiplyScalar(distance).add(target)
     // Keep a margin above the rendered surface below the lens.
     const floor = surface(pos.x, pos.z) + 0.7
     if (pos.y < floor + 1.4) pos.y = floor + .22 * Math.log1p(Math.exp((pos.y-floor)/.22))
