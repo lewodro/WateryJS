@@ -52,29 +52,52 @@ vec4 swDetail(vec2 p,float fp){
 
 // Two alternating advected charts carry material through the changing
 // velocity field. Use the same coordinates for raft breakup and air caps.
-vec4 swFoamPattern(vec2 X,float dens,float fp){
+vec2 swFoamWarp(vec2 X,float fp){
   vec4 raft=swDetail(X*.47,fp*.47);
-  vec2 U=X+vec2(raft.x-.5,raft.y-.5)*.009;
+  return X+vec2(raft.x-.5,raft.y-.5)*.009;
+}
+// Raft, island and dust density, with the island pores in w.
+vec4 swFoamScales(vec2 X,float fp){
+  vec2 U=swFoamWarp(X,fp);
   vec2 across=vec2(.76*U.x+.65*U.y,.76*U.y-.65*U.x);
+  vec4 raft=swDetail(X*.47,fp*.47);
   vec4 islands=swDetail(across*1.52,fp*1.52);
   vec4 dust=swDetail(across*6.48,fp*6.48);
-  vec4 caps=read_swCaps(U*2.35,max(0.,log2(max(.00001,fp)*1105.)));
-  float patches=.49*raft.b+.32*islands.b+.19*dust.b;
+  return vec4(raft.b,islands.b,dust.b,.43*islands.a+.57*dust.a);
+}
+vec4 swFoamCaps(vec2 X,float fp){
+  return read_swCaps(swFoamWarp(X,fp)*2.35,max(0.,log2(max(.00001,fp)*1105.)));
+}
+vec4 swFoamCover(vec4 s,vec4 caps,float dens){
+  float patches=.49*s.x+.32*s.y+.19*s.z;
   float thick=clamp(dens,0.,1.4);
-  float gaps=(patches-.5)*1.59+.12*(islands.a-.43);
+  float gaps=(patches-.5)*1.59+.12*(s.w-.43);
   float rafts=smoothstep(.22,.62,thick+gaps);
   float thin=smoothstep(.045,.275,thick);
-  float pore=caps.x*(1.-.42*smoothstep(.51,1.42,thick))*(.49+.66*raft.b);
-  float ends=(1.-rafts)*smoothstep(.42,.88,.57*dust.a+.43*islands.a+gaps);
-  float cover=thin*(rafts*clamp(.65+.25*thick+.14*(dust.a-.42)-.86*pore,0.,1.)+.38*ends);
+  float pore=caps.x*(1.-.42*smoothstep(.51,1.42,thick))*(.49+.66*s.x);
+  float ends=(1.-rafts)*smoothstep(.42,.88,s.w+gaps);
+  float cover=thin*(rafts*clamp(.65+.25*thick+.14*(s.w-.42)-.86*pore,0.,1.)+.38*ends);
   float relief=.728+.39*patches+.31*(caps.y-caps.z)-.22*caps.x;
   return vec4(swSat(cover),relief,caps.y*thin,patches);
 }
+vec4 swFoamPattern(vec2 X,float dens,float fp){
+  return swFoamCover(swFoamScales(X,fp),swFoamCaps(X,fp),dens);
+}
+// Hand over between the charts in the structure, before any threshold.
+// Rafts then close and open in place of a double exposure. Dividing by the
+// norm of the weights keeps the contrast of two independent samples, so
+// the coverage does not breathe with the cycle.
 vec4 swBubbles(vec2 p,vec4 co,float density,float fp){
-  vec4 a=swFoamPattern(p+vec2(co.x,co.y),density,fp);
-  vec4 b=swFoamPattern(p+vec2(co.z,co.w)+vec2(.917,2.185),density,fp);
-  float blend=smoothstep(.11,.89,swGrid.y);
-  return mix(b,a,blend);
+  vec2 A=p+vec2(co.x,co.y);
+  vec2 B=p+vec2(co.z,co.w)+vec2(.917,2.185);
+  float wa=swGrid.y;
+  float wb=1.-wa;
+  float norm=1./sqrt(wa*wa+wb*wb);
+  vec4 mean=vec4(.5,.5,.5,.446);
+  vec4 s=mean+((swFoamScales(A,fp)-mean)*wa+(swFoamScales(B,fp)-mean)*wb)*norm;
+  vec4 centre=vec4(.28,.231,.231,.569);
+  vec4 caps=clamp(centre+((swFoamCaps(A,fp)-centre)*wa+(swFoamCaps(B,fp)-centre)*wb)*norm,vec4(0.),vec4(1.));
+  return swFoamCover(s,caps,density);
 }
 
 // Sum of short capillary-gravity waves: slope (xy) and Laplacian (z).

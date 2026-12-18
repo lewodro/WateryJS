@@ -134,7 +134,7 @@ export function swashDomain({ beach, waves, minX = -4.2, maxX = 4.2, minZ = -4.3
     }
   }
   const chartStride = Math.max(1, Math.floor(rate / 120))
-  const period = 2 * chartStride * Math.max(2, Math.round(.28 * rate / chartStride))
+  const period = 2 * chartStride * Math.max(2, Math.round(.7 * rate / chartStride))
   const warmTicks = Math.round(warm * rate)
   // Run-up front: connected film edge per column, relative to the
   // still-water line, averaged over the central beach. Metres.
