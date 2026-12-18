@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WateryJS — Interactive Lab</title>
+  <style>
+    :root {
+      --glass: rgba(10, 18, 28, 0.52);
+      --glass-hover: rgba(18, 32, 48, 0.72);
+      --border: rgba(255, 255, 255, 0.14);
+      --accent: #5eead4;
+      --text: #f1f5f9;
+      --muted: rgba(241, 245, 249, 0.72);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #06131f;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      user-select: none;
+    }
+
+    #canvas-host {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    .hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 20px 24px;
+      z-index: 10;
+    }
+
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .pill-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px;
+      border-radius: 999px;
+      background: var(--glass);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      pointer-events: auto;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+    }
+
+    .pill {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      padding: 7px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+    }
+
+    .pill:hover {
+      color: var(--text);
+      background: var(--glass-hover);
+    }
+
+    .pill:active {
+      transform: scale(0.97);
+    }
+
+    .pill.active {
+      color: #042024;
+      background: var(--accent);
+      font-weight: 600;
+      box-shadow: 0 0 18px rgba(94, 234, 212, 0.35);
+    }
+
+    .action-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--glass);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 9px 16px;
+      border-radius: 999px;
+      cursor: pointer;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      pointer-events: auto;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+      transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+    }
+
+    .action-btn:hover {
+      background: var(--glass-hover);
+      border-color: rgba(94, 234, 212, 0.45);
+    }
+
+    .action-btn.active {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .bottom-bar {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .watermark {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.82);
+      text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55);
+    }
+
+    .watermark span {
+      color: var(--accent);
+    }
+
+    .hint {
+      font-size: 12.5px;
+      color: var(--muted);
+      background: var(--glass);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      padding: 7px 14px;
+      border-radius: 999px;
+      letter-spacing: 0.01em;
+    }
+
+    body.trailer-mode .top-bar,
+    body.trailer-mode .hint {
+      display: none !important;
+    }
+
+    body.trailer-mode #canvas-host {
+      cursor: default;
+    }
+
+    body.trailer-mode .watermark {
+      font-size: 18px;
+      opacity: 0.88;
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-host"></div>
+
+  <div class="hud">
+    <div class="top-bar">
+      <div class="pill-group" role="tablist" aria-label="Water presets">
+        <button class="pill active" data-preset="lagoon" role="tab" aria-selected="true">Lagoon</button>
+        <button class="pill" data-preset="river" role="tab" aria-selected="false">River</button>
+        <button class="pill" data-preset="ocean" role="tab" aria-selected="false">Ocean</button>
+        <button class="pill" data-preset="glacier" role="tab" aria-selected="false">Glacier</button>
+      </div>
+
+      <button id="dive-toggle" class="action-btn" type="button">Dive</button>
+    </div>
+
+    <div class="bottom-bar">
+      <div class="watermark">Watery<span>JS</span></div>
+      <div class="hint">Click water to splash</div>
+    </div>
+  </div>
+
+  <script type="module" src="./lab.mjs"></script>
+</body>
+</html>
