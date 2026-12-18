@@ -157,7 +157,7 @@ export async function createWater({
   const screen = new Scene()
   const events = slots.map(() => ({ time: -Infinity, x: 0, z: 0, strength: 0, silt:0, vx:0, vz:0, radius:.085 }))
   const lifts=slots.map((_,i)=>u['waLift'+i].value)
-  let disposed = false, drawing = false, cursor = 0, time = 0, frame = 0, mesh, underwater
+  let disposed = false, drawing = false, warming = null, cursor = 0, time = 0, frame = 0, mesh, underwater
   const cfg = { ...defaults }
   // `run` is cfg with the gated current (flow × stream). The stream gate
   // scales every velocity without re-baking paths, and the vortex and
@@ -732,6 +732,14 @@ export async function createWater({
       splash.frame(camera,seconds,source.depthTexture,cfg.sheet?layer.depthTexture:null,source.height)
       if(u.waMedium.value.y)splash.object.visible=false
     }
+    if(warming){
+      // Compile for exactly the target, textures and state of this pass.
+      const parts=underwater?[mesh,underwater]:[mesh]
+      warming.ready=Promise.all(parts.filter(m=>m.visible).map(m=>renderer.compileAsync(m,camera2d,screen)))
+      // WebGL keeps the other medium separate. Start it now, for the first dive.
+      for(const m of parts)if(!m.visible)renderer.compile(m,camera2d,screen)
+      return
+    }
     renderer.render(screen, camera2d)
     frame++
   }
@@ -1198,6 +1206,18 @@ export async function createWater({
     render(scene, camera, seconds, output = renderer.getRenderTarget()) {
       if (!scene?.isObject3D) throw new TypeError('Expected a Three.js scene')
       pass(scene, camera, target, seconds, output)
+    },
+    /**
+     * Compile the surface shader off the main thread. Runs the passes that
+     * render() would, leaves the output alone, and resolves once a first
+     * render() with the same output no longer blocks.
+     */
+    async prepare(scene, camera, seconds = time, output = renderer.getRenderTarget()) {
+      if (!scene?.isObject3D) throw new TypeError('Expected a Three.js scene')
+      const job = warming = {}
+      try { pass(scene, camera, target, seconds, output) }
+      finally { warming = null }
+      await job.ready
     },
     compose(camera, source, seconds, output = null) {
       pass(null, camera, source, seconds, output)

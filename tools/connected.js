@@ -65,7 +65,7 @@ export async function build({r,scene,camera,params=new URLSearchParams(),seed=61
     above:[0,1.75,-5.05,.14,1.27,-1.13],
     dive:[1,0,1.9,-.15,.22,-.92]
   }
-  function draw(t,dt,view){
+  function place(t,view){
     const v=views[view]??views.fall
     network.advance(t)
     aim.set(...v.slice(3))
@@ -79,9 +79,13 @@ export async function build({r,scene,camera,params=new URLSearchParams(),seed=61
     sph.makeSafe()
     camera.position.copy(aim).add(arm.setFromSpherical(sph))
     camera.lookAt(aim)
+  }
+  function draw(t,dt,view){
+    place(t,view)
     water.render(scene,camera,t)
   }
   return {water,network,sheet,weatherField,draw,
+    prepare(t,view){place(t,view);return water.prepare(scene,camera,t)},
     proof(){
       const jet=network.port('jet'),balance=network.stats
       if(Math.abs(balance.residual)>1e-8)throw Error('Network volume drift')

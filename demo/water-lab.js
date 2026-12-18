@@ -182,6 +182,7 @@ export async function open(build,{label,views}) {
     lab.dispose?.()
     r.dispose()
   })
+  if (!fixed) await lab.prepare?.(time,view)
   draw(time)
   state.textContent = ''
   window.ready = true

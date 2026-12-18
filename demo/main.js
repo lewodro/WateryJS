@@ -268,7 +268,7 @@ async function start() {
     orbit.target.set(tx,ty,tz)
     camera.lookAt(orbit.target)
   }
-  function draw(t, bare = false) {
+  function draw(t, bare = false, warm = false) {
     seconds = t
     if (rig.active && camera.view?.enabled && params.get('view')==='snell') {clearView();panel.update(mode)}
     if (auto && !rig.active) frame(t)
@@ -294,12 +294,13 @@ async function start() {
     if(sound&&audible)listener.flush()
     site.floaters?.(water,t)
     spray.update(t,camera)
+    if (warm) return water.prepare(scene,camera,t)
     if (bare) r.render(scene,camera)
     else water.render(scene,camera,t)
     dirty = moving
   }
   function schedule() {
-    if (!request && !document.hidden && !fixed) request = requestAnimationFrame(update)
+    if (!request && !document.hidden && !fixed && !warming) request = requestAnimationFrame(update)
   }
   function refresh() { dirty = true; schedule() }
   function resize() {
@@ -312,6 +313,8 @@ async function start() {
     if (fixed) draw(seconds)
     else refresh()
   }
+  // The notice stays up, and the page responsive, until the shader is ready.
+  let warming = !fixed
   const step = 1000 / (params.get('fps') === '30' ? 30 : 60)
   function update(now) {
     request = undefined
@@ -441,6 +444,11 @@ async function start() {
   document.addEventListener('visibilitychange',()=>{last = undefined; mute(); schedule()})
   window.addEventListener('resize',resize)
   resize()
+  if (warming) {
+    await draw(seconds,false,true)
+    warming = false
+    refresh()
+  }
   label()
   status.hidden = true
   if (fixed) {

@@ -101,6 +101,8 @@ export async function makeLake(renderer, scene, camera) {
     surfaceSpeed: 0.34,
     causticSpeed: 0.18
   })
+  // Optional: compile in the background while a loading notice is shown.
+  await water.prepare(scene, camera)
 
   return {
     render(elapsedSeconds) {
