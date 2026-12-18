@@ -1,11 +1,6 @@
-// Ambient wind waves for a sheltered lake, metres and seconds, Y up.
-// A deterministic set of directional components is drawn from the
-// WateryJS spectrum: band peaks and wind spreading come from the Sierra
-// Water bands, phase speeds from the same capillary-gravity dispersion.
-// The identical set drives CPU buoyancy and is compiled into the shader,
-// so a hull rides exactly the waves that are drawn.
-import { waterBands } from '../spectrum.js'
-import { dispersion, waveBands, windSpread } from '../vendor/sierra-water/spectrum.js'
+// The same deterministic components drive hull buoyancy and the rendered
+// surface. All lengths are in metres, time in seconds and Y points up.
+import { angularFrequency } from '../wind-spectrum.js'
 
 const tau = 2 * Math.PI
 
@@ -50,26 +45,25 @@ export function createWaves({ seed = 1, wind = [0, 1], count = 22, slope = 0.12,
   if (!Number.isInteger(count) || count < 4 || count > 28) throw new RangeError('Use 4–28 wave components')
   const random = mulberry(seed ^ 0x51f15e)
   const heading = Math.atan2(wind[0], wind[1])
-  const longest = 1.9 * waveBands[0].peak, shortest = 0.55 * waveBands[1].peak * 0.16
+  // Stratify the visible wavelengths logarithmically and distribute their
+  // directions across the wind. Short waves spread into a wider fan. No
+  // rejection loop, so the cost and random numbers per component are fixed.
   const raw = []
+  const turn = random()
   for (let j = 0; j < count; j++) {
-    const lambda = longest * Math.pow(shortest / longest, (j + random() * 0.35) / (count - 1))
+    const octave = (j + .15 + .7 * random()) / count
+    const lambda = 9 * Math.exp(-4.75 * octave)
     const k = tau / lambda
-    const band = lambda > waterBands[1].length * 0.5 ? 0 : 1
-    // Draw a direction from the band's spreading function (rejection on 64 tries).
-    let angle = 0
-    for (let n = 0; n < 64; n++) {
-      const a = (random() * 2 - 1) * Math.PI * 0.62
-      if (random() * 1.2 < windSpread(Math.cos(a), k, band)) { angle = a; break }
-    }
-    const steep = Math.pow(k * waveBands[0].peak / tau, -0.12) * (0.75 + 0.5 * random())
-    raw.push({ lambda, k, angle: heading + angle, steep, phase: random() * tau })
+    const across = 2 * fract(turn + j * .61803398875 + .14 * (random() - .5)) - 1
+    const angle = heading + Math.asin(across) * (.72 + .62 * octave)
+    const steep = (1 - .41 * octave) * (.88 + .24 * random())
+    raw.push({lambda, k, angle, steep, phase:random()*tau})
   }
   const rms = Math.sqrt(raw.reduce((s, c) => s + c.steep * c.steep / 2, 0))
   const components = raw.map(c => {
     const s = c.steep * slope / rms
     return Object.freeze({ dx: Math.sin(c.angle), dz: Math.cos(c.angle), k: c.k, lambda: c.lambda,
-      amplitude: s / c.k, steep: s, omega: dispersion(c.k), phase: c.phase })
+      amplitude: s / c.k, steep: s, omega: angularFrequency(c.k), phase: c.phase })
   })
   const sh = shelter ? { ox: shelter.origin[0], oz: shelter.origin[1], ax: shelter.axis[0], az: shelter.axis[1],
     from: shelter.from, to: shelter.to, calm: shelter.calm } : null

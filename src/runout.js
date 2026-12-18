@@ -166,7 +166,8 @@ export function createRunout(zone,{minX=-7.2,maxX=7.2,minZ=zone.shore-1.42,maxZ=
     let edge=-Infinity
     for(let i=0,k=0;i<depth.length;i++,k+=4){
       const h=depth[i],v=.5*(w[i]+w[i+nx])
-      const z=bed[i]-zone.level+h-(h<.00033?.018:0)
+      const dry=Math.max(0,1-h/.003)
+      const z=bed[i]-zone.level+h-.003*dry*dry
       values[k]=z;values[k+1]=foam[i];values[k+2]=wet[i];values[k+3]=v
       if(!upload)continue
       const a=k+row,b=a+gap,j=2*i

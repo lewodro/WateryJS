@@ -1,6 +1,6 @@
 import { readFile, writeFile, mkdir, copyFile } from 'node:fs/promises'
 const file = name => new URL('../' + name, import.meta.url)
-const notices = ['LICENSE', 'SierraWater.txt', 'demo/land/LICENSE', 'demo/land/WeedsJS.txt', 'node_modules/three/LICENSE']
+const notices = ['LICENSE', 'demo/land/LICENSE', 'demo/land/WeedsJS.txt', 'node_modules/three/LICENSE']
 const text = await Promise.all(notices.map(path => readFile(file(path), 'utf8')))
 await writeFile(file('dist/LICENSE.txt'), text.join('\n\n'))
 await writeFile(file('dist/.nojekyll'), '')

@@ -110,11 +110,11 @@ export async function createSwashWater({ renderer, swash, offshore, stones = [],
   function upload(t) {
     // primeAt can move the origin without changing the tick, so the solver
     // clock is part of the cache key (NaN never equals, forcing the first upload).
-    const clock = swash.clock ?? t
+    const clock = swash.displayClock ?? swash.clock ?? t
     if (uploaded === swash.tick && uploadedClock === clock) return
     uploaded = swash.tick
     uploadedClock = clock
-    u.swGrid.value.y = swash.blend
+    u.swGrid.value.y = swash.displayBlend ?? swash.blend
     if (!compute) {
       swash.pack(scratch.flow, scratch.mem, scratch.coord)
       transfer(flowMap, scratch.flow)

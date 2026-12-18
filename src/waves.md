@@ -1,8 +1,10 @@
 # Periodic waves and refracted light
 
-The optional high-detail path uses `detailedBands` with a third 1.52 m tile, 64 frames over 2.4 seconds and a focal distance of 0.56 m. This reuses the fine spectral seed channel with new physical frequencies and independently baked ray deposition. It fills 256 array slices (16 MiB before mipmaps). The default two-band layout remains unchanged. These overlapping freshwater scales are not disjoint ocean cascades.
+WateryJS builds periodic wind waves in two steps. The spectrum assigns an energy budget to each range of wavelengths and spreads it around the wind heading. The atlas bake transforms the moving waves to height, slope and refracted light. Both steps run without a scene graph, assets or a DOM.
 
-The two ES modules prepare an RGBA8 array once. They require no scene graph, renderer, assets, worker or DOM. The default spectrum uses the bundled Sierra Water modules `spectrum.js` and `world.js`. Keep their MIT attribution with redistributed sources.
+The optional `detailedBands` preset adds a 1.52 m tile with an independent phase stream, 64 frames over 2.4 seconds and a focal distance of 0.16 m. The resulting 256 layers require 16 MiB before mipmaps. The three scales overlap intentionally in this freshwater model.
+
+Version 0.7 keeps the atlas channels, units and layer layout. Generated amplitudes and phases have changed. Rebuild cached atlases when upgrading. To replay a previous realization exactly, supply the saved `spectra` and matching band settings.
 
 ```js
 import {waterBands} from './spectrum.js';
@@ -24,7 +26,7 @@ const firstRipple = data.subarray(start, start + layout.layerBytes);
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `bands` | `waterBands` | Ordered nonempty array. All bands share a width. Frame counts and periods may differ. |
-| `seed` | `0` | Unsigned 32-bit phase seed. Zero retains the original phases. Other seeds rotate complex amplitudes while retaining their power. |
+| `seed` | `0` | Unsigned 32-bit phase seed. Each signed wave vector has its own phase. Changing the seed preserves per-mode power. |
 | `reverseWind` | `false` | Reverse the direction of the generated spectrum. |
 | `spectra` | generated | One input Float32Array per band. Explicit inputs supersede seed and wind. Keep the arrays unchanged until completion. |
 | `extraLayers` | `0` | Number of zero-filled layers after the final frame, reserved for the host. |
@@ -42,7 +44,7 @@ The CPU path is synchronous even when selected by the asynchronous entry point. 
 
 | Parameter | Long waves | Ripples | Unit |
 | --- | ---: | ---: | --- |
-| `band` | 0 | 1 | Sierra seed channel, independent of atlas position |
+| `band` | 0 | 1 | Spectrum and input channel, independent of atlas position |
 | `n` | 128 | 128 | Square texture width, power of two from 8 to 256 |
 | `length` | 26.4 | 5.82 | Metres per repeating tile |
 | `period` | 6.4 | 5.6 | Seconds per full animation cycle |
@@ -50,7 +52,7 @@ The CPU path is synchronous even when selected by the asynchronous entry point. 
 | `focus` | 2.8 | 0.76 | Nonnegative reference bed depth in metres |
 | `heightScale` | 700 | 5600 | Positive byte units per metre |
 
-Changing the tile length rescales the preset spectrum. To author a different energy distribution, supply complex amplitudes and integer harmonics directly. Harmonics and their products with the final frame index must fit signed 32-bit arithmetic. Choose a frame count above twice the largest significant harmonic to limit temporal aliasing. Small custom atlases may need a lower height scale to avoid clipping.
+Changing tile length stretches wavelengths and updates dispersion while retaining the generated wave heights. Small grids shift the peak into their resolved range. To author a different energy distribution, supply complex amplitudes and integer harmonics directly. Harmonics and their products with the final frame index must fit signed 32-bit arithmetic. Choose a frame count above twice the largest significant harmonic to limit temporal aliasing. Small custom atlases may need a lower height scale to avoid clipping.
 
 ## Layout and playback
 
@@ -69,6 +71,6 @@ For normalized texture samples multiply by 255 before decoding. The discrete gra
 ## Lower-level entry points
 
 - `prepareSpectra(bands, {seed, reverseWind})` creates one Float32Array per band. Each frequency cell has four floats for real amplitude, imaginary amplitude, integer cycles per period and a reserved component.
-- `makeSpectrum(band, seeds?)` converts Sierra's interleaved two-channel seed layout into a single spectral field.
+- `makeSpectrum(band, seeds?)` generates a field or reads interleaved complex amplitudes from a supplied array of `4 * n * n` floats. Each cell stores `[real0, imag0, real1, imag1]`. The selected `band` chooses the pair.
 - `bakeWaveAtlasCPU(fields?, extraLayers?, bands?, options?)` returns the packed bytes immediately. `bakeWaterCPU(field, band)` handles one band.
 - `bakeWaveAtlasGPU(fields, bands?, onProgress?, extraLayers?, options?)` returns `{data, device}` or `null` if no supported adapter is available. The returned `device` contains descriptive vendor and architecture strings. `bakeWaterGPU(field, band, onProgress?, options?)` handles one band. These low-level calls surface device errors directly. Their progress callback receives the completed frame count.

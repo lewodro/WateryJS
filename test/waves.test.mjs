@@ -1,18 +1,74 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {waves,ripples,waterBands,waveEncoding,waveLayout,prepareSpectra,makeSpectrum,bakeWaveAtlasCPU,bakeWaterCPU} from '../src/spectrum.js';
+import {waves,ripples,waterBands,detailedBands,waveEncoding,waveLayout,prepareSpectra,makeSpectrum,bakeWaveAtlasCPU,bakeWaterCPU} from '../src/spectrum.js';
 import {bakeWaveAtlas,bakeWaveAtlasGPU} from '../src/wave-compute.js';
 
 const settings=()=>[{...ripples,n:16,frames:1},{...waves,n:16,frames:11},{...ripples,n:16,frames:5}];
 const hash=data=>createHash('sha256').update(data).digest('hex');
 
-test('default two-band output retains the original byte layout and all pre-port samples',()=>{
+test('default two-band output retains the host layout and reproduces the 0.7 reference atlas',()=>{
   const values=bakeWaveAtlasCPU(undefined,1);
   assert.deepEqual(waveLayout(waterBands,1),{n:128,starts:[0,96],frames:192,layers:193,layerBytes:65536,bytes:12648448});
-  assert.equal(hash(values),'4e349ab9dea00e712d4e39b861cf5f78dda7482086f4d4b60bec2215907c4a30');
+  assert.equal(hash(values),'ff6db96f9d667d47e56a4ae6ef8be4d28a4e008eee9a881f05c5ffb2f94316d2');
   assert.ok(values.subarray(192*65536).every(x=>x===0));
   assert.ok(Object.isFrozen(waterBands)&&Object.isFrozen(waves)&&Object.isFrozen(waveEncoding));
+});
+
+test('wind reversal mirrors travelling modes without locking opposite phases',()=>{
+  const bands=detailedBands.map(b=>({...b,n:64}));
+  const forward=prepareSpectra(bands,{seed:6138});
+  const reverse=prepareSpectra(bands,{seed:6138,reverseWind:true});
+  for(const [j,{n,length}] of bands.entries()){
+    const a=forward[j],b=reverse[j];
+    let power=0,moment=0,locked=0;
+    for(let z=0;z<n;z++)for(let x=0;x<n;x++){
+      const i=4*(z*n+x),opposite=4*(((n-z)%n)*n+(n-x)%n);
+      assert.equal(a[i],b[opposite]);
+      assert.equal(a[i+1],b[opposite+1]);
+      assert.equal(a[i+2],b[opposite+2]);
+      const kx=x>=n/2?x-n:x,kz=z>=n/2?z-n:z;
+      const k=2*Math.PI*Math.hypot(kx,kz)/length;
+      const energy=.5*k*k*(a[i]**2+a[i+1]**2);
+      if(!energy)continue;
+      power+=energy;
+      moment+=kz*energy;
+      const d=Math.atan2(a[i+1],a[i])-Math.atan2(a[opposite+1],a[opposite]);
+      if(Math.abs(d)<1e-5)locked++;
+    }
+    assert.ok(moment>0 && locked<4);
+    assert.ok(Math.abs(Math.sqrt(power)-[.091,.058,.156][j])<1e-6);
+  }
+});
+
+test('resizing preserves height amplitudes, changes dispersion and accepts authored seed pairs',()=>{
+  const spec={...ripples,n:16};
+  const [a,b]=prepareSpectra([spec,{...spec,length:spec.length/2}]);
+  const data=new Float32Array(4*spec.n**2);
+  data.set([.03,-.01,-.02,.04],4);
+  const custom=makeSpectrum(spec,data);
+  assert.deepEqual(custom.slice(4,6),data.slice(6,8));
+  assert.ok(b[6]>a[6]);
+  for(let i=0;i<a.length;i+=4){
+    assert.equal(a[i],b[i]);
+    assert.equal(a[i+1],b[i+1]);
+  }
+});
+
+test('fine irradiance stays mobile with unit mean and headroom for bright folds',()=>{
+  const band=detailedBands[2], [field]=prepareSpectra([band],{seed:6138});
+  const pixels=bakeWaterCPU(field,band);
+  let total=0,clipped=0,motion=0;
+  for(let i=3;i<pixels.length;i+=4){
+    const v=pixels[i];
+    total+=v;
+    if(v===0||v===255)clipped++;
+    motion+=Math.abs(v-pixels[(i+4*band.n**2)%pixels.length]);
+  }
+  const count=pixels.length/4;
+  assert.ok(Math.abs(total/count-waveEncoding.light)<.05);
+  assert.ok(clipped/count<.001);
+  assert.ok(motion/count>5 && motion/count<21);
 });
 
 test('one harmonic propagates through a periodic wrap with the centred physical gradient',()=>{

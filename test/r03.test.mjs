@@ -201,6 +201,60 @@ test('any frame order replays the same state; rewind restarts from the warm star
   assert.ok(a.bytes < 6e6, 'bounded memory')
 })
 
+test('beach renders between ticks without stepping gameplay, including after a rewind', () => {
+  const s = createSwash({beach, waves:train(), cell:.14, rate:120, warm:.2})
+  const frame = t => {
+    s.advance(t)
+    const fields = Array.from({length:3}, () => new Float32Array(4*s.nx*s.nz))
+    s.pack(...fields)
+    return fields
+  }
+  const clock = 78/s.rate
+  const a = frame(clock)
+  const state = s.measure(), steps = s.steps
+  const mid = frame(clock+.5/s.rate)
+  assert.equal(s.steps,steps)
+  assert.deepEqual(s.measure(),state)
+  assert.ok(Math.abs(s.displayClock - (s.clock-.5/s.rate)) < 1e-6)
+  const b = frame(clock+1/s.rate)
+  for (const [channel,components] of [[0,[1,2,3]],[1,[0]],[2,[0,1,2,3]]]) {
+    let active = 0
+    for (let k=0; k<a[channel].length; k+=4) for (const c of components) {
+      const lo=a[channel][k+c], hi=b[channel][k+c], value=mid[channel][k+c]
+      if(Math.abs(hi-lo)<1e-5)continue
+      active++
+      assert.ok(Math.abs(value-(lo+hi)*.5)<2e-5,'intermediate state must be continuous')
+    }
+    assert.ok(active>0,'the test needs moving material in each map')
+  }
+  const back = frame(clock+.5/s.rate)
+  for (let j=0;j<3;j++) assert.deepEqual(back[j],mid[j])
+  s.primeAt(300)
+  assert.equal(s.displayClock,s.clock)
+  s.reset()
+  assert.equal(s.displayClock,s.clock)
+})
+
+test('receding film has no height step as sand dries and charts remain at rest', () => {
+  const s=createSwash({beach, waves:train(),cell:.14,warm:0})
+  const k=s.depth.findIndex((h,i)=>h===0&&s.bed[i]>.06&&i%s.nx>1&&i>0.95*s.nx*s.nz)
+  assert.ok(k>=0)
+  const out=Array.from({length:3},()=>new Float32Array(4*s.nx*s.nz))
+  let prev
+  for(let i=40;i>=0;i--){
+    s.depth[k]=i*.0001
+    s.pack(...out)
+    const y=out[0][4*k]
+    if(prev!==undefined)assert.ok(Math.abs(prev-y)<.0008,'single drying cell popped')
+    prev=y
+  }
+  s.offset[2*k]=.14
+  s.secondOffset[2*k]=-.08
+  s.advance(1/s.rate)
+  assert.equal(s.offset[2*k],Math.fround(.14))
+  assert.equal(s.secondOffset[2*k],Math.fround(-.08))
+})
+
 test('the composite is one GLSL source and transpiles to a WGSL entry for WebGPU', () => {
   assert.match(glslFragment, /void main\(\)\{gl_FragColor=vec4\(swShade\(swCoordUV\),1\.\);/)
   assert.match(body, /waterColumnLight\(bed,swBody\(silt,cdom\),silt\+cdom,path,incoming,drop\)/)

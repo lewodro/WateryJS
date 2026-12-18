@@ -2,17 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {basinChart} from '../src/basin.js';
 import {liftWeight,lift} from '../src/surface.js';
-
-import {fixedFrequency} from '../src/vendor/sierra-water/shoal.js';
+import {solveShoaling} from '../src/shoaling.js';
 
 test('Shoaling converges continuously with depth for both pond bands and longer waves',()=>{
   for(const period of [4.6,5.82,26.4,65,100,200]){
     const reference=2*Math.PI/period;
     for(const depth of [.06,.65,2.4,5.3,15.999,16.001,25,90,128,400,1e4]){
-      const {k,gain}=fixedFrequency(depth,reference),t=Math.tanh(k*depth);
+      const {k,gain}=solveShoaling(depth,reference),t=Math.tanh(k*depth);
       assert(Math.abs(k*t/reference-1)<1e-10);
       assert(Math.abs((t+k*depth*(1-t*t))*gain**2-1)<1e-10);
     }
+  }
+});
+
+test('Shoaling rejects invalid physical inputs',()=>{
+  for(const args of [[0,1],[1,0],[-1,1],[1,NaN],[Infinity,1]]){
+    assert.throws(()=>solveShoaling(...args),RangeError);
   }
 });
 
@@ -29,6 +34,16 @@ test('incoming plane has zero delay in deep water, bounded scratch grid',()=>{
   }
   assert.throws(()=>basinChart({...extent,depthAt:()=>NaN}),RangeError);
   assert.throws(()=>basinChart({...extent,cell:0,depthAt:open}),RangeError);
+});
+
+test('sampling clamps to its bounds and keeps shoreline exposure at zero',()=>{
+  const sea=basinChart({...extent,depthAt:island});
+  assert.deepEqual(sea.sample(-1e6,-1e6,[]),sea.sample(extent.minX,extent.minZ,[]));
+  const scratch=[-1,-1];
+  assert.equal(sea.sample(0,28,scratch),scratch);
+  assert.deepEqual(scratch,[0,0]);
+  assert.throws(()=>sea.sample(NaN,1,[]),RangeError);
+  assert.throws(()=>basinChart({...extent,recovery:0,depthAt:open}),RangeError);
 });
 
 test('shelter behind an island recovers across open water',()=>{
@@ -63,4 +78,4 @@ test('shoreline is pinned, tree and upwind shelter are independent',()=>{
   assert.ok(liftWeight(5,3,1,0)>open);
   assert.equal(lift(5,8,7.3,1,open),.045);
   assert.equal(lift(5,8,7.3,-1,open),-.045);
-})
+});

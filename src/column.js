@@ -1,25 +1,31 @@
-import {clearWaterGLSL,returnFit,diffuseLoss} from './vendor/sierra-water/lake-optics.js';
+// Linear radiance, metres, RGB coefficients in inverse metres. The clear
+// water preset loses red first. Suspended material affects both light legs.
+export const columnGLSL = /* glsl */`
+const vec3 lakeAbsorption = vec3(.32,.064,.035);
+const vec3 lakeExtinction = lakeAbsorption + vec3(.16,.18,.21);
 
-// Adapted from Sierra Water's lake-optics.js and optics.js (MIT, Rehan
-// and contributors). Distances are in metres, all radiance is linear.
-// Suspended silt adds to the clear-water losses rather than replacing them.
-const [r,a,b,c]=returnFit;
-export const columnGLSL=clearWaterGLSL+/* glsl */`
-float waterFresnel(float incident){
-  float n=1.333;
-  float transmitted=sqrt(1.-(1.-incident*incident)/(n*n));
-  float s=(incident-n*transmitted)/(incident+n*transmitted);
-  float p=(n*incident-transmitted)/(n*incident+transmitted);
-  return .5*(s*s+p*p);
+// Two path lengths share the same exit. Diffuse skylight is approximated
+// by vertical travel instead of following the oblique sun.
+vec3 lakeOpticalDepth(float path,float incoming,float drop){
+  float down = mix(max(incoming,0.),max(drop,0.),.24);
+  return lakeExtinction * max(path,0.) + lakeAbsorption * down;
 }
-vec3 waterColumnLight(vec3 bed,vec3 body,vec3 silt,float path,float incoming,float drop){
-  vec3 loss=lakeOpticalDepth(path,incoming,drop)+silt*(path+.24*incoming);
-  vec3 veil=1.-exp(-(lakeExtinction+silt)*path);
-  // Diffuse upward light reflected back to the bed. The low-order fit
-  // sums repeated bounces. Do not feed HDR highlights back into the sum.
-  vec3 tau=drop*(lakeAbsorption+${diffuseLoss}+.24*silt);
-  vec3 poly=1.+tau*(${a}+tau*(${b}+${c}*tau));
-  vec3 bounce=poly/(poly-${r}*smoothstep(.04,.28,drop)*clamp(bed,vec3(0.),vec3(.81)));
-  return bed*bounce*exp(-loss)+body*veil;
+
+// Unpolarised dielectric interface, air to fresh water. Resolve the two
+// polarizations separately to preserve the shoulder at grazing incidence.
+float waterFresnel(float incident){
+  float mu = clamp(incident,0.,1.);
+  float eta = 1.333;
+  float projected = sqrt(eta*eta - 1. + mu*mu);
+  vec2 incidentPair = vec2(mu,mu*eta*eta);
+  vec2 reflectance = (incidentPair - projected) / (incidentPair + projected);
+  return .5 * dot(reflectance,reflectance);
+}
+
+vec3 waterColumnLight(vec3 bed,vec3 body,vec3 particles,float path,float incoming,float drop){
+  vec3 silt = max(vec3(0.),particles);
+  vec3 transmission = exp(-(lakeExtinction + silt) * max(path,0.));
+  vec3 sunlight = exp(-lakeOpticalDepth(0.,incoming,drop) - silt * max(incoming,0.));
+  return mix(body,bed * sunlight,transmission);
 }
 `;

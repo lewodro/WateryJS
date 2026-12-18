@@ -24,8 +24,6 @@ const STRIDE: u32 = ${chartStride}u;
 const G: f32 = ${f(9.81)};
 const DRY: f32 = ${f(1e-4)};
 const WET: f32 = ${f(6e-4)};
-const SETTLED: f32 = ${f(6e-4 * .3)};
-const HALF_WET: f32 = ${f(6e-4 * .5)};
 const DT: f32 = ${f(dt)};
 const INV: f32 = ${f(inv)};
 const K0: f32 = ${f(dt * inv)};
@@ -40,7 +38,6 @@ const CHART_SPAN: f32 = ${f(dt * chartStride)};
 const CHART_K: f32 = ${f(dt * chartStride * inv)};
 const MEMORY_SPAN: f32 = ${f(2 * dt)};
 const LEVEL: f32 = ${f(level)};
-const NONE: f32 = -1.0e30;
 
 struct Cell {
   flow: vec4f,
@@ -245,8 +242,7 @@ fn carried(k: u32) -> f32 {
 
 // Semi-Lagrangian step of both material charts; a chart resets to zero on
 // its own phase of the period so stretching stays bounded.
-fn advectCharts(i: u32, j: u32, h: f32, uc: f32, wc: f32) -> vec4f {
-  if (h < SETTLED && uc == 0.0 && wc == 0.0) { return vec4f(0.0); }
+fn advectCharts(i: u32, j: u32, uc: f32, wc: f32) -> vec4f {
   let px = clamp(f32(i) - uc * CHART_K, 0.0, f32(NX - 1u));
   let pz = clamp(f32(j) - wc * CHART_K, 0.0, f32(NZ - 1u));
   let a = min(NX - 2u, u32(floor(px)));
@@ -317,7 +313,7 @@ fn evolve(@builtin(global_invocation_id) id: vec3u) {
   next -= DT * 0.06 * next * next;
   let tick = stepInfo.x;
   var chart = old.chart;
-  if (tick % STRIDE == 0u) { chart = advectCharts(i, j, h, 0.5 * (l + r), 0.5 * (d + t)); }
+  if (tick % STRIDE == 0u) { chart = advectCharts(i, j, 0.5 * (l + r), 0.5 * (d + t)); }
   var film = old.film;
   if (tick % 2u == 0u) { film = remember(k, h, old.film); }
   nextState[k] = Cell(vec4f(h, l, d, clamp(next, 0.0, 1.9)), film, chart);
@@ -334,7 +330,8 @@ fn pack(@builtin(global_invocation_id) id: vec3u) {
   let k = j * NX + i;
   let c = previous[k];
   let d = c.flow.x;
-  let surface = terrain[k].x + d - select(0.0, 0.018, d < 0.00033);
+  let dry = max(0.0, 1.0 - d/0.003);
+  let surface = terrain[k].x + d - 0.003*dry*dry;
   let flow = vec4f(surface, c.flow.w, c.film.x, 0.5 * (c.flow.z + wFace(i, j + 1u)));
   let tile = i32(NZ) + 2;
   let x = i32(i);
@@ -350,11 +347,10 @@ fn pack(@builtin(global_invocation_id) id: vec3u) {
     textureStore(runoutOut, vec2i(x, 2 * tile - 1), c.chart);
   }
 }` : `
-// Surface of a wet neighbour (relative to level), NONE when dry.
-fn wetTop(k: u32) -> f32 {
-  let h = previous[k].flow.x;
-  if (h > HALF_WET) { return terrain[k].x + h; }
-  return NONE;
+// After the final ping-pong swap, nextState is the preceding tick.
+// Interpolate only the published textures. Physics never reads them.
+fn displayFlow(k: u32, fraction: f32) -> vec4f {
+  return mix(nextState[k].flow, previous[k].flow, fraction);
 }
 
 @compute @workgroup_size(8, 8)
@@ -365,23 +361,29 @@ fn pack(@builtin(global_invocation_id) id: vec3u) {
   let k = j * NX + i;
   let c = previous[k];
   let ground = terrain[k];
-  let d = c.flow.x;
+  let fraction = f32(stepInfo.w)/65535.0;
+  let state = displayFlow(k, fraction);
+  let d = state.x;
+  let dry = max(0.0, 1.0 - d/0.003);
   var surface = ground.x + d;
-  // Dry cells: neighbouring water level clipped just under the bed, so the
-  // rendered surface meets the shore without a seam.
-  if (d <= HALF_WET) {
-    var m = NONE;
-    if (i > 0u) { m = max(m, wetTop(k - 1u)); }
-    if (i + 1u < NX) { m = max(m, wetTop(k + 1u)); }
-    if (j > 0u) { m = max(m, wetTop(k - NX)); }
-    if (j + 1u < NZ) { m = max(m, wetTop(k + NX)); }
-    if (m > NONE) { surface = min(m, ground.x - 0.0015); } else { surface = ground.y - 0.02; }
+  if (ground.x > ground.y + 0.0001) {
+    var support = 2.0*d;
+    if (i > 0u) { support = max(support,displayFlow(k-1u, fraction).x); }
+    if (i+1u < NX) { support = max(support,displayFlow(k+1u, fraction).x); }
+    if (j > 0u) { support = max(support,displayFlow(k-NX, fraction).x); }
+    if (j+1u < NZ) { support = max(support,displayFlow(k+NX, fraction).x); }
+    surface = min(surface,ground.y+support);
   }
+  surface -= 0.003*dry*dry;
+  var right = 0.0;
+  var top = 0.0;
+  if (i+1u < NX) { right = displayFlow(k+1u, fraction).y; }
+  if (j+1u < NZ) { top = displayFlow(k+NX, fraction).z; }
   let at = vec2i(i32(i), i32(j));
-  let flow = vec4f(surface + LEVEL, d, 0.5 * (c.flow.y + uFace(i + 1u, j)), 0.5 * (c.flow.z + wFace(i, j + 1u)));
+  let flow = vec4f(surface + LEVEL, d, 0.5 * (state.y + right), 0.5 * (state.z + top));
   textureStore(flowOut, at, flow);
-  textureStore(memoryOut, at, vec4f(c.flow.w, c.film.x, c.film.y, c.film.z + LEVEL));
-  textureStore(coordsOut, at, c.chart);
+  textureStore(memoryOut, at, vec4f(state.w, c.film.x, c.film.y, c.film.z + LEVEL));
+  textureStore(coordsOut, at, mix(nextState[k].chart, c.chart, fraction));
 }`}
 `
 }

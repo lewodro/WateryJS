@@ -30,7 +30,7 @@ export function shore(scene,seed,neutral=false) {
     wind:{heading:[.73,1],height:.52,period:3.74}})
   const forcing=createCoastalForcing({spectrum,boundaryZ:-24,period:4.8,referenceHeight:1.68})
   const backend=new URLSearchParams(location.search).get('solver')??'auto'
-  const sheet=createBreaker({seed,bed,columns:210,rows:232,runout:{backend},forcing,impactTime:3.33,cacheLaunch:true})
+  const sheet=createBreaker({seed,bed,columns:210,rows:232,runout:{backend,rate:120},forcing,impactTime:3.33,cacheLaunch:true})
   const field=currentMap({minX:-9,maxX:9,minZ:-10,maxZ:2,width:192,height:128,
     sample(x,z,v){
       v.z=-.49*Math.exp(-.6*z*z)

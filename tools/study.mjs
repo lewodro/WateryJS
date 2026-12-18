@@ -217,7 +217,7 @@ export async function lab(action,id=fixture){
     const [pkg]=JSON.parse(run(npm,'pack','--offline','--ignore-scripts','--pack-destination',output,'--json'))
     assert.ok(/^wateryjs-[\d.a-z-]+\.tgz$/.test(pkg.filename))
     for(const {path} of pkg.files){
-      assert.ok(!path.includes('..')&&/^(src\/|docs\/[^/]+\.md$|package.json$|LICENSE$|SierraWater.txt$|README.md$)/.test(path),'Unexpected package entry '+path)
+      assert.ok(!path.includes('..')&&/^(src\/|docs\/[^/]+\.md$|package.json$|LICENSE$|README.md$)/.test(path),'Unexpected package entry '+path)
     }
     const parent=realpathSync(output),root=mkdtempSync(join(parent,'consumer-'))
     let browser,server

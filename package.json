@@ -1,6 +1,6 @@
 {
   "name": "wateryjs",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Water surfaces, currents, ice, refraction, ship wakes and spectral seas for Three.js on WebGPU and WebGL 2.",
   "type": "module",
   "main": "./src/index.js",
@@ -38,7 +38,6 @@
     "src",
     "docs/*.md",
     "LICENSE",
-    "SierraWater.txt",
     "README.md"
   ],
   "scripts": {

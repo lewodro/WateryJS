@@ -287,10 +287,11 @@ vec3 swGround(vec3 base,vec3 G,vec3 V,vec3 Ng,float fp,float vis){
   float rough=mix(.32,.07,gloss);
   c+=swSunColor.rgb*swSun.w*swSpecular(Ng,V,rough)*fr*(.25*W*W+.74*gloss)*vis;
   float F=mem.x;
-  if(F>.063&&hydraulics.y<.006){
+  if(F>.045&&hydraulics.y<.009){
+    float stranded=1.-smoothstep(.001,.009,hydraulics.y);
     vec4 fa=swFoamPattern(groundXZ,F*swWater.y*.56,fp);
     vec3 fl=swFoamLight(Ng,vis);
-    c=mix(c,fl*fa.y,fa.x*.81*(1.-lift)*smoothstep(.52,.9,Ng.y));
+    c=mix(c,fl*fa.y,fa.x*.81*stranded*(1.-lift)*smoothstep(.52,.9,Ng.y));
   }
   return c;
 }
@@ -413,7 +414,10 @@ vec3 swShade(vec2 uv){
     // Foam, carried by the flow.
     if(F>.045){
       float froth=F*swWater.y*(1.-.79*smoothstep(.055,.218,flow.y));
-      vec4 fa=swBubbles(xz,co,froth,fp);
+      // Include the distance travelled during a short shutter interval
+      // in the footprint. A fast sheet carries rafts, not strobing pores.
+      float shutter=min(.018,speed*.006);
+      vec4 fa=swBubbles(xz,co,froth,sqrt(fp*fp+shutter*shutter));
       vec3 fl=swFoamLight(N,vis);
       float cover=fa.x*smoothstep(0.,.0018,waterDepth+.0005);
       float volume=.58+.42*smoothstep(.001,.031,flow.y);

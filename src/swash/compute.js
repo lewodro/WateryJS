@@ -1,6 +1,6 @@
 import { HalfFloatType, LinearFilter } from 'three'
 import { StorageTexture } from 'three/webgpu'
-import { swashGoal, swashTick } from './solver.js'
+import { displayFraction, swashGoal, swashTick } from './solver.js'
 import { swashBoundary } from './waves.js'
 import { swashShader } from './compute-shader.js'
 
@@ -20,7 +20,7 @@ export async function createGpuSwash(renderer, domain, signal, {runout=false}={}
   const boundary = swashBoundary(waves,Float64Array.from({length:nx},(_,i)=>cx(i)))
   const label = 'WateryJS swash '
   const buffers = [], maps = []
-  let tick=0, steps=0, origin=0, index=0, revision=0, bytes=0, disposed=false
+  let tick=0, steps=0, origin=0, index=0, revision=0, bytes=0, disposed=false, fraction=1
   const U=GPUBufferUsage
   function buffer(name, size, usage=U.STORAGE) {
     const b=device.createBuffer({label:label+name, size, usage})
@@ -101,6 +101,8 @@ export async function createGpuSwash(renderer, domain, signal, {runout=false}={}
           stamps[s]=(tick+j+1)%period; stamps[s+1]=j*nx; stamps[s+2]=period
           boundary(now,incoming,2*j*nx)
         }
+        // Pack uses slot zero, after all simulation dispatches in the batch.
+        stamps[3]=Math.round(65535*fraction)
         queue.writeBuffer(edge,0,incoming,0,2*count*nx)
         queue.writeBuffer(info,0,stamps,0,count*stride/4)
         const encoder=device.createCommandEncoder({label:label+'advance'})
@@ -119,12 +121,14 @@ export async function createGpuSwash(renderer, domain, signal, {runout=false}={}
       }
     }
     function refresh(encoder) {
+      stamps[3]=Math.round(65535*fraction)
+      queue.writeBuffer(info,12,stamps,3,1)
       const pass=encoder.beginComputePass({label:label+'publish'})
       pack(pass);pass.end()
     }
     function reset() {
       alive()
-      origin=0; tick=warmTicks; index=0
+      origin=0; tick=warmTicks; index=0; fraction=1
       const encoder=device.createCommandEncoder()
       encoder.copyBufferToBuffer(snapshot,0,state[0],0,n*48)
       refresh(encoder)
@@ -133,7 +137,7 @@ export async function createGpuSwash(renderer, domain, signal, {runout=false}={}
     function primeAt(t) {
       alive()
       origin=swashTick(t,rate)/rate
-      tick=0; index=0
+      tick=0; index=0; fraction=1
       queue.writeBuffer(state[0],0,initial)
       if(warmTicks)integrate(warmTicks)
       else{
@@ -147,7 +151,14 @@ export async function createGpuSwash(renderer, domain, signal, {runout=false}={}
       alive()
       const goal=swashGoal(t,rate,origin,warmTicks,tick)
       if(goal.reset)reset()
-      integrate(goal.target,timestampWrites)
+      const last=fraction
+      fraction=runout ? 1 : displayFraction(t,rate,origin,warmTicks,goal.target)
+      if(goal.target!==tick)integrate(goal.target,timestampWrites)
+      else if(last!==fraction){
+        const encoder=device.createCommandEncoder()
+        refresh(encoder)
+        queue.submit([encoder.finish()])
+      }
       return tick
     }
     primeAt(0)
@@ -191,6 +202,8 @@ export async function createGpuSwash(renderer, domain, signal, {runout=false}={}
       advance,primeAt,reset,readState,measure,dispose,
       get revision(){return revision}, get disposed(){return disposed},
       get blend(){return .5-.5*Math.cos(2*Math.PI*(tick%period)/period)},
+      get displayClock(){return origin+(tick-1+fraction)*dt},
+      get displayBlend(){return .5-.5*Math.cos(2*Math.PI*((tick-1+fraction)%period)/period)},
       get time(){return origin+tick*dt-warm}, get clock(){return origin+tick*dt},
       get tick(){return tick}, get steps(){return steps}
     }

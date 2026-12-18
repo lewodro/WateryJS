@@ -69,7 +69,9 @@ Ride under a [breaking wave](https://maxliebscher.github.io/WateryJS/?scene=shor
 
 ## Run the lab
 
-From a checkout of WateryJS 0.6.0 with Node.js 24 and npm, run
+Version 0.7 uses a new [wind spectrum](src/waves.md). Rebuild cached wave atlases when upgrading. The same seed now produces a different wave pattern.
+
+From a checkout of WateryJS 0.7.0 with Node.js 24 and npm, run
 
 ```sh
 npm ci
@@ -82,7 +84,7 @@ The main lab selects WebGPU when available and falls back to WebGL 2. Use `?gpu`
 
 ## Quick start
 
-WateryJS uses metres, seconds and a Y-up scene. The host owns the renderer, clock, scene and camera. To try the package in another project, run `npm pack` at the root of this checkout. Install the resulting archive in your Three.js project with `npm install ./wateryjs-0.6.0.tgz three@0.185.1` after copying it there.
+WateryJS uses metres, seconds and a Y-up scene. The host owns the renderer, clock, scene and camera. To try the package in another project, run `npm pack` at the root of this checkout. Install the resulting archive in your Three.js project with `npm install ./wateryjs-0.7.0.tgz three@0.185.1` after copying it there.
 
 For a lake, place the terrain above and below the chosen level. The opaque scene supplies the shoreline and submerged geometry. Pass an initialised Three.js `WebGPURenderer` or `WebGLRenderer` to the same entry point.
 
@@ -144,6 +146,6 @@ The browser checks use Playwright Chromium. Install it with `npx playwright inst
 
 ## Credits
 
-WateryJS is released under the [MIT license](LICENSE). Wave and optical primitives draw on [Sierra Water](https://patch.gg/rehan/sierra-water) by Rehan and contributors. Retain the [Sierra Water notice](SierraWater.txt) when redistributing the code.
+WateryJS is released under the [MIT license](LICENSE). The wind spectrum, shoaling, run-up, sediment and water optics are implemented in WateryJS. [Three.js](https://threejs.org/) is the runtime peer dependency.
 
 The lab uses [GeoloJS](https://github.com/maxliebscher/GeoloJS/commit/b634f3b3ea13c9a62a46fed70a32103f01bc8370) stones and six [WeedsJS](https://github.com/maxliebscher/WeedsJS/commit/402008b3d6c0963514a0c50bf97635c78f50a1da) plant prototypes. Their [stone](demo/land/LICENSE) and [plant](demo/land/WeedsJS.txt) notices ship with the demo. To rebuild the plant geometry, run `node tools/plants.mjs /path/to/WeedsJS`. The demo and film stay outside the runtime package.

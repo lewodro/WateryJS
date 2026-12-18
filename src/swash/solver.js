@@ -69,6 +69,15 @@ export function swashGoal(t, rate, origin, warmTicks, tick) {
   return { reset, target: reset ? warmTicks + absolute : target }
 }
 
+// Render the interval between the two most recent states. The simulation
+// and gameplay probes remain on their exact ticks. At the warm start there
+// is no preceding frame. Keep the same quantization in the WGSL uniform.
+export function displayFraction(t, rate, origin, warmTicks, tick) {
+  if (tick <= warmTicks) return 1
+  const f = (t-origin)*rate - (tick-warmTicks)
+  return Math.round(65535 * Math.max(0, Math.min(1, f))) / 65535
+}
+
 // Bed sampling, parameters and time discretisation for both solvers.
 export function swashDomain({ beach, waves, minX = -4.2, maxX = 4.2, minZ = -4.3, maxZ = 3.85, cell = .07,
   rate = 120, warm = 9, friction = .0042, laminar = 6e-6, infiltration = .0023, drying = 18,
@@ -124,7 +133,7 @@ export function swashDomain({ beach, waves, minX = -4.2, maxX = 4.2, minZ = -4.3
       if (a < 0 && c >= 0) { shore[i] = cz(j - 1) + cell * a / (a - c); break }
     }
   }
-  const chartStride = Math.max(1, Math.floor(rate / 60))
+  const chartStride = Math.max(1, Math.floor(rate / 120))
   const period = 2 * chartStride * Math.max(2, Math.round(.28 * rate / chartStride))
   const warmTicks = Math.round(warm * rate)
   // Run-up front: connected film edge per column, relative to the
@@ -201,6 +210,8 @@ export function swashFromDomain(domain) {
   let foam = F64(n), foamN = F64(n)
   let D = F32(2 * n), DN = F32(2 * n), B = F32(2 * n), BN = F32(2 * n)
   const wet = F32(n), sheen = F32(n), crest = F32(n), age = F32(n)
+  const previousDepth = F32(n)
+  let fraction = 1
   let tick = 0, steps = 0, snapshot = null, origin = 0
 
   function initial() {
@@ -368,10 +379,8 @@ export function swashFromDomain(domain) {
       for (let i = 0; i < nx; i++) {
         const k = j * nx + i, a0 = k * 2
         const uc = .5 * (u[fr + i] + u[fr + i + 1]), wc = .5 * (w[k] + w[k + nx])
-        if (h[k] < wetDepth * .3 && !uc && !wc) {
-          DN[a0] = DN[a0+1] = BN[a0] = BN[a0+1] = 0
-          continue
-        }
+        // A stranded patch stops in place. Reset only the invisible
+        // chart at its scheduled zero weight, never both on drying.
         const px = Math.max(0, Math.min(nx - 1, i - uc * k0))
         const pz = Math.max(0, Math.min(nz - 1, j - wc * k0))
         const a = Math.min(nx - 2, Math.floor(px)), c = Math.min(nz - 2, Math.floor(pz)), fx = px - a, fz = pz - c
@@ -416,6 +425,7 @@ export function swashFromDomain(domain) {
 
   function reset() {
     origin = 0
+    fraction = 1
     if (!snapshot) {
       initial()
       while (tick < warmTicks) step()
@@ -433,7 +443,12 @@ export function swashFromDomain(domain) {
   function advance(t) {
     const goal = swashGoal(t, rate, origin, warmTicks, tick)
     if (goal.reset) reset()
-    while (tick < goal.target) step()
+    if (tick < goal.target) {
+      while (tick+1 < goal.target) step()
+      previousDepth.set(h)
+      step()
+    }
+    fraction = displayFraction(t,rate,origin,warmTicks,tick)
     return tick
   }
 
@@ -441,6 +456,7 @@ export function swashFromDomain(domain) {
   // spent foam. Rebuild only the configured physical warm-up window.
   function primeAt(t) {
     origin=swashTick(t, rate)/rate
+    fraction=1
     initial()
     while(tick<warmTicks)step()
     return tick
@@ -457,36 +473,43 @@ export function swashFromDomain(domain) {
 
   /**
    * Pack the state for a shader, RGBA per cell:
-   *  flow   - surface (dry cells: neighbour level clipped under the bed), depth, u, w
+   *  flow   - continuous film height, depth, u, w
    *  memory - foam, wetness, sheen, crest
    *  coords - material offsets x,z for charts A and B
    */
   function pack(flow, mem, coords) {
+    const old = 1-fraction
+    const priorChart = tick % chartStride === 0 ? old : 0
+    const waterAt = k => h[k]*fraction + previousDepth[k]*old
     for (let j = 0; j < nz; j++) {
       const fr = j * N1
       for (let i = 0; i < nx; i++) {
-        const k = j * nx + i, q = 4 * k, d = h[k]
-        let surface = b[k] + d
-        if (d <= wetDepth * .5) {
-          let m = -Infinity
-          if (i > 0 && h[k - 1] > wetDepth * .5) m = Math.max(m, b[k - 1] + h[k - 1])
-          if (i < nx - 1 && h[k + 1] > wetDepth * .5) m = Math.max(m, b[k + 1] + h[k + 1])
-          if (j > 0 && h[k - nx] > wetDepth * .5) m = Math.max(m, b[k - nx] + h[k - nx])
-          if (j < nz - 1 && h[k + nx] > wetDepth * .5) m = Math.max(m, b[k + nx] + h[k + nx])
-          surface = m > -Infinity ? Math.min(m, b[k] - .0015) : sand[k] - .02
+        const k = j*nx+i, q = 4*k, f = fr+i
+        const d = waterAt(k)
+        // Extend just below dry sand. A dry boulder must not lift the
+        // interpolated waterline to its crown. Match compute-shader.js.
+        const dry = Math.max(0,1-d/.003)
+        let surface = b[k]+d
+        if (b[k] > sand[k]+.0001) {
+          // Interpolate around the crown using the surrounding sheet, even
+          // when a thin layer on top of the rock has already drained.
+          const support = Math.max(2*d, i ? waterAt(k-1) : 0, i+1<nx ? waterAt(k+1) : 0,
+            j ? waterAt(k-nx) : 0, j+1<nz ? waterAt(k+nx) : 0)
+          surface = Math.min(surface,sand[k]+support)
         }
-        flow[q] = surface
+        flow[q] = surface - .003*dry*dry
         flow[q + 1] = d
-        flow[q + 2] = .5 * (u[fr + i] + u[fr + i + 1])
-        flow[q + 3] = .5 * (w[k] + w[k + nx])
-        mem[q] = foam[k]
+        flow[q + 2] = .5*((u[f]+u[f+1])*fraction + (uN[f]+uN[f+1])*old)
+        flow[q + 3] = .5*((w[k]+w[k+nx])*fraction + (wN[k]+wN[k+nx])*old)
+        mem[q] = foam[k]*fraction + foamN[k]*old
         mem[q + 1] = wet[k]
         mem[q + 2] = sheen[k]
         mem[q + 3] = crest[k]
-        coords[q] = D[2 * k]
-        coords[q + 1] = D[2 * k + 1]
-        coords[q + 2] = B[2 * k]
-        coords[q + 3] = B[2 * k + 1]
+        const a = 2*k
+        coords[q] = D[a] + priorChart*(DN[a]-D[a])
+        coords[q+1] = D[a+1] + priorChart*(DN[a+1]-D[a+1])
+        coords[q+2] = B[a] + priorChart*(BN[a]-B[a])
+        coords[q+3] = B[a+1] + priorChart*(BN[a+1]-B[a+1])
       }
     }
   }
@@ -495,11 +518,13 @@ export function swashFromDomain(domain) {
     backend: 'cpu', nx, nz, cell, minX, maxX, minZ, maxZ, rate, warm, level, shore,
     get bed() { return b }, get depth() { return h }, get foam() { return foam }, get offset() { return D }, get secondOffset() { return B },
     get blend() { return .5 - .5 * Math.cos(2 * Math.PI * (tick % period) / period) },
+    get displayClock() { return origin + (tick - 1 + fraction)*dt },
+    get displayBlend() { return .5 - .5*Math.cos(2*Math.PI*((tick-1+fraction)%period)/period) },
     get u() { return u }, get w() { return w }, wet, sheen, crest,
     get time() { return origin + tick * dt - warm }, get clock() { return origin + tick * dt }, get tick() { return tick }, get steps() { return steps },
     advance, primeAt, reset, measure, depthAt, pack,
     get bytes() {
-      return [b, sand, h, u, w, uN, wN, hu, hw, scale, foam, foamN, D, DN, B, BN, wet, sheen, crest, age, sink, near, life, damp]
+      return previousDepth.byteLength + [b, sand, h, u, w, uN, wN, hu, hw, scale, foam, foamN, D, DN, B, BN, wet, sheen, crest, age, sink, near, life, damp]
         .reduce((s, a) => s + a.byteLength, 0) * (snapshot ? 1.6 : 1)
     }
   }

@@ -1,20 +1,15 @@
-import {waveSeeds,waveBands,spatialFrequency,dispersion} from './vendor/sierra-water/spectrum.js';
-import {rand} from './vendor/sierra-water/world.js';
+import {tileLengths,windField} from './wind-spectrum.js';
 
-// Each band is periodic in space and time, but the two trains only line up
-// again after 44.8 s. The wavelengths, random phases, angular distribution
-// and per-band slope variance come from Sierra Water. Encode height in
-// different units to preserve millimetre ripples beside the longer swell.
+// The two base periods realign after 44.8 seconds. Heights are encoded
+// separately so millimetre ripples retain precision in a byte texture.
 export const waveEncoding=Object.freeze({slope:346,height:700,light:52});
-export const waterBands=Object.freeze(waveBands.map(({length},band)=>Object.freeze({
+export const waterBands=Object.freeze(tileLengths.slice(0,2).map((length,band)=>Object.freeze({
  band,n:128,length,period:band?5.6:6.4,frames:96,focus:band?0.76:2.8,
  heightScale:band?5600:waveEncoding.height,
 })));
 export const [waves,ripples]=waterBands;
-// Optional centimetre-scale capillary band. Redistribute the short-wave
-// seed over a smaller physical tile and recompute dispersion and irradiance.
-// 64 more slices still fit the baseline 256-layer texture limit.
-export const detailBand=Object.freeze({...ripples,length:1.52,period:2.4,frames:64,focus:.56,heightScale:8000});
+// An independent short-wave train fills the remaining 64 texture layers.
+export const detailBand=Object.freeze({...ripples,detail:true,length:tileLengths[2],period:2.4,frames:64,focus:.16,heightScale:8000});
 export const detailedBands=Object.freeze([...waterBands,detailBand]);
 const tau=2*Math.PI;
 
@@ -52,39 +47,25 @@ export function waveLayout(bands=waterBands,extraLayers=0,fields){
  return {n,starts,frames,layers,layerBytes,bytes};
 }
 
-export function makeSpectrum(spec=waves,seeds){
- waveLayout([spec]);
- const {n,length,period,band=0}=spec;
- if(!Number.isFinite(period)||period<=0||!Number.isInteger(band)||band<0||band>=waveBands.length)
+function spectrum(spec,seed,reverseWind,seeds){
+ const {period,band=0}=spec;
+ if(!Number.isFinite(period)||period<=0||(band!==0&&band!==1))
    throw new RangeError('Invalid wave period or seed channel');
- seeds??=waveSeeds(n);
- if(seeds.length!==4*n*n)throw new RangeError('Invalid wave seed shape');
- const field=new Float32Array(n*n*4);
- for(let y=0;y<n;y++)for(let x=0;x<n;x++){
-   const k=tau*Math.hypot(spatialFrequency(x,n),spatialFrequency(y,n))/length;
-   const i=4*(x+y*n),offset=i+2*band;
-   field[i]=seeds[offset];field[i+1]=seeds[offset+1];
-   // Quantise frequency, never the positions of moving wave crests.
-   field[i+2]=Math.round(period*dispersion(k)/tau);
- }
+ if(seeds!=null && seeds.length!==4*spec.n*spec.n)throw new RangeError('Invalid wave seed shape');
+ const field=windField(spec,seed,reverseWind,seeds);
  validateSpectrum(field,spec);
  return field;
 }
 
+export function makeSpectrum(spec=waves,seeds){
+ waveLayout([spec]);
+ return spectrum(spec,0,false,seeds);
+}
+
 export function prepareSpectra(bands=waterBands,{seed=0,reverseWind=false}={}){
- const {n}=waveLayout(bands);
+ waveLayout(bands);
  if(!Number.isInteger(seed)||seed<0||seed>0xffffffff)throw new RangeError('Expected an unsigned 32-bit wave seed');
- const seeds=waveSeeds(n,reverseWind);
- // Rotate each complex amplitude once. Preserve power, wind direction
- // and phase relationships across frames and reordered atlas bands.
- if(seed){
-   const next=rand(seed);
-   for(let i=0;i<seeds.length;i+=2){
-     const a=seeds[i],b=seeds[i+1],angle=next()*tau,c=Math.cos(angle),s=Math.sin(angle);
-     seeds[i]=a*c-b*s;seeds[i+1]=a*s+b*c;
-   }
- }
- return bands.map(spec=>makeSpectrum(spec,seeds));
+ return bands.map(spec=>spectrum(spec,seed,reverseWind));
 }
 
 export function bakeWaveAtlasCPU(fields,extraLayers=0,bands=waterBands,options={}){
