@@ -1,3 +1,11 @@
+export {
+  WATER_VERTEX_GLSL,
+  WATER_FRAGMENT_GLSL,
+  createWaterUniforms,
+  syncWaterUniforms,
+  createWaterSurface,
+} from './water-surface.js'
+
 /**
  * Create a FeldenEngine-compatible water module implementing the createModuleHost contract.
  *

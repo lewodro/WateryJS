@@ -1,0 +1,475 @@
+/**
+ * Real-time procedural water surface renderer for Three.js & FeldenEngine.
+ *
+ * Features:
+ * - 4-wave Gerstner + FBM surface displacement & analytical normal perturbation
+ * - Wind-driven waves (uWindSpeed, uWindDir) + river/stream current (uFlowDir, uFlowSpeed)
+ * - Schlick Fresnel (F0 = 0.02) sky/sun reflection + GGX-like sun specular glints
+ * - Shallow-to-deep absorption + dual-layer animated caustics + crest/shoreline foam
+ * - Rain ripple rings (uRainIntensity) + sub-zero ice/frost surface blend (uTemperatureC < 0)
+ * - Zero-allocation per-frame uniform updates via syncSignals(signals, dt)
+ */
+
+export const WATER_VERTEX_GLSL = /* glsl */ `
+precision highp float;
+
+uniform float uTime;
+uniform float uWindSpeed;
+uniform vec2 uWindDir;
+uniform vec2 uFlowDir;
+uniform float uFlowSpeed;
+uniform float uTemperatureC;
+
+varying vec3 vWorldPos;
+varying vec3 vNormal;
+varying vec2 vUv;
+varying float vCrest;
+varying float vDepthHint;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float valueNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbm(vec2 p) {
+  float value = 0.0;
+  float amp = 0.5;
+  for (int i = 0; i < 3; i++) {
+    value += amp * valueNoise(p);
+    p = p * 2.03 + vec2(17.1, 31.7);
+    amp *= 0.5;
+  }
+  return value;
+}
+
+vec3 gerstnerWave(
+  vec2 pos,
+  vec2 dir,
+  float steepness,
+  float wavelength,
+  float speed,
+  float time,
+  inout vec3 tangent,
+  inout vec3 binormal
+) {
+  float k = 6.28318530718 / max(wavelength, 0.001);
+  float c = sqrt(9.81 / k) * speed;
+  vec2 d = normalize(dir);
+  float f = k * (dot(d, pos) - c * time);
+  float a = steepness / k;
+
+  float cosF = cos(f);
+  float sinF = sin(f);
+
+  tangent += vec3(
+    -d.x * d.x * (steepness * sinF),
+    d.x * (steepness * cosF),
+    -d.x * d.y * (steepness * sinF)
+  );
+  binormal += vec3(
+    -d.x * d.y * (steepness * sinF),
+    d.y * (steepness * cosF),
+    -d.y * d.y * (steepness * sinF)
+  );
+
+  return vec3(
+    d.x * (a * cosF),
+    a * sinF,
+    d.y * (a * cosF)
+  );
+}
+
+void main() {
+  vUv = uv;
+  vec4 worldBase = modelMatrix * vec4(position, 1.0);
+  vec2 xz = worldBase.xz;
+
+  // Dampen wave motion as water freezes below 0 C
+  float iceFactor = smoothstep(0.0, -4.0, uTemperatureC);
+  float liquidFactor = 1.0 - iceFactor * 0.92;
+
+  float windAmp = clamp(0.15 + uWindSpeed * 0.08, 0.12, 1.4) * liquidFactor;
+  vec2 wDir = length(uWindDir) > 0.0001 ? normalize(uWindDir) : vec2(1.0, 0.0);
+  vec2 wPerp = vec2(-wDir.y, wDir.x);
+
+  vec2 flowOffset = uFlowDir * (uFlowSpeed * uTime);
+  vec2 sampleXZ = xz - flowOffset;
+
+  vec3 tangent = vec3(1.0, 0.0, 0.0);
+  vec3 binormal = vec3(0.0, 0.0, 1.0);
+  vec3 disp = vec3(0.0);
+
+  // 4-wave Gerstner stack
+  disp += gerstnerWave(sampleXZ, wDir, 0.16 * windAmp, 14.0, 1.00, uTime, tangent, binormal);
+  disp += gerstnerWave(sampleXZ, normalize(wDir * 0.85 + wPerp * 0.52), 0.12 * windAmp, 8.5, 1.15, uTime, tangent, binormal);
+  disp += gerstnerWave(sampleXZ, normalize(wDir * 0.72 - wPerp * 0.69), 0.09 * windAmp, 4.8, 1.30, uTime, tangent, binormal);
+  disp += gerstnerWave(sampleXZ, normalize(-wDir * 0.35 + wPerp * 0.93), 0.06 * windAmp, 2.6, 1.45, uTime, tangent, binormal);
+
+  // FBM micro-displacement
+  float fbmH = (fbm(sampleXZ * 0.35 + wDir * uTime * 0.35) - 0.5) * 0.12 * windAmp;
+  disp.y += fbmH;
+
+  vec3 displacedWorld = worldBase.xyz + disp;
+  vWorldPos = displacedWorld;
+  vNormal = normalize(cross(binormal, tangent));
+  vCrest = clamp(disp.y * 1.8 + fbmH * 2.5, 0.0, 1.0);
+
+  // Edge distance hint for shoreline foam / shallow absorption
+  vec2 edgeDist = min(uv, 1.0 - uv);
+  vDepthHint = clamp(min(edgeDist.x, edgeDist.y) * 6.0, 0.0, 1.0);
+
+  gl_Position = projectionMatrix * viewMatrix * vec4(displacedWorld, 1.0);
+}
+`
+
+export const WATER_FRAGMENT_GLSL = /* glsl */ `
+precision highp float;
+
+uniform float uTime;
+uniform float uWindSpeed;
+uniform vec2 uWindDir;
+uniform vec2 uFlowDir;
+uniform float uFlowSpeed;
+uniform float uRainIntensity;
+uniform float uTemperatureC;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uSkyColor;
+uniform vec3 uShallowColor;
+uniform vec3 uDeepColor;
+uniform float uClarity;
+uniform float uCausticsStrength;
+uniform float uFoamStrength;
+
+varying vec3 vWorldPos;
+varying vec3 vNormal;
+varying vec2 vUv;
+varying float vCrest;
+varying float vDepthHint;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.23);
+  return fract(p.x * p.y);
+}
+
+float valueNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += a * valueNoise(p);
+    p = p * 2.04 + vec2(13.7, 29.3);
+    a *= 0.5;
+  }
+  return v;
+}
+
+// Dual-layer animated caustics pattern
+float causticsPattern(vec2 p, float t) {
+  vec2 p1 = p * 0.85 + vec2(t * 0.22, -t * 0.17);
+  vec2 p2 = p * 1.15 + vec2(-t * 0.19, t * 0.25);
+  float n1 = abs(valueNoise(p1) - 0.5) * 2.0;
+  float n2 = abs(valueNoise(p2) - 0.5) * 2.0;
+  float c = pow(clamp(1.0 - min(n1, n2), 0.0, 1.0), 4.0);
+  return c;
+}
+
+// Raindrop concentric ripple normal perturbation
+vec2 rainRippleOffset(vec2 xz, float t, float intensity) {
+  if (intensity <= 0.001) return vec2(0.0);
+  vec2 grid = xz * 1.8;
+  vec2 cell = floor(grid);
+  vec2 local = fract(grid) - 0.5;
+  float seed = hash21(cell);
+  float phase = fract(t * (1.2 + seed * 0.8) + seed);
+  float radius = phase * 0.48;
+  float dist = length(local);
+  float ring = sin((dist - radius) * 42.0) * exp(-abs(dist - radius) * 18.0) * (1.0 - phase);
+  vec2 dir = dist > 0.0001 ? local / dist : vec2(0.0);
+  return dir * ring * intensity * 0.35;
+}
+
+void main() {
+  vec2 flowOffset = uFlowDir * (uFlowSpeed * uTime);
+  vec2 sampleXZ = vWorldPos.xz - flowOffset;
+
+  float iceFactor = smoothstep(0.0, -4.0, uTemperatureC);
+  float liquidFactor = 1.0 - iceFactor;
+
+  // Analytical + FBM micro-normal perturbation
+  vec2 wDir = length(uWindDir) > 0.0001 ? normalize(uWindDir) : vec2(1.0, 0.0);
+  float nEps = 0.08;
+  float n0 = fbm(sampleXZ * 0.9 + wDir * uTime * 0.6);
+  float nx = fbm((sampleXZ + vec2(nEps, 0.0)) * 0.9 + wDir * uTime * 0.6);
+  float nz = fbm((sampleXZ + vec2(0.0, nEps)) * 0.9 + wDir * uTime * 0.6);
+  vec2 microGrad = vec2(nx - n0, nz - n0) / nEps;
+  vec2 rainGrad = rainRippleOffset(vWorldPos.xz, uTime, uRainIntensity * liquidFactor);
+
+  float detailScale = clamp(0.18 + uWindSpeed * 0.04, 0.15, 0.55) * liquidFactor;
+  vec3 N = normalize(vNormal + vec3(-(microGrad.x * detailScale + rainGrad.x), 0.0, -(microGrad.y * detailScale + rainGrad.y)));
+
+  vec3 V = normalize(cameraPosition - vWorldPos);
+  vec3 L = normalize(uSunDir);
+  vec3 H = normalize(V + L);
+
+  // Schlick Fresnel (F0 = 0.02 for water)
+  float NdotV = max(dot(N, V), 0.0);
+  float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
+
+  // GGX-like sun specular glints
+  float roughness = mix(clamp(0.06 + uWindSpeed * 0.015, 0.05, 0.35), 0.48, iceFactor);
+  float a = roughness * roughness;
+  float a2 = a * a;
+  float NdotH = max(dot(N, H), 0.0);
+  float denom = (NdotH * NdotH * (a2 - 1.0) + 1.0);
+  float D = a2 / max(3.14159265 * denom * denom, 0.0001);
+  float NdotL = max(dot(N, L), 0.0);
+  vec3 specular = uSunColor * (D * 0.18 * NdotL * mix(1.0, 0.35, iceFactor));
+
+  // Shallow-to-deep absorption
+  float depthFactor = clamp(vDepthHint * (1.2 - uClarity * 0.4), 0.0, 1.0);
+  vec3 waterBody = mix(uShallowColor, uDeepColor, depthFactor);
+
+  // Dual-layer animated caustics (strongest in clear, shallow, liquid water)
+  float caustics = causticsPattern(sampleXZ, uTime) * uCausticsStrength * (1.0 - depthFactor * 0.65) * uClarity * liquidFactor;
+  waterBody += uSunColor * caustics * 0.45;
+
+  // Sky reflection blended via Fresnel
+  vec3 skyReflect = mix(uSkyColor * 0.65, uSkyColor, clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
+  vec3 color = mix(waterBody, skyReflect, clamp(fresnel * 0.85, 0.0, 0.92));
+  color += specular;
+
+  // Shoreline & wave crest foam
+  float foamNoise = fbm(sampleXZ * 1.6 - wDir * uTime * 0.4);
+  float shoreFoam = (1.0 - smoothstep(0.0, 0.22, vDepthHint)) * smoothstep(0.35, 0.72, foamNoise);
+  float crestFoam = smoothstep(0.55, 0.92, vCrest + foamNoise * 0.35) * clamp(uWindSpeed * 0.12, 0.0, 1.0);
+  float foamMask = clamp((shoreFoam + crestFoam) * uFoamStrength * liquidFactor, 0.0, 1.0);
+  color = mix(color, vec3(0.92, 0.96, 0.99), foamMask);
+
+  // Ice/frost surface blend when uTemperatureC < 0
+  if (iceFactor > 0.001) {
+    float frostNoise = fbm(vWorldPos.xz * 0.55);
+    vec3 iceColor = mix(vec3(0.74, 0.86, 0.94), vec3(0.91, 0.96, 0.99), frostNoise);
+    color = mix(color, iceColor, iceFactor * 0.85);
+  }
+
+  float alpha = mix(clamp(0.72 + depthFactor * 0.24 + fresnel * 0.2 + foamMask * 0.25, 0.65, 0.98), 0.96, iceFactor);
+  gl_FragColor = vec4(color, alpha);
+}
+`
+
+function readSignal(signals, key) {
+  if (!signals) return undefined
+  return typeof signals.get === 'function' ? signals.get(key) : signals[key]
+}
+
+function makeVec2(THREE, x, y) {
+  return THREE && typeof THREE.Vector2 === 'function' ? new THREE.Vector2(x, y) : { x, y }
+}
+
+function makeVec3(THREE, x, y, z) {
+  return THREE && typeof THREE.Vector3 === 'function' ? new THREE.Vector3(x, y, z) : { x, y, z }
+}
+
+function makeColor(THREE, hex) {
+  if (THREE && typeof THREE.Color === 'function') {
+    return new THREE.Color(hex)
+  }
+  const n = typeof hex === 'number' ? hex : 0xffffff
+  return {
+    r: ((n >> 16) & 255) / 255,
+    g: ((n >> 8) & 255) / 255,
+    b: (n & 255) / 255,
+  }
+}
+
+/**
+ * Create the uniform dictionary for the water ShaderMaterial.
+ * Works both with Three.js (passing `THREE` as second arg) and headless in Node.
+ *
+ * @param {object} [options]
+ * @param {object|null} [THREE=null]
+ */
+export function createWaterUniforms(options = {}, THREE = null) {
+  const windDir = options.windDir ?? [1, 0]
+  const flowDir = options.flowDir ?? [0, 0]
+  const sunDir = options.sunDir ?? [0.45, 0.78, 0.42]
+
+  return {
+    uTime: { value: options.time ?? 0 },
+    uWindSpeed: { value: options.windSpeed ?? 2.0 },
+    uWindDir: { value: makeVec2(THREE, windDir[0] ?? 1, windDir[1] ?? 0) },
+    uFlowDir: { value: makeVec2(THREE, flowDir[0] ?? 0, flowDir[1] ?? 0) },
+    uFlowSpeed: { value: options.flowSpeed ?? 0.0 },
+    uRainIntensity: { value: options.rainIntensity ?? 0.0 },
+    uTemperatureC: { value: options.temperatureC ?? 15.0 },
+    uSunDir: { value: makeVec3(THREE, sunDir[0] ?? 0.45, sunDir[1] ?? 0.78, sunDir[2] ?? 0.42) },
+    uSunColor: { value: makeColor(THREE, options.sunColor ?? 0xfff4d6) },
+    uSkyColor: { value: makeColor(THREE, options.skyColor ?? 0x7cb8e8) },
+    uShallowColor: { value: makeColor(THREE, options.shallowColor ?? 0x2aa8a8) },
+    uDeepColor: { value: makeColor(THREE, options.deepColor ?? 0x0a3b5c) },
+    uClarity: { value: options.clarity ?? 0.75 },
+    uCausticsStrength: { value: options.causticsStrength ?? 0.65 },
+    uFoamStrength: { value: options.foamStrength ?? 0.7 },
+  }
+}
+
+/**
+ * Update water uniforms (and optional mesh Y level) from FeldenEngine WorldSignals
+ * with zero per-frame allocations.
+ *
+ * @param {object} uniforms
+ * @param {object|Map|null} signals
+ * @param {number} [dt=0]
+ * @param {object|null} [mesh=null]
+ */
+export function syncWaterUniforms(uniforms, signals, dt = 0, mesh = null) {
+  const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0
+  uniforms.uTime.value += safeDt
+
+  if (!signals) return
+
+  const windSpeed = readSignal(signals, 'windSpeed')
+  if (Number.isFinite(windSpeed)) {
+    uniforms.uWindSpeed.value = Math.max(0, windSpeed)
+  }
+
+  const windDir = readSignal(signals, 'windDir')
+  if (windDir) {
+    const wx = Array.isArray(windDir) ? windDir[0] : windDir.x
+    const wy = Array.isArray(windDir) ? windDir[1] : (windDir.y ?? windDir.z)
+    if (Number.isFinite(wx) && Number.isFinite(wy)) {
+      uniforms.uWindDir.value.x = wx
+      uniforms.uWindDir.value.y = wy
+    }
+  } else {
+    const windAngle = readSignal(signals, 'windDirection')
+    if (Number.isFinite(windAngle)) {
+      uniforms.uWindDir.value.x = Math.cos(windAngle)
+      uniforms.uWindDir.value.y = Math.sin(windAngle)
+    }
+  }
+
+  const flowDir = readSignal(signals, 'flowDir')
+  if (flowDir) {
+    const fx = Array.isArray(flowDir) ? flowDir[0] : flowDir.x
+    const fy = Array.isArray(flowDir) ? flowDir[1] : (flowDir.y ?? flowDir.z)
+    if (Number.isFinite(fx) && Number.isFinite(fy)) {
+      uniforms.uFlowDir.value.x = fx
+      uniforms.uFlowDir.value.y = fy
+    }
+  }
+
+  const flowSpeed = readSignal(signals, 'flowSpeed')
+  if (Number.isFinite(flowSpeed)) {
+    uniforms.uFlowSpeed.value = Math.max(0, flowSpeed)
+  }
+
+  const rainIntensity = readSignal(signals, 'rainIntensity')
+  if (Number.isFinite(rainIntensity)) {
+    uniforms.uRainIntensity.value = Math.max(0, rainIntensity)
+  }
+
+  const temperatureC = readSignal(signals, 'temperatureC')
+  if (Number.isFinite(temperatureC)) {
+    uniforms.uTemperatureC.value = temperatureC
+  }
+
+  const sunDir = readSignal(signals, 'sunDir')
+  if (sunDir) {
+    const sx = Array.isArray(sunDir) ? sunDir[0] : sunDir.x
+    const sy = Array.isArray(sunDir) ? sunDir[1] : sunDir.y
+    const sz = Array.isArray(sunDir) ? sunDir[2] : sunDir.z
+    if (Number.isFinite(sx) && Number.isFinite(sy) && Number.isFinite(sz)) {
+      uniforms.uSunDir.value.x = sx
+      uniforms.uSunDir.value.y = sy
+      uniforms.uSunDir.value.z = sz
+    }
+  }
+
+  const waterLevel = readSignal(signals, 'waterLevel')
+  if (mesh && mesh.position && Number.isFinite(waterLevel)) {
+    mesh.position.y = waterLevel
+  }
+}
+
+/**
+ * Create a Three.js real-time procedural water surface mesh + ShaderMaterial.
+ *
+ * @param {object} THREE - The Three.js module namespace (`import * as THREE from 'three'`)
+ * @param {object} [options]
+ * @param {number} [options.width=100]
+ * @param {number} [options.depth=100]
+ * @param {number} [options.segments=128]
+ * @param {number} [options.waterLevel=0]
+ */
+export function createWaterSurface(THREE, options = {}) {
+  if (!THREE || typeof THREE.ShaderMaterial !== 'function' || typeof THREE.PlaneGeometry !== 'function') {
+    throw new TypeError('createWaterSurface(THREE, options) requires the Three.js namespace as its first argument.')
+  }
+
+  const width = options.width ?? 100
+  const depth = options.depth ?? 100
+  const segmentsX = options.segmentsX ?? options.segments ?? 128
+  const segmentsZ = options.segmentsZ ?? options.segments ?? 128
+  const waterLevel = options.waterLevel ?? 0
+
+  const geometry = new THREE.PlaneGeometry(width, depth, segmentsX, segmentsZ)
+  if (typeof geometry.rotateX === 'function') {
+    geometry.rotateX(-Math.PI / 2)
+  }
+
+  const uniforms = createWaterUniforms(options, THREE)
+
+  const material = new THREE.ShaderMaterial({
+    vertexShader: WATER_VERTEX_GLSL,
+    fragmentShader: WATER_FRAGMENT_GLSL,
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    side: options.side ?? THREE.FrontSide,
+  })
+
+  const mesh = new THREE.Mesh(geometry, material)
+  mesh.name = options.name ?? 'WateryJS_Surface'
+  if (mesh.position) {
+    mesh.position.y = waterLevel
+  }
+
+  return {
+    mesh,
+    geometry,
+    material,
+    uniforms,
+    syncSignals(signals, dt = 0) {
+      syncWaterUniforms(uniforms, signals, dt, mesh)
+    },
+    dispose() {
+      if (typeof geometry.dispose === 'function') geometry.dispose()
+      if (typeof material.dispose === 'function') material.dispose()
+    },
+  }
+}
