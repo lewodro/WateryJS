@@ -1,29 +1,26 @@
-import{Dr as e,Nn as t}from"./three.core-BkCwB-2w.js";import{Zn as n}from"./three.webgpu-JlT9n-Db.js";import{a as r,i}from"./solver-H6NeyFnM.js";import{r as a}from"./waves-Co8jZ843.js";import{t as o}from"./dialect-CoKnqA30.js";var s=e=>o(Math.fround(e),10);function c({nx:e,nz:t,cell:n,rate:r,level:i,friction:a,laminar:o,foamLife:c,strandLife:l,breaking:u,stir:d,vmax:f,chartStride:p},{runout:m=!1}={}){let h=1/r,g=1/n,_=m?`@group(0) @binding(9) var runoutOut: texture_storage_2d<rgba16float, write>;`:`@group(0) @binding(9) var flowOut: texture_storage_2d<rgba16float, write>;
+import{Dr as e,Nn as t}from"./three.core-BkCwB-2w.js";import{Zn as n}from"./three.webgpu-JlT9n-Db.js";import{a as r,n as i,o as a}from"./solver-C0jOAlSN.js";import{r as o}from"./waves-DsSxeqm_.js";import{t as s}from"./dialect-CoKnqA30.js";var c=e=>s(Math.fround(e),10);function l({nx:e,nz:t,cell:n,rate:r,level:i,friction:a,laminar:o,foamLife:s,strandLife:l,breaking:u,stir:d,vmax:f,chartStride:p},{runout:m=!1}={}){let h=1/r,g=1/n,ee=m?`@group(0) @binding(9) var runoutOut: texture_storage_2d<rgba16float, write>;`:`@group(0) @binding(9) var flowOut: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(10) var memoryOut: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(11) var coordsOut: texture_storage_2d<rgba16float, write>;`;return`
 const NX: u32 = ${e}u;
 const NZ: u32 = ${t}u;
 const STRIDE: u32 = ${p}u;
-const G: f32 = ${s(9.81)};
-const DRY: f32 = ${s(1e-4)};
-const WET: f32 = ${s(6e-4)};
-const SETTLED: f32 = ${s(6e-4*.3)};
-const HALF_WET: f32 = ${s(3e-4)};
-const DT: f32 = ${s(h)};
-const INV: f32 = ${s(g)};
-const K0: f32 = ${s(h*g)};
-const FRICTION: f32 = ${s(a)};
-const LAMINAR: f32 = ${s(o)};
-const VMAX: f32 = ${s(f)};
-const BREAKING: f32 = ${s(u)};
-const STIR: f32 = ${s(d)};
-const DECAY_WET: f32 = ${s(Math.exp(-h/c))};
-const DECAY_DRY: f32 = ${s(Math.exp(-h/l))};
-const CHART_SPAN: f32 = ${s(h*p)};
-const CHART_K: f32 = ${s(h*p*g)};
-const MEMORY_SPAN: f32 = ${s(2*h)};
-const LEVEL: f32 = ${s(i)};
-const NONE: f32 = -1.0e30;
+const G: f32 = ${c(9.81)};
+const DRY: f32 = ${c(1e-4)};
+const WET: f32 = ${c(6e-4)};
+const DT: f32 = ${c(h)};
+const INV: f32 = ${c(g)};
+const K0: f32 = ${c(h*g)};
+const FRICTION: f32 = ${c(a)};
+const LAMINAR: f32 = ${c(o)};
+const VMAX: f32 = ${c(f)};
+const BREAKING: f32 = ${c(u)};
+const STIR: f32 = ${c(d)};
+const DECAY_WET: f32 = ${c(Math.exp(-h/s))};
+const DECAY_DRY: f32 = ${c(Math.exp(-h/l))};
+const CHART_SPAN: f32 = ${c(h*p)};
+const CHART_K: f32 = ${c(h*p*g)};
+const MEMORY_SPAN: f32 = ${c(2*h)};
+const LEVEL: f32 = ${c(i)};
 
 struct Cell {
   flow: vec4f,
@@ -40,7 +37,7 @@ struct Cell {
 @group(0) @binding(6) var<storage, read_write> limiter: array<f32>;
 @group(0) @binding(7) var<storage, read_write> mid: array<vec4f>;
 @group(0) @binding(8) var<uniform> stepInfo: vec4u;
-${_}
+${ee}
 
 // Old west-face u at face column i (0..NX) and south-face w at face row j
 // (0..NZ). Closed edges and wrapped u32 indices read as zero.
@@ -228,8 +225,7 @@ fn carried(k: u32) -> f32 {
 
 // Semi-Lagrangian step of both material charts; a chart resets to zero on
 // its own phase of the period so stretching stays bounded.
-fn advectCharts(i: u32, j: u32, h: f32, uc: f32, wc: f32) -> vec4f {
-  if (h < SETTLED && uc == 0.0 && wc == 0.0) { return vec4f(0.0); }
+fn advectCharts(i: u32, j: u32, uc: f32, wc: f32) -> vec4f {
   let px = clamp(f32(i) - uc * CHART_K, 0.0, f32(NX - 1u));
   let pz = clamp(f32(j) - wc * CHART_K, 0.0, f32(NZ - 1u));
   let a = min(NX - 2u, u32(floor(px)));
@@ -300,7 +296,7 @@ fn evolve(@builtin(global_invocation_id) id: vec3u) {
   next -= DT * 0.06 * next * next;
   let tick = stepInfo.x;
   var chart = old.chart;
-  if (tick % STRIDE == 0u) { chart = advectCharts(i, j, h, 0.5 * (l + r), 0.5 * (d + t)); }
+  if (tick % STRIDE == 0u) { chart = advectCharts(i, j, 0.5 * (l + r), 0.5 * (d + t)); }
   var film = old.film;
   if (tick % 2u == 0u) { film = remember(k, h, old.film); }
   nextState[k] = Cell(vec4f(h, l, d, clamp(next, 0.0, 1.9)), film, chart);
@@ -317,7 +313,8 @@ fn pack(@builtin(global_invocation_id) id: vec3u) {
   let k = j * NX + i;
   let c = previous[k];
   let d = c.flow.x;
-  let surface = terrain[k].x + d - select(0.0, 0.018, d < 0.00033);
+  let dry = max(0.0, 1.0 - d/0.003);
+  let surface = terrain[k].x + d - 0.003*dry*dry;
   let flow = vec4f(surface, c.flow.w, c.film.x, 0.5 * (c.flow.z + wFace(i, j + 1u)));
   let tile = i32(NZ) + 2;
   let x = i32(i);
@@ -333,11 +330,10 @@ fn pack(@builtin(global_invocation_id) id: vec3u) {
     textureStore(runoutOut, vec2i(x, 2 * tile - 1), c.chart);
   }
 }`:`
-// Surface of a wet neighbour (relative to level), NONE when dry.
-fn wetTop(k: u32) -> f32 {
-  let h = previous[k].flow.x;
-  if (h > HALF_WET) { return terrain[k].x + h; }
-  return NONE;
+// After the final ping-pong swap, nextState is the preceding tick.
+// Interpolate only the published textures. Physics never reads them.
+fn displayFlow(k: u32, fraction: f32) -> vec4f {
+  return mix(nextState[k].flow, previous[k].flow, fraction);
 }
 
 @compute @workgroup_size(8, 8)
@@ -348,22 +344,28 @@ fn pack(@builtin(global_invocation_id) id: vec3u) {
   let k = j * NX + i;
   let c = previous[k];
   let ground = terrain[k];
-  let d = c.flow.x;
+  let fraction = f32(stepInfo.w)/65535.0;
+  let state = displayFlow(k, fraction);
+  let d = state.x;
+  let dry = max(0.0, 1.0 - d/0.003);
   var surface = ground.x + d;
-  // Dry cells: neighbouring water level clipped just under the bed, so the
-  // rendered surface meets the shore without a seam.
-  if (d <= HALF_WET) {
-    var m = NONE;
-    if (i > 0u) { m = max(m, wetTop(k - 1u)); }
-    if (i + 1u < NX) { m = max(m, wetTop(k + 1u)); }
-    if (j > 0u) { m = max(m, wetTop(k - NX)); }
-    if (j + 1u < NZ) { m = max(m, wetTop(k + NX)); }
-    if (m > NONE) { surface = min(m, ground.x - 0.0015); } else { surface = ground.y - 0.02; }
+  if (ground.x > ground.y + 0.0001) {
+    var support = 2.0*d;
+    if (i > 0u) { support = max(support,displayFlow(k-1u, fraction).x); }
+    if (i+1u < NX) { support = max(support,displayFlow(k+1u, fraction).x); }
+    if (j > 0u) { support = max(support,displayFlow(k-NX, fraction).x); }
+    if (j+1u < NZ) { support = max(support,displayFlow(k+NX, fraction).x); }
+    surface = min(surface,ground.y+support);
   }
+  surface -= 0.003*dry*dry;
+  var right = 0.0;
+  var top = 0.0;
+  if (i+1u < NX) { right = displayFlow(k+1u, fraction).y; }
+  if (j+1u < NZ) { top = displayFlow(k+NX, fraction).z; }
   let at = vec2i(i32(i), i32(j));
-  let flow = vec4f(surface + LEVEL, d, 0.5 * (c.flow.y + uFace(i + 1u, j)), 0.5 * (c.flow.z + wFace(i, j + 1u)));
+  let flow = vec4f(surface + LEVEL, d, 0.5 * (state.y + right), 0.5 * (state.z + top));
   textureStore(flowOut, at, flow);
-  textureStore(memoryOut, at, vec4f(c.flow.w, c.film.x, c.film.y, c.film.z + LEVEL));
-  textureStore(coordsOut, at, c.chart);
+  textureStore(memoryOut, at, vec4f(state.w, c.film.x, c.film.y, c.film.z + LEVEL));
+  textureStore(coordsOut, at, mix(nextState[k].chart, c.chart, fraction));
 }`}
-`}async function l(o,s,l,{runout:u=!1}={}){let{nx:d,nz:f,n:p,level:m,cell:h,minX:g,minZ:_,maxX:ee,maxZ:te,dt:v,rate:y,warmTicks:b,warm:x,period:S,waves:C,cx:w,shore:ne}=s,{device:T}=o.backend,{limits:E,queue:D}=T,O=u?2*(f+2):f;if(Math.max(d,O)>E.maxTextureDimension2D)throw RangeError(`Swash grid too large for device`);let k=Math.min(128,Math.floor(262144/d)),A=Math.max(16,E.minUniformBufferOffsetAlignment),re=Uint32Array.from({length:k},(e,t)=>t*A),j=new Uint32Array(k*A/4),M=new Float32Array(k*d*2),ie=a(C,Float64Array.from({length:d},(e,t)=>w(t))),N=`WateryJS swash `,P=[],F=[],I=0,ae=0,L=0,R=0,z=0,B=0,V=!1,H=GPUBufferUsage;function U(e,t,n=H.STORAGE){let r=T.createBuffer({label:N+e,size:t,usage:n});return P.push(r),B+=t,r}function W(){if(!V){V=!0;for(let e of P)e.destroy();for(let e of F)e.dispose()}}function G(){if(V)throw Error(`Swash simulation disposed`)}try{let a=T.createShaderModule({label:N+`solver`,code:c(s,{runout:u})}),C=GPUShaderStage.COMPUTE,w=Array.from({length:8},(e,t)=>({binding:t,visibility:C,buffer:{type:[0,1,2,4].includes(t)?`read-only-storage`:`storage`}}));w.push({binding:8,visibility:C,buffer:{type:`uniform`,hasDynamicOffset:!0,minBindingSize:16}});let E=u?[`runout`]:[`flow`,`memory`,`material`];for(let e=0;e<E.length;e++)w.push({binding:9+e,visibility:C,storageTexture:{format:`rgba16float`,access:`write-only`}});let P=T.createBindGroupLayout({entries:w}),oe=T.createPipelineLayout({bindGroupLayouts:[P]}),K=await Promise.all([`momentum`,`limitFlux`,`continuity`,`evolve`,`pack`].map(e=>T.createComputePipelineAsync({label:N+e,layout:oe,compute:{module:a,entryPoint:e}})));l?.throwIfAborted();let se=E.map(r=>{let i=new n(d,O);return F.push(i),i.name=N+r,i.type=t,i.minFilter=i.magFilter=e,i.generateMipmaps=i.flipY=!1,i.needsUpdate=!0,o.initTexture(i),B+=d*O*8,o.backend.get(i).texture.createView()}),q=H.STORAGE|H.COPY_DST,J=U(`terrain`,16*p,q),ce=U(`drying`,8*p,q),Y=[0,1].map(e=>U(`cells `+e,48*p,q|H.COPY_SRC)),le=U(`warm state`,48*p,H.COPY_DST|H.COPY_SRC),ue=U(`boundary`,M.byteLength,q),de=U(`flux`,16*p),fe=U(`limit`,4*p),pe=U(`intermediate`,16*p),me=U(`time`,j.byteLength,H.UNIFORM|H.COPY_DST),he=Y.map((e,t)=>{let n=[J,ce,e,Y[1-t],ue,de,fe,pe].map((e,t)=>({binding:t,resource:{buffer:e}}));return n.push({binding:8,resource:{buffer:me,size:16}}),se.forEach((e,t)=>n.push({binding:9+t,resource:e})),T.createBindGroup({layout:P,entries:n})}),X=new Float32Array(p*4),Z=new Float32Array(p*2),Q=new Float32Array(p*12);for(let e=0;e<p;e++){let t=s.b[e]-m,n=Math.max(0,-t);X[4*e]=t,X[4*e+1]=s.sand[e]-m,X[4*e+2]=s.sink[e],X[4*e+3]=s.near[e],Z[2*e]=s.damp[e],Z[2*e+1]=s.life[e],Q[12*e]=n,Q[12*e+4]=n>0?1:s.damp[e],Q[12*e+6]=t+n,Q[12*e+7]=n>0?0:600}D.writeBuffer(J,0,X),D.writeBuffer(ce,0,Z);let ge=Math.ceil(d/8),_e=Math.ceil(f/8);function $(e){e.setBindGroup(0,he[R],re,0,1),e.setPipeline(K[4]),e.dispatchWorkgroups(ge,_e),z++}function ve(e,t){for(;I<e;){let n=Math.min(k,e-I);for(let e=0;e<n;e++){let t=L+(I+e)*v,n=e*A/4;j[n]=(I+e+1)%S,j[n+1]=e*d,j[n+2]=S,ie(t,M,2*e*d)}D.writeBuffer(ue,0,M,0,2*n*d),D.writeBuffer(me,0,j,0,n*A/4);let r=T.createCommandEncoder({label:N+`advance`}),i=r.beginComputePass({label:N+`batch`,timestampWrites:I+n===e?t:void 0});for(let e=0;e<n;e++){i.setBindGroup(0,he[R],re,e,1);for(let e=0;e<4;e++)i.setPipeline(K[e]),i.dispatchWorkgroups(ge,_e);R=1-R}I+=n,ae+=n,I===e&&$(i),i.end(),D.submit([r.finish()])}}function ye(e){let t=e.beginComputePass({label:N+`publish`});$(t),t.end()}function be(){G(),L=0,I=b,R=0;let e=T.createCommandEncoder();e.copyBufferToBuffer(le,0,Y[0],0,p*48),ye(e),D.submit([e.finish()])}function xe(e){if(G(),L=r(e,y)/y,I=0,R=0,D.writeBuffer(Y[0],0,Q),b)ve(b);else{let e=T.createCommandEncoder();ye(e),D.submit([e.finish()])}return I}function Se(e,t){G();let n=i(e,y,L,b,I);return n.reset&&be(),ve(n.target,t),I}xe(0);let Ce=T.createCommandEncoder();Ce.copyBufferToBuffer(Y[R],0,le,0,p*48),D.submit([Ce.finish()]),l?.throwIfAborted();async function we(){G();let e=L+I*v-x,t=T.createBuffer({size:48*p,usage:H.COPY_DST|H.MAP_READ});try{let n=T.createCommandEncoder();n.copyBufferToBuffer(Y[R],0,t,0,p*48),D.submit([n.finish()]),await t.mapAsync(GPUMapMode.READ);let r=new Float32Array(t.getMappedRange()),i=new Float32Array(p),a=new Float32Array(p),o=new Float32Array((d+1)*f),s=new Float32Array(d*(f+1)),c=new Float32Array(p),l=new Float32Array(p),u=new Float32Array(p),h=new Float32Array(p*2),g=new Float32Array(p*2);for(let e=0,t=0;e<f;e++)for(let n=0;n<d;n++,t++){let n=12*t;i[t]=r[n],o[t+e]=r[n+1],s[t]=r[n+2],a[t]=r[n+3],c[t]=r[n+4],l[t]=r[n+5],u[t]=r[n+6]+m,h[2*t]=r[n+8],h[2*t+1]=r[n+9],g[2*t]=r[n+10],g[2*t+1]=r[n+11]}return{depth:i,u:o,w:s,foam:a,wet:c,sheen:l,crest:u,offset:h,secondOffset:g,time:e}}finally{t.destroy()}}async function Te(e){let{depth:t,foam:n,u:r,w:i,time:a}=await we();return s.measure(t,n,r,i,a,e)}return{backend:`webgpu`,renderer:o,maps:F,bytes:B,nx:d,nz:f,cell:h,minX:g,minZ:_,maxX:ee,maxZ:te,rate:y,warm:x,level:m,shore:ne,bed:s.b,advance:Se,primeAt:xe,reset:be,readState:we,measure:Te,dispose:W,get revision(){return z},get disposed(){return V},get blend(){return .5-.5*Math.cos(2*Math.PI*(I%S)/S)},get time(){return L+I*v-x},get clock(){return L+I*v},get tick(){return I},get steps(){return ae}}}catch(e){throw W(),e}}export{l as createGpuSwash};
+`}async function u(s,c,u,{runout:d=!1}={}){let{nx:f,nz:p,n:m,level:h,cell:g,minX:ee,minZ:te,maxX:ne,maxZ:re,dt:_,rate:v,warmTicks:y,warm:b,period:x,waves:S,cx:C,shore:ie}=c,{device:w}=s.backend,{limits:T,queue:E}=w,D=d?2*(p+2):p;if(Math.max(f,D)>T.maxTextureDimension2D)throw RangeError(`Swash grid too large for device`);let O=Math.min(128,Math.floor(262144/f)),k=Math.max(16,T.minUniformBufferOffsetAlignment),A=Uint32Array.from({length:O},(e,t)=>t*k),j=new Uint32Array(O*k/4),M=new Float32Array(O*f*2),ae=o(S,Float64Array.from({length:f},(e,t)=>C(t))),N=`WateryJS swash `,P=[],F=[],I=0,oe=0,L=0,R=0,se=0,z=0,B=!1,V=1,H=GPUBufferUsage;function U(e,t,n=H.STORAGE){let r=w.createBuffer({label:N+e,size:t,usage:n});return P.push(r),z+=t,r}function ce(){if(!B){B=!0;for(let e of P)e.destroy();for(let e of F)e.dispose()}}function W(){if(B)throw Error(`Swash simulation disposed`)}try{let o=w.createShaderModule({label:N+`solver`,code:l(c,{runout:d})}),S=GPUShaderStage.COMPUTE,C=Array.from({length:8},(e,t)=>({binding:t,visibility:S,buffer:{type:[0,1,2,4].includes(t)?`read-only-storage`:`storage`}}));C.push({binding:8,visibility:S,buffer:{type:`uniform`,hasDynamicOffset:!0,minBindingSize:16}});let T=d?[`runout`]:[`flow`,`memory`,`material`];for(let e=0;e<T.length;e++)C.push({binding:9+e,visibility:S,storageTexture:{format:`rgba16float`,access:`write-only`}});let P=w.createBindGroupLayout({entries:C}),le=w.createPipelineLayout({bindGroupLayouts:[P]}),G=await Promise.all([`momentum`,`limitFlux`,`continuity`,`evolve`,`pack`].map(e=>w.createComputePipelineAsync({label:N+e,layout:le,compute:{module:o,entryPoint:e}})));u?.throwIfAborted();let ue=T.map(r=>{let i=new n(f,D);return F.push(i),i.name=N+r,i.type=t,i.minFilter=i.magFilter=e,i.generateMipmaps=i.flipY=!1,i.needsUpdate=!0,s.initTexture(i),z+=f*D*8,s.backend.get(i).texture.createView()}),K=H.STORAGE|H.COPY_DST,de=U(`terrain`,16*m,K),fe=U(`drying`,8*m,K),q=[0,1].map(e=>U(`cells `+e,48*m,K|H.COPY_SRC)),pe=U(`warm state`,48*m,H.COPY_DST|H.COPY_SRC),me=U(`boundary`,M.byteLength,K),he=U(`flux`,16*m),ge=U(`limit`,4*m),_e=U(`intermediate`,16*m),J=U(`time`,j.byteLength,H.UNIFORM|H.COPY_DST),ve=q.map((e,t)=>{let n=[de,fe,e,q[1-t],me,he,ge,_e].map((e,t)=>({binding:t,resource:{buffer:e}}));return n.push({binding:8,resource:{buffer:J,size:16}}),ue.forEach((e,t)=>n.push({binding:9+t,resource:e})),w.createBindGroup({layout:P,entries:n})}),Y=new Float32Array(m*4),X=new Float32Array(m*2),Z=new Float32Array(m*12);for(let e=0;e<m;e++){let t=c.b[e]-h,n=Math.max(0,-t);Y[4*e]=t,Y[4*e+1]=c.sand[e]-h,Y[4*e+2]=c.sink[e],Y[4*e+3]=c.near[e],X[2*e]=c.damp[e],X[2*e+1]=c.life[e],Z[12*e]=n,Z[12*e+4]=n>0?1:c.damp[e],Z[12*e+6]=t+n,Z[12*e+7]=n>0?0:600}E.writeBuffer(de,0,Y),E.writeBuffer(fe,0,X);let ye=Math.ceil(f/8),be=Math.ceil(p/8);function xe(e){e.setBindGroup(0,ve[R],A,0,1),e.setPipeline(G[4]),e.dispatchWorkgroups(ye,be),se++}function Se(e,t){for(;I<e;){let n=Math.min(O,e-I);for(let e=0;e<n;e++){let t=L+(I+e)*_,n=e*k/4;j[n]=(I+e+1)%x,j[n+1]=e*f,j[n+2]=x,ae(t,M,2*e*f)}j[3]=Math.round(65535*V),E.writeBuffer(me,0,M,0,2*n*f),E.writeBuffer(J,0,j,0,n*k/4);let r=w.createCommandEncoder({label:N+`advance`}),i=r.beginComputePass({label:N+`batch`,timestampWrites:I+n===e?t:void 0});for(let e=0;e<n;e++){i.setBindGroup(0,ve[R],A,e,1);for(let e=0;e<4;e++)i.setPipeline(G[e]),i.dispatchWorkgroups(ye,be);R=1-R}I+=n,oe+=n,I===e&&xe(i),i.end(),E.submit([r.finish()])}}function Q(e){j[3]=Math.round(65535*V),E.writeBuffer(J,12,j,3,1);let t=e.beginComputePass({label:N+`publish`});xe(t),t.end()}function $(){W(),L=0,I=y,R=0,V=1;let e=w.createCommandEncoder();e.copyBufferToBuffer(pe,0,q[0],0,m*48),Q(e),E.submit([e.finish()])}function Ce(e){if(W(),L=a(e,v)/v,I=0,R=0,V=1,E.writeBuffer(q[0],0,Z),y)Se(y);else{let e=w.createCommandEncoder();Q(e),E.submit([e.finish()])}return I}function we(e,t){W();let n=r(e,v,L,y,I);n.reset&&$();let a=V;if(V=d?1:i(e,v,L,y,n.target),n.target!==I)Se(n.target,t);else if(a!==V){let e=w.createCommandEncoder();Q(e),E.submit([e.finish()])}return I}Ce(0);let Te=w.createCommandEncoder();Te.copyBufferToBuffer(q[R],0,pe,0,m*48),E.submit([Te.finish()]),u?.throwIfAborted();async function Ee(){W();let e=L+I*_-b,t=w.createBuffer({size:48*m,usage:H.COPY_DST|H.MAP_READ});try{let n=w.createCommandEncoder();n.copyBufferToBuffer(q[R],0,t,0,m*48),E.submit([n.finish()]),await t.mapAsync(GPUMapMode.READ);let r=new Float32Array(t.getMappedRange()),i=new Float32Array(m),a=new Float32Array(m),o=new Float32Array((f+1)*p),s=new Float32Array(f*(p+1)),c=new Float32Array(m),l=new Float32Array(m),u=new Float32Array(m),d=new Float32Array(m*2),g=new Float32Array(m*2);for(let e=0,t=0;e<p;e++)for(let n=0;n<f;n++,t++){let n=12*t;i[t]=r[n],o[t+e]=r[n+1],s[t]=r[n+2],a[t]=r[n+3],c[t]=r[n+4],l[t]=r[n+5],u[t]=r[n+6]+h,d[2*t]=r[n+8],d[2*t+1]=r[n+9],g[2*t]=r[n+10],g[2*t+1]=r[n+11]}return{depth:i,u:o,w:s,foam:a,wet:c,sheen:l,crest:u,offset:d,secondOffset:g,time:e}}finally{t.destroy()}}async function De(e){let{depth:t,foam:n,u:r,w:i,time:a}=await Ee();return c.measure(t,n,r,i,a,e)}return{backend:`webgpu`,renderer:s,maps:F,bytes:z,nx:f,nz:p,cell:g,minX:ee,minZ:te,maxX:ne,maxZ:re,rate:v,warm:b,level:h,shore:ie,bed:c.b,advance:we,primeAt:Ce,reset:$,readState:Ee,measure:De,dispose:ce,get revision(){return se},get disposed(){return B},get blend(){return .5-.5*Math.cos(2*Math.PI*(I%x)/x)},get displayClock(){return L+(I-1+V)*_},get displayBlend(){return .5-.5*Math.cos(2*Math.PI*((I-1+V)%x)/x)},get time(){return L+I*_-b},get clock(){return L+I*_},get tick(){return I},get steps(){return oe}}}catch(e){throw ce(),e}}export{u as createGpuSwash};
