@@ -1,0 +1,236 @@
+import * as T from 'three'
+import {createWaterUniforms,getWaterPreset,createSplashPool,createBuoyancySolver,
+  createWetnessTracker,sampleWaveHeight} from '../src/index.js'
+import {createHullForm} from '../src/skiff/hull.js'
+import {buildBoat} from '../demo/skiff/boat.js'
+import {landscape,grain,bed} from './cove.js'
+import {createRipples} from './ripples.js'
+import {vertex,surface,screen,scenePlate,finish} from './light.js'
+
+export function mountLab(){
+const params=new URLSearchParams(location.search),capture=params.has('capture')
+const canvas=document.querySelector('canvas'),seed=Number(params.get('seed')||6138)
+const renderer=new T.WebGLRenderer({canvas,antialias:false,preserveDrawingBuffer:capture,powerPreference:'high-performance'})
+renderer.toneMapping=T.ACESFilmicToneMapping
+renderer.toneMappingExposure=1.09
+renderer.info.autoReset=false
+const camera=new T.PerspectiveCamera(54,1,.032,660),reflectCam=camera.clone(),flat=new T.Camera()
+const scene=new T.Scene(),v=(...x)=>new T.Vector3(...x)
+const light=new T.DirectionalLight(0xffdfb8,2.38)
+scene.add(light,new T.HemisphereLight(0xf6faff,0x709aab,1.67))
+const target=()=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType})
+const opaque=target(),reflected=target(),final=target()
+opaque.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
+const ripple=createRipples(renderer,bed)
+const u=createWaterUniforms({preset:'lagoon',windDir:[.6,-.8]},T)
+for(const [key,value] of Object.entries({craft:new T.Vector4(),res:new T.Vector2(),waves:ripple.texture,
+  wet:1,glacier:0,below:0,lightTint:v(1,.74,.46),grain:grain(seed),reflected:reflected.texture,
+  reflectionVP:new T.Matrix4(),invView:new T.Matrix4(),mirror:0,substrate:opaque.texture,depthMap:opaque.depthTexture,hdr:final.texture}))u[key]={value}
+const sunCam=new T.OrthographicCamera(-51,51,49,-49,.25,210)
+sunCam.position.set(36,42,-99);sunCam.lookAt(0,0,-12);sunCam.updateMatrixWorld()
+u.shadowVP={value:new T.Matrix4().multiplyMatrices(sunCam.projectionMatrix,sunCam.matrixWorldInverse)}
+const shadow=new T.WebGLRenderTarget(3072,3072)
+shadow.depthTexture=new T.DepthTexture(3072,3072,T.UnsignedIntType)
+u.occlusion={value:null}
+u.uSunDir.value.set(.31,.38,-1).normalize()
+landscape(scene,u,seed)
+// Static coastal occlusion is reused across the flight. The moving hull
+// casts a local shadow in the surface pass.
+renderer.setRenderTarget(shadow);renderer.render(scene,sunCam);renderer.setRenderTarget(null)
+u.occlusion.value=shadow.depthTexture
+const hull=createHullForm({draft:.20}),boat=buildBoat(hull)
+u.hullInverse={value:new T.Matrix4()}
+scene.add(boat.group)
+boat.group.traverse(o=>{
+ if(!o.material)return
+ const c=o.material.color
+ if(o.material.roughness===.8)c.setHex(0xa16235)
+ else if(o.material.roughness===.86)c.setHex(0x543a2a)
+ else if(o.material.roughness===.48)c.setHex(0x1d5158)
+ else if(o.material.roughness===.32)c.setHex(0x203944)
+})
+const grid=new T.PlaneGeometry(1,1,434,596).rotateX(-Math.PI/2)
+const p=grid.attributes.position
+for(let i=0;i<p.count;i++){
+ const x=p.getX(i),z=p.getZ(i)
+ p.setXYZ(i,x*(47+1430*x*x),0,z*(106+1350*z*z)-18)
+}
+const sheet=new T.Mesh(grid,new T.ShaderMaterial({uniforms:u,vertexShader:vertex,fragmentShader:surface.replace('void main()','float select(float a,float b,bool c){return c?b:a;}\n'+hull.shader()+'void main()'),side:T.DoubleSide}))
+const quad=frag=>{const mesh=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms:u,vertexShader:screen,fragmentShader:frag,depthWrite:false,depthTest:false}));mesh.frustumCulled=false;return mesh}
+const copy=quad(scenePlate),output=quad(finish)
+
+const spray=createSplashPool({maxParticles:1850}),g=new T.BufferGeometry()
+for(const [k,src,n] of [['position',spray.positions,3],['aScale',spray.scales,1],['opacity',spray.alphas,1]])
+ g.setAttribute(k,new T.BufferAttribute(src,n).setUsage(T.DynamicDrawUsage))
+const drops=new T.Points(g,new T.ShaderMaterial({uniforms:u,transparent:true,depthWrite:false,
+ vertexShader:`attribute float opacity,aScale;varying float strength;uniform vec2 res;void main(){vec4 eye=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*eye;
+ gl_PointSize=clamp(res.y*aScale*.05/-eye.z,1.,11.);strength=opacity*smoothstep(-.03,.13,position.y);}`,
+ fragmentShader:`varying float strength;void main(){float a=1.-smoothstep(.0,.51,length(gl_PointCoord-.5));gl_FragColor=vec4(1.7,1.53,1.24,a*strength*.62);}`}))
+drops.frustumCulled=false;scene.add(drops)
+const {sin,cos,min,max}=Math,clamp=x=>max(0,min(1,x)),S=(a,b,x)=>{const f=clamp((x-a)/(b-a));return f*f*(3-2*f)}
+const body={points:[[-.66,-1.28],[.66,-1.28],[-.66,1.28],[.66,1.28]],stiffness:173,draft:-.006}
+const hydro=createBuoyancySolver({windSpeed:2.5,windDir:[.6,-.8],damping:.79}),wet=createWetnessTracker()
+let tick=-1,active='lagoon',dive=0,altitude=0,manual=false,orbit=0
+let from='lagoon',start=0,clock=0,freeze=false
+const presets=['lagoon','river','ocean','glacier']
+const palette=Object.fromEntries(presets.map(key=>{
+ const o=getWaterPreset(key)
+ return [key,{...o,shallow:new T.Color(o.shallowColor),deep:new T.Color(o.deepColor)}]
+}))
+function style(t){
+ let a=from,b=active,h=S(0,1.04,t-start)
+ if(!manual){
+   if(t<4){a=b='lagoon'}
+   else if(t<5.55){a='lagoon';b='ocean';h=S(4,4.95,t)}
+   else if(t<6.55){a='ocean';b='glacier';h=S(5.55,6.21,t)}
+   else {a='glacier';b='lagoon';h=S(6.55,7.53,t)}
+ }
+ document.querySelectorAll('[data-p]').forEach(x=>{const on=String(x.dataset.p===(h>.5?b:a));if(x.getAttribute('aria-pressed')!==on)x.setAttribute('aria-pressed',on)})
+ const A=palette[a],B=palette[b],lerp=(x,y)=>x+(y-x)*h
+ u.uShallowColor.value.lerpColors(A.shallow,B.shallow,h);u.uDeepColor.value.lerpColors(A.deep,B.deep,h)
+ for(const k of ['clarity','shaftStrength','causticsStrength','foamStrength'])u['u'+k[0].toUpperCase()+k.slice(1)].value=lerp(A[k],B[k])
+ u.glacier.value=lerp(Number(a==='glacier'),Number(b==='glacier'))
+ u.uWindSpeed.value=2.5+lerp(Number(a==='ocean'),Number(b==='ocean'))*2.7
+ u.uFlowDir.value.set(0,1);u.uFlowSpeed.value=.63*lerp(Number(a==='river'),Number(b==='river'))
+}
+function run(t){
+ const end=Math.round(t*60)
+ if(end<tick){tick=-1;body.vy=body.y=body.pitch=body.roll=0;wet.reset();ripple.reset();spray.clear()}
+ while(tick<end){
+  const sec=++tick/60
+  body.z=14-sec*4.05;body.x=1.2*sin(sec*.36)
+  hydro.stepBody(body,1/60,sec)
+  const h=sampleWaveHeight(-7,1,sec,{windDir:[.6,-.8],windSpeed:2.5}).height
+  u.wet.value=wet.update(1/60,h>.031)
+  ripple.step(body.x,body.z+1.85,.432*cos(.36*sec),-4.05,tick,u.uFlowSpeed.value)
+  spray.step(1/60)
+  for(const s of [-1,1]){
+    const z=body.z-.56+.38*sin(4*sec+s)
+    spray.emitWaveSpray(body.x+s*.715,body.y+.015,z,s,1,.67+.17*sin(sec*6.8+s),16)
+  }
+ }
+ u.waves.value=ripple.texture
+ for(const a of Object.values(g.attributes))a.needsUpdate=true
+ g.setDrawRange(0,spray.activeCount)
+ boat.group.position.set(body.x,body.y,body.z)
+ boat.group.rotation.set(body.pitch+.036,-.104*cos(t*.36),body.roll,'YXZ')
+ boat.prop.rotation.z=t*31
+ boat.frame.updateWorldMatrix(true,false);u.hullInverse.value.copy(boat.frame.matrixWorld).invert()
+ u.craft.value.set(body.x,body.z,.432*cos(.36*t),-4.05)
+}
+const up=v(0,1,0),look=v(),eye=v()
+function direct(t){
+ const pos=boat.group.position
+ let fov=53
+ if(manual){
+   const f=altitude
+   eye.set(4.3-2.6*f,2.3-4.3*f,6.51-5.3*f).applyAxisAngle(up,orbit)
+   look.set(0,.29+.64*f,-1.42+f)
+ }else if(t<2){
+   eye.set(5.32-t*1.25,1.04+t*1.15,4.04+t*1.14);look.set(-.7,.15,-1.)
+   fov=47+t*2
+ }else if(t<4){
+   const j=t-2
+   eye.set(-2.28+.58*j,.59+j*.59,4.18+.65*j);look.set(-.52,.05,.09)
+   fov=62
+ }else if(t<7.5){
+   const j=(t-4)/3.5
+   eye.set(-4.7+6.85*j,6.29-3.85*j,6.34);look.set(.03,0.,-.23)
+ }else if(t<10.5){
+   const a=t-7.5
+   eye.set(2.18-1.77*a+.46*(1.-S(.29,.98,a)),1.01*(1.-S(0,.524,a))-.20*S(.33,.79,a)-2.28*S(.61,1.39,a)+.66*S(2.16,2.96,a),3.16-1.31*a)
+   look.set(-1.53+1.93*S(1.38,2.88,a),-2.23+3.5*S(.72,2.25,a),-1.55+.28*a)
+   fov=69+10*S(0,2,a)
+ }else{
+   const a=t-10.5
+   eye.set(-3.25+.64*a,.37+1.51*a,5.08+2.34*a)
+   look.set(0.,.48+.38*a,-1.5)
+   fov=54-1.53*a
+ }
+ eye.add(pos);look.add(pos)
+ if(camera.aspect<1)eye.sub(look).multiplyScalar(min(1.7,1.2/camera.aspect)).add(look)
+ eye.y=Math.max(eye.y,bed(eye.x,eye.z)+.49)
+ camera.near=(!manual&&t>=7.5&&t<10.5) ? .14 : .032
+ camera.fov=fov;camera.updateProjectionMatrix();camera.position.copy(eye);camera.lookAt(look);camera.updateMatrixWorld()
+ u.invView.value.multiplyMatrices(camera.matrixWorld,camera.projectionMatrixInverse)
+ const depth=sampleWaveHeight(eye.x,eye.z,t,{windDir:[.6,-.8],windSpeed:2.5}).height-eye.y
+ u.below.value=S(-.089,.091,depth)
+ const high=manual?altitude:S(7.5,8.48,t)*(1.-S(9.92,10.5,t))
+ u.uSunDir.value.set(.235-.012*t,.136+1.47*high,-1.).normalize()
+ u.lightTint.value.set(1.,.67+.27*high,.325+.5*high)
+ light.position.copy(u.uSunDir.value);light.color.copy(new T.Color().setRGB(...u.lightTint.value.toArray()))
+ reflectCam.copy(camera);reflectCam.position.y=-eye.y;reflectCam.up.set(0,-1,0)
+ reflectCam.lookAt(look.x,-look.y,look.z);reflectCam.updateMatrixWorld()
+ u.reflectionVP.value.multiplyMatrices(reflectCam.projectionMatrix,reflectCam.matrixWorldInverse)
+}
+function renderAt(t){
+ renderer.info.reset()
+ u.uTime.value=t;style(t);run(t);direct(t)
+ const under=u.below.value>.5
+ u.mirror.value=under?-1:1;boat.group.visible=drops.visible=!under
+ renderer.setRenderTarget(reflected);renderer.render(scene,reflectCam)
+ boat.group.visible=drops.visible=true
+ u.mirror.value=0;renderer.setRenderTarget(opaque);renderer.render(scene,camera)
+ renderer.setRenderTarget(final);renderer.render(copy,flat)
+ renderer.autoClear=false;renderer.render(sheet,camera);renderer.autoClear=true
+ renderer.setRenderTarget(null);renderer.render(output,flat)
+}
+function resize(){
+ const w=innerWidth,h=innerHeight,ratio=capture?1:min(devicePixelRatio,1.5,1920/w)
+ camera.aspect=w/h;renderer.setPixelRatio(ratio);renderer.setSize(w,h,false)
+ renderer.getDrawingBufferSize(u.res.value)
+ const {x,y}=u.res.value
+ for(const f of [opaque,final])f.setSize(x,y)
+ reflected.setSize(Math.ceil(x*.58),Math.ceil(y*.58))
+}
+function stats(){return [renderer.info.render.calls,renderer.info.render.triangles,spray.activeCount]}
+resize()
+if(capture||params.has('clean'))document.body.classList.add('clean')
+document.querySelector('#load').remove()
+renderAt(0)
+window.cinema={canvas,renderAt,stats}
+if(!capture){
+ const pause=document.querySelector('#pause'),toggle=document.querySelector('#dive')
+ let last=0,id=0,drag=null
+ function schedule(){if(!document.hidden&&!id)id=requestAnimationFrame(loop)}
+ function loop(now){
+   id=0
+   if(!freeze&&last&&now-last<16.3){schedule();return}
+   const d=last?min(.066,(now-last)/1000):0;last=now
+   if(!freeze){clock+=d;if(clock>=15){clock-=15;start-=15}}
+   const dest=Number(dive)
+   if(Math.abs(dest-altitude)>.001)altitude+=(dest-altitude)*(1-Math.exp(-max(.016,d)*3.2))
+   else altitude=dest
+   renderAt(clock)
+   if(!freeze||dest!==altitude)schedule()
+ }
+ function togglePause(){freeze=!freeze;pause.textContent=freeze?'▶':'Ⅱ';pause.setAttribute('aria-label',freeze?'Play':'Pause');last=0;schedule()}
+ function select(key){
+   from=freeze?key:active;active=key;manual=true;start=clock;schedule()
+ }
+ for(const b of document.querySelectorAll('[data-p]'))b.onclick=()=>select(b.dataset.p)
+ toggle.onclick=()=>{dive=!dive;manual=true;toggle.textContent=dive?'Rise ↑':'Dive ↓';schedule()}
+ pause.onclick=togglePause
+ canvas.onpointerdown=e=>{drag={x:e.clientX,angle:orbit};canvas.setPointerCapture(e.pointerId)}
+ canvas.onpointermove=e=>{if(drag&&Math.abs(e.clientX-drag.x)>3){manual=true;orbit=drag.angle+(e.clientX-drag.x)*.007;schedule()}}
+ canvas.onpointerup=e=>{
+   if(drag&&Math.abs(e.clientX-drag.x)<4){
+     const rc=new T.Raycaster();rc.setFromCamera(new T.Vector2(2*e.clientX/innerWidth-1,1-2*e.clientY/innerHeight),camera)
+     const p=rc.ray.intersectPlane(new T.Plane(up,0),v())
+     if(p){ripple.hit(p.x,p.z);spray.emitSplash(p.x,0,p.z,.8,85)}
+   }
+   drag=null;schedule()
+ }
+ canvas.onpointercancel=()=>{drag=null}
+ addEventListener('keydown',e=>{if(e.target instanceof HTMLButtonElement)return
+   if(e.code==='Space'){e.preventDefault();togglePause()}
+   if(e.key.toLowerCase()==='h')document.body.classList.toggle('clean')
+   if(e.key.toLowerCase()==='d')toggle.click()
+   if(e.key.toLowerCase()==='r'){manual=false;clock=start=orbit=altitude=dive=0;toggle.textContent='Dive ↓';schedule()}
+ })
+ document.addEventListener('visibilitychange',()=>{last=0;if(document.hidden){cancelAnimationFrame(id);id=0}else schedule()})
+ addEventListener('resize',()=>{resize();schedule()})
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches)togglePause()
+ schedule()
+}
+}

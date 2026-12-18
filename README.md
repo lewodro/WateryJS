@@ -1,46 +1,149 @@
-# WateryJS
+<h1 align="center">WateryJS</h1>
+<p align="center">Rivers, lakes, breaking waves and ice for <strong>Three.js</strong> · WebGPU &amp; WebGL&nbsp;2</p>
 
-Procedural water simulation and real-time Three.js water surface renderer for [FeldenEngine](https://github.com/maxliebscher/FeldenEngine).
+<p align="center">
+  <a href="https://maxliebscher.github.io/WateryJS/"><img src="docs/media/open-lab.svg" width="328" alt="Launch live demo"></a>
+</p>
 
-## Features
+<p align="center">
+  <a href="https://maxliebscher.github.io/WateryJS/WateryJS-Launch.mp4"><picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/launch.jpg">
+    <img src="docs/media/launch.webp" width="100%" alt="A skiff passes at sunset. Its wake gives way to rapids, a curling breaker, cracking ice and a dive beneath lily pads.">
+  </picture></a>
+</p>
 
-- **`createWaterModule(options)`**: FeldenEngine `createModuleHost`-compatible hydrology module coupling `windSpeed`, `rainIntensity`, `temperatureC`, `snowDepth`, and `waterLevel` via `WorldSignals` (supports both `Map`-like and plain-object signal stores).
-- **`createWaterSurface(THREE, options)`**: Real-time WebGL2 / Three.js `ShaderMaterial` water renderer featuring:
-  - 4-wave Gerstner + FBM surface displacement and analytical normal perturbation (`uWindSpeed`, `uWindDir`, `uFlowDir`, `uFlowSpeed` for lakes, ponds, rivers, and streams).
-  - Schlick Fresnel (`F0 = 0.02`) sky/sun reflection and GGX-like sun specular glints (`uSunDir`, `uSunColor`, `uSkyColor`).
-  - Shallow-to-deep absorption (`uShallowColor`, `uDeepColor`, `uClarity`), dual-layer animated caustics (`uCausticsStrength`), and shoreline/crest foam (`uFoamStrength`).
-  - Raindrop ripples (`uRainIntensity`) and sub-zero ice/frost surface blending (`uTemperatureC < 0`).
-  - Zero-allocation per-frame uniform updates via `syncSignals(signals, dt)` and clean resource teardown via `dispose()`.
+<p align="center">
+  <a href="https://maxliebscher.github.io/WateryJS/WateryJS-Launch.mp4"><strong>Launch trailer with sound · 15 seconds</strong></a> ·
+  <a href="promo/WateryJS-Launch.mp4">MP4 in this repo</a> ·
+  <a href="#water-gallery">Water gallery</a> ·
+  <a href="#run-the-lab">Run locally</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/rendering.md">API</a> ·
+  <a href="LICENSE">MIT</a>
+</p>
 
-## Usage
+**[Dive beneath the lilies](https://maxliebscher.github.io/WateryJS/?scene=lake&view=snell&env=original)** and follow the light up from the gravel. The whole sky fits inside a rippling circle. Beyond its edge, the underside of the lake reflects the bed. The dark shapes drifting across the light are the leaves you can see from above.
+
+**[Ride through the cove](https://maxliebscher.github.io/WateryJS/examples/lab.html)** at sunset. Drag to orbit the skiff, tap the water to send ripples through its wake, then press **D** to follow the propeller below the surface. The film opens in this WebGL 2 scene and cuts to the WebGPU studies. The music and camera moves were made for the trailer.
+
+## Water gallery
+
+Choose an image to open its study. In the main lab, drag to orbit, scroll to zoom and tap to disturb the surface. Turn on **Sound** to hear the current change as you dive.
+
+### Reading a current
+
+<p align="center">
+  <a href="https://maxliebscher.github.io/WateryJS/?scene=rapids"><img src="docs/media/rapids.webp" width="49%" alt="A white tongue of fast water splits around a boulder in the rapids"></a>
+  <a href="https://maxliebscher.github.io/WateryJS/?scene=creek&amp;view=eddy"><img src="docs/media/eddy.webp" width="49%" alt="A ring of foam curls around clear water in the lee of a stone"></a>
+</p>
+
+In the [rapids](https://maxliebscher.github.io/WateryJS/?scene=rapids), look at the narrow gaps between the rocks. Switch to the [eddy camera](https://maxliebscher.github.io/WateryJS/?scene=creek&view=eddy) and follow a fleck of foam as it breaks away from the stone. The current carries the spiral downstream until it disperses.
+
+### Above and below the waterline
+
+<p align="center">
+  <a href="https://maxliebscher.github.io/WateryJS/?scene=falls&amp;study=plunge&amp;view=long"><img src="docs/media/falls.webp" width="49%" alt="Aerated water drops over a low rock shelf into a clear pool"></a>
+  <a href="https://maxliebscher.github.io/WateryJS/?scene=lake&amp;view=snell&amp;env=original"><img src="docs/media/snell.webp" width="49%" alt="Snell’s window framed by reflected gravel, shoreline trees and lily pads seen from below"></a>
+</p>
+
+Watch the [waterfall](https://maxliebscher.github.io/WateryJS/?scene=falls&study=plunge&view=long) thin as it leaves the shelf. In the [lake](https://maxliebscher.github.io/WateryJS/?scene=lake&env=original), press **X** to hold the camera at the waterline. Move the depth slider slowly through the surface and watch how refraction changes the apparent depth of the stones. **D** dives or rises.
+
+### A wave folds, a plate gives way
+
+<p align="center">
+  <a href="https://maxliebscher.github.io/WateryJS/?scene=shore&amp;study=barrel&amp;view=ride"><img src="docs/media/breaker.webp" width="49%" alt="Inside the hollow of a turquoise wave as white foam rolls over the lip"></a>
+  <a href="https://maxliebscher.github.io/WateryJS/?study=freeze&amp;view=step"><img src="docs/media/ice.webp" width="49%" alt="The rim of a frozen lake breaks into floating plates beneath a boot"></a>
+</p>
+
+Ride under a [breaking wave](https://maxliebscher.github.io/WateryJS/?scene=shore&study=barrel&view=ride) and press **Play** to ride again. Compare the [impact from shore](https://maxliebscher.github.io/WateryJS/?scene=shore&study=impact&view=crash). Follow the foam into the [run-up around the stones](https://maxliebscher.github.io/WateryJS/?study=swash&view=macro). At the [ice edge](https://maxliebscher.github.io/WateryJS/?study=freeze&view=step), a footfall loads the rim before cracks connect and pieces break free.
+
+### More studies
+
+| Open a study | What to watch |
+| --- | --- |
+| [Skiff](https://maxliebscher.github.io/WateryJS/?study=skiff&view=stern) | Turn the boat and follow the old propeller track as it widens and fades. |
+| [Working hull](https://maxliebscher.github.io/WateryJS/?study=offshore&view=bow) | Watch the moving waterline and spray at the bow in a swell. |
+| [Open sea](https://maxliebscher.github.io/WateryJS/?study=swell&view=cross) | Cross a surface driven by several bands of waves. |
+| [Reef](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=reef) | Moving bands of sunlight trace the sandbar beneath the waves. |
+| [Optics](https://maxliebscher.github.io/WateryJS/?scene=lake&study=optics&view=transit&inspect=1) | Follow the ray path and inspect which surface supplies the colour at each pixel. |
+
+## Run the lab
+
+From a checkout of WateryJS 0.6.0 with Node.js 24 and npm, run
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the local address printed by Vite. The main lab is at `/` and the cove is at `/examples/lab.html`. To try any gallery scene locally, copy the part of its link beginning with `?` after the local address. Try `/?scene=lake&view=snell&env=original` first.
+
+The main lab selects WebGPU when available and falls back to WebGL 2. Use `?gpu` to require native WebGPU or `?gl` to exercise WebGL 2. In the cove, **Space** pauses, **H** hides the controls and **R** restarts the camera flight.
+
+## Quick start
+
+WateryJS uses metres, seconds and a Y-up scene. The host owns the renderer, clock, scene and camera. To try the package in another project, run `npm pack` at the root of this checkout. Install the resulting archive in your Three.js project with `npm install ./wateryjs-0.6.0.tgz three@0.185.1` after copying it there.
+
+For a lake, place the terrain above and below the chosen level. The opaque scene supplies the shoreline and submerged geometry. Pass an initialised Three.js `WebGPURenderer` or `WebGLRenderer` to the same entry point.
 
 ```js
-import * as THREE from 'three'
-import { createWaterModule, createWaterSurface } from 'wateryjs'
+import { createWater } from 'wateryjs'
 
-// 1. Register hydrology module with FeldenEngine
-const waterModule = createWaterModule({ id: 'lake', baseLevel: 0 })
+export async function makeLake(renderer, scene, camera) {
+  const water = await createWater({
+    renderer,
+    level: 0,
+    seed: 6138,
+    wind: 0.25,
+    crossing: 0.105,
+    surfaceSpeed: 0.34,
+    causticSpeed: 0.18
+  })
 
-// 2. Create real-time Three.js water surface
-const waterSurface = createWaterSurface(THREE, {
-  width: 200,
-  depth: 200,
-  segments: 128,
-  waterLevel: 0,
-})
-scene.add(waterSurface.mesh)
-
-// 3. In your render loop, sync FeldenEngine WorldSignals (zero allocations)
-function animate(dt, worldSignals) {
-  waterSurface.syncSignals(worldSignals, dt)
+  return {
+    render(elapsedSeconds) {
+      water.render(scene, camera, elapsedSeconds)
+    },
+    dispose() {
+      water.dispose()
+    }
+  }
 }
-
-// Cleanup
-waterSurface.dispose()
 ```
 
-## Testing
+Call `const lake = await makeLake(renderer, scene, camera)` once. In your existing frame loop, use `lake.render(elapsedSeconds)` for the scene pass. Call `lake.dispose()` when unloading the scene. The peer range is Three.js 0.185.1 through 0.187.x.
 
-```bash
-npm test
-```
+## Integration guides
+
+| Task | Start here |
+| --- | --- |
+| Draw into an existing render pipeline | [Frame ownership, colour and depth](docs/rendering.md#owning-a-frame) |
+| Keep off-screen terrain visible through the surface | [Air probe, bed survey and waterline](docs/rendering.md#crossing-the-surface) |
+| Carry foam around rocks | [Creek flow and transport](docs/rendering.md#foam-in-a-creek) · [Current survey](src/reach.md) |
+| Raise a lake and let exposed banks dry | [Shore levels and retained water](docs/rendering.md#shore-level-and-slow-memory) |
+| Drive the water with weather and interactions | [Currents, impacts and weather](docs/rendering.md#current-impacts-and-weather) |
+| Trace sunlight to the lake bed | [Optics and caustics](docs/rendering.md#from-the-air-to-the-bed) · [Wave encoding](src/waves.md) |
+| Add positional water sound | [Stereo sound](docs/sound.md) |
+| Choose a simulation and budget | [Surface types](docs/rendering.md#choosing-a-surface) · [Limits](docs/rendering.md#limits-and-technical-references) |
+
+`water.query(x, z)` returns the highest surface. For a swimmer beneath a breaking lip, use `water.columnAt(x, y, z)` to check the water interval at the swimmer’s height. There can be air below the highest surface.
+
+For FeldenEngine, `createWaterModule` publishes `waterLevel` through the host signals. Pass that level to `water.set({ level })` for one body of water. A network manages the levels of its connected bodies separately. The lighter `createWaterSurface` API used in WebGL 2 projects remains available.
+
+## Build and verify
+
+| Command | Result |
+| --- | --- |
+| `npm test` | Check the generated WGSL and run the numerical and integration tests. |
+| `npm run build:pages` | Build both labs, the launch film and attribution notices in `dist/`. |
+| `npm run preview` | Serve the built site locally. |
+| `node WATERY.mjs pack` | Check the archive and render a separate Three.js consumer on WebGPU and WebGL 2. |
+| `npm run shader` | Regenerate WGSL after changing the shared shader source. |
+
+The browser checks use Playwright Chromium. Install it with `npx playwright install chromium`. After building, run `npm run test:browser -- --preview` and `npm run test:webgpu -- --preview` to check each renderer.
+
+## Credits
+
+WateryJS is released under the [MIT license](LICENSE). Wave and optical primitives draw on [Sierra Water](https://patch.gg/rehan/sierra-water) by Rehan and contributors. Retain the [Sierra Water notice](SierraWater.txt) when redistributing the code.
+
+The lab uses [GeoloJS](https://github.com/maxliebscher/GeoloJS/commit/b634f3b3ea13c9a62a46fed70a32103f01bc8370) stones and six [WeedsJS](https://github.com/maxliebscher/WeedsJS/commit/402008b3d6c0963514a0c50bf97635c78f50a1da) plant prototypes. Their [stone](demo/land/LICENSE) and [plant](demo/land/WeedsJS.txt) notices ship with the demo. To rebuild the plant geometry, run `node tools/plants.mjs /path/to/WeedsJS`. The demo and film stay outside the runtime package.

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="328" height="66" viewBox="0 0 328 66" role="img" aria-labelledby="label">
+  <title id="label">Launch live demo</title>
+  <rect x="1" y="1" width="326" height="64" rx="32" fill="#0b302f" stroke="#73c9bc" stroke-width="2"/>
+  <circle cx="35" cy="33" r="20" fill="#abf4de"/>
+  <path d="M30 25q0-2 2-1l12 8q1.6 1 0 2l-12 8q-2 1-2-1Z" fill="#0b302f"/>
+  <text x="164" y="41" fill="#f3fffb" font-family="Arial, Helvetica, sans-serif" font-weight="bold" font-size="23" text-anchor="middle">Launch live demo</text>
+  <path d="m282 41 16-16m-16 0h16v16" stroke="#abf4de" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

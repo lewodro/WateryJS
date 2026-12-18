@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createWaterModule } from '../src/index.js'
 
 test('createWaterModule exposes createModuleHost contract', () => {
   const mod = createWaterModule({ id: 'river', baseLevel: 1.5 })
   assert.equal(mod.id, 'river')
-  assert.equal(mod.version, '0.1.0')
+  assert.equal(mod.version, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version)
   assert.equal(mod.cadence, 1)
   assert.equal(typeof mod.init, 'function')
   assert.equal(typeof mod.update, 'function')

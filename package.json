@@ -1,17 +1,70 @@
 {
   "name": "wateryjs",
-  "version": "0.1.0",
-  "description": "Procedural water module for Three.js and FeldenEngine.",
-  "license": "MIT",
+  "version": "0.6.0",
+  "description": "Water surfaces, currents, ice, refraction, ship wakes and spectral seas for Three.js on WebGPU and WebGL 2.",
   "type": "module",
   "main": "./src/index.js",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maxliebscher/WateryJS.git"
+  },
+  "homepage": "https://maxliebscher.github.io/WateryJS/",
+  "sideEffects": false,
   "exports": {
-    ".": "./src/index.js"
+    ".": "./src/index.js",
+    "./waves": "./src/spectrum.js",
+    "./compute": "./src/wave-compute.js",
+    "./optics": "./src/optics.js",
+    "./capture": "./src/capture.js",
+    "./reach": "./src/reach.js",
+    "./basin": "./src/basin.js",
+    "./drainage": "./src/drainage.js",
+    "./sound": "./src/sound.js",
+    "./weather": "./src/weather.js",
+    "./network": "./src/network.js",
+    "./interaction": "./src/interaction.js",
+    "./ice": "./src/ice/index.js",
+    "./swash": "./src/swash/index.js",
+    "./offshore": "./src/offshore/index.js",
+    "./skiff": "./src/skiff/index.js",
+    "./lagoon": "./src/lagoon/index.js",
+    "./surf": "./src/surf-zone.js",
+    "./breaker": "./src/breaker.js",
+    "./plunge": "./src/plunge.js",
+    "./rapids": "./src/rapids.js"
+  },
+  "files": [
+    "src",
+    "docs/*.md",
+    "LICENSE",
+    "SierraWater.txt",
+    "README.md"
+  ],
+  "scripts": {
+    "film": "node tools/film.mjs",
+    "film:compare": "node tools/surface-film.mjs",
+    "bench": "node tools/bench.mjs",
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build --base ./",
+    "build:pages": "npm run build && node tools/pages.mjs",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node tools/shader.mjs --check && node --test --test-concurrency=2 test/*.test.mjs",
+    "test:immersion": "node tools/immersion.mjs",
+    "test:temporal": "node tools/temporal.mjs",
+    "test:surface": "node tools/surface-motion.mjs",
+    "test:foam": "node tools/foam-motion.mjs",
+    "test:host": "node tools/host.mjs",
+    "test:browser": "node tools/browser.mjs",
+    "test:webgpu": "node tools/browser.mjs --webgpu",
+    "shader": "node tools/shader.mjs"
   },
   "peerDependencies": {
-    "three": ">=0.185.1 <0.188.0"
+    "three": ">=0.185.1 <0.188"
   },
-  "scripts": {
-    "test": "node --test test/*.test.mjs"
+  "devDependencies": {
+    "three": "0.185.1",
+    "vite": "8.2.2",
+    "playwright": "1.62.1"
   }
 }

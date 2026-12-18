@@ -1,0 +1,431 @@
+import * as T from 'three'
+import { diveRig } from './dive.js'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { createAirProbe, createWaterSpray, createBedSurvey, createWater, createWaterSound, createWaterListener } from '../src/index.js'
+import { wadeStudy } from './wade.js'
+import { preparePlants } from './plants.js'
+import { shore, surfStudy } from './shore.js'
+import { gustStudy } from './gust.js'
+import { creek } from './creek.js'
+import { contactStudy } from './contact.js'
+import { bankStudy } from './bank.js'
+import { plungeStudy } from './channel.js'
+import { opticsClearing, opticsStudy } from './optics.js'
+
+const params = new URLSearchParams(location.search)
+const fixed = params.has('frame')
+const neutral = params.get('env') !== 'original'
+// Public study paths. An unknown name fails loudly instead of quietly
+// showing the ordinary scene. `terrain` asks the scene for study ground.
+// `scene` lists every scene that hosts the study; the first is primary.
+const studies = { contact: { scene: ['creek'], create: contactStudy },
+  wade:{scene:['creek'],create:wadeStudy,terrain:{ford:true}},
+  boat:{scene:['lake'],create:wadeStudy},
+  gust:{scene:['lake','rain'],create:gustStudy},
+  barrel:{ scene:['shore'],create:surfStudy },
+  impact:{ scene:['shore'],create:surfStudy },
+  plunge: { scene:['falls','rapids'],create:plungeStudy },
+  bank: { scene: ['creek'], create: bankStudy, terrain: { bar: true } },
+  optics: { scene: ['lake', 'creek'], create: opticsStudy, terrain: { clearing: opticsClearing } } }
+const studyName = params.get('study')
+let studying = studyName
+const $ = s => document.querySelector(s)
+const status = $('#status')
+const tabs = [...document.querySelectorAll('[data-scene]')]
+const names = tabs.map(b => b.dataset.scene)
+const seed = Number(params.get('seed') ?? 6138) >>> 0
+
+async function renderer() {
+  const options = { reversedDepthBuffer: params.has('reversed'), trackTimestamp: params.has('bench') }
+  if (!params.has('gl') && navigator.gpu) {
+    let candidate
+    try {
+      const { WebGPURenderer } = await import('three/webgpu')
+      candidate = new WebGPURenderer(options)
+      await candidate.init()
+      if (candidate.backend.isWebGPUBackend) return candidate
+      candidate.dispose()
+    } catch (e) {
+      if (params.has('gpu')) throw e
+      console.warn('Using WebGL 2', e.message)
+    }
+  }
+  if (params.has('gpu')) throw new Error('Native WebGPU unavailable. Open without ?gpu for WebGL 2.')
+  return new T.WebGLRenderer(options)
+}
+
+function release(scene) {
+  const resources = new Set()
+  scene.traverse(o => {
+    if (o.isInstancedMesh) resources.add(o)
+    if (o.shadow) resources.add(o.shadow)
+    if (o.geometry) resources.add(o.geometry)
+    if (o.material) {
+      resources.add(o.material)
+      for (const v of Object.values(o.material)) if (v?.isTexture) resources.add(v)
+    }
+  })
+  for (const resource of resources) resource.dispose()
+}
+
+async function start() {
+  const [r] = await Promise.all([renderer(),neutral ? null : preparePlants()])
+  r.toneMapping = T.ACESFilmicToneMapping
+  r.toneMappingExposure = params.has('exposure') ? +params.get('exposure') : 1.12
+  r.shadowMap.enabled = true
+  r.shadowMap.type = T.PCFShadowMap
+  r.shadowMap.autoUpdate = false
+  document.body.appendChild(r.domElement)
+  const camera = new T.PerspectiveCamera(46, 1, 0.035, 220)
+  const orbit = new OrbitControls(camera, r.domElement)
+  orbit.enablePan = false
+  orbit.minDistance = 0.55
+  orbit.maxDistance = 6.5
+  orbit.maxPolarAngle = Math.PI * 0.49
+  orbit.rotateSpeed = 0.54
+  const rig=diveRig(camera,orbit,r.domElement,refresh)
+  const pause = $('#play'), audio = $('#sound')
+  let spray, mode, scene, site, water, sound, context, audible = false, lab = null
+  let seconds = Number(params.get('frame') || 2.1), last, request, dirty = true, auto = true
+  let playing = !fixed && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  let clipEnded = false
+  const soundMix = () => ({current: {creek:0.43,rapids:0.94,falls:1,rain:0.28,lake:0.03,shore:0.49}[mode],
+    wind:site.settings.wind, rain:site.settings.rain, gain:mode === 'rapids' ? 0.57 : 0.73})
+  let preparing
+  function discard(scene,site){
+    site.probe?.dispose()
+    site.settings.survey?.dispose()
+    site.settings.sheet?.dispose()
+    release(scene)
+  }
+  async function choose(name) {
+    preparing?.abort()
+    if (name === mode) return false
+    const next = new T.Scene()
+    const terrain = Object.hasOwn(studies, studying ?? '') ? studies[studying].terrain : undefined
+    const discharge=params.get('flow')??(studying==='plunge'?'cycle':'normal')
+    const landscape = name==='shore' ? shore(next,seed,neutral) : creek(next,name,seed,!params.has('lean') && params.get('shedding')!=='0',{...terrain,neutral,discharge})
+    // Keep rendering the old site until the new storage texture is ready.
+    // A later click can supersede an in-flight compute pipeline.
+    if(water&&landscape.settings.sheet?.prepareRunout){
+      const request=preparing=new AbortController()
+      try{
+        await landscape.settings.sheet.prepareRunout(r,request.signal)
+        request.signal.throwIfAborted()
+      }catch(error){
+        discard(next,landscape)
+        if(request.signal.aborted)return false
+        throw error
+      }finally{
+        if(preparing===request)preparing=null
+      }
+    }
+    r.shadowMap.needsUpdate = true
+    const swim = name==='creek' || name==='lake'
+    landscape.settings.particleScale=name==='lake' && params.get('view')==='snell'? 2.85 : 1
+    landscape.settings.crossing=swim ? Number(params.get('port') ?? .105) : 0
+    landscape.settings.surfaceSpeed=Number(params.get('surfaceSpeed') ?? (name==='lake' ? .27 : name==='creek' ? .34 : 1))
+    landscape.settings.causticSpeed=Number(params.get('causticSpeed') ?? (swim ? .18 : .24))
+    landscape.settings.lightField=swim ? Number(params.get('light') ?? (params.has('lean')?0:innerWidth<700?256:448)) : 0
+    if(landscape.settings.foamDrift){
+      landscape.settings.foamDrift=Number(params.get('drift') ?? (params.has('lean')?0:
+        innerWidth<700?960:landscape.settings.foamDrift))
+    }
+    landscape.settings.airProbe=null
+    if (swim && !params.has('noProbe')) {
+      landscape.probe=createAirProbe(r,{size:innerWidth<700?256:512,
+        type:r.isWebGPURenderer || r.extensions.has('EXT_color_buffer_float') ? T.HalfFloatType:T.UnsignedByteType})
+      landscape.settings.airProbe=landscape.probe.capture(next,landscape.lake?2.54:.08,0,landscape.lake?2.35:1.04)
+    }
+    if (params.has('survey') || swim || (innerWidth>=700 && !params.has('lean'))) {
+      const span = landscape.lake ? 7 : name==='shore'?9:3.5
+      landscape.settings.survey = createBedSurvey(r,{minX:-span,maxX:span,minZ:name==='shore'?-17:-5,maxZ:4,
+        width:1024,height:1024,type:r.isWebGPURenderer || r.extensions.has('EXT_color_buffer_float') ?
+          T.HalfFloatType : T.UnsignedByteType}).capture(next)
+    } else landscape.settings.survey = null
+    if (water) {
+      lab?.dispose()
+      lab = null
+      water.set(landscape.settings)
+      water.clear()
+      spray.dispose()
+      discard(scene,site)
+    }
+    scene = next
+    site = landscape
+    mode = name
+    rig.change(name,site,fixed)
+    if (!fixed && mode === 'shore') seconds = 1.84
+    spray=createWaterSpray({emitters:params.get('spray')==='0'?[]:site.emitters,track:site.track,seed,budget:mode==='falls'?3100:mode==='shore'?2800:240})
+    if(site.settings.sheet)site.settings.sheet.mist=params.get('spray')!=='0'
+    scene.add(spray.object)
+    auto = true
+    for (const b of tabs) b.setAttribute('aria-pressed', b.dataset.scene === mode)
+    sound?.set(soundMix())
+    return true
+  }
+  await choose(names.includes(params.get('scene')) ? params.get('scene') : 'creek')
+  water = await createWater({renderer:r,seed,detail:!params.has('lean'),backend:params.get('bake') ?? 'auto',...site.settings,
+    dynamics: +(params.get('cells') ?? (params.has('lean') || !r.isWebGPURenderer && !r.extensions.has('EXT_color_buffer_float') ? 0 : 384)),
+    mirror: +(params.get('mirror') ?? (innerWidth < 700 ? 0 : 0.46)), sediment:0.72,
+    debug: params.get('debug') ?? 'final'})
+  const listener=createWaterListener({water})
+  const right=[1,0,0]
+  let lastHeard=-Infinity
+  if (studyName !== null) {
+    const entry = Object.hasOwn(studies, studyName) ? studies[studyName] : null
+    if (!entry) throw new Error('Unknown study: ' + studyName)
+    if (!entry.scene.includes(mode)) throw new Error('Study ' + studyName + ' needs scene=' + entry.scene.join(' or '))
+    lab = entry.create(scene, water, { spray, renderer: r, site, listener, inspect: params.get('inspect') === '1' })
+    if (!fixed) seconds = lab?.clip?.start ?? (mode==='shore'?1.84:0)
+  }
+  const moment=Number(params.get('moment'))
+  if (!fixed && params.has('moment') && Number.isFinite(moment)) {
+    seconds=Math.max(0,moment)
+    playing=false
+  }
+  let snellMargin
+  function frame(t) {
+    const a = Math.sin(t*0.23), b = Math.cos(t*0.21)
+    const portrait = camera.aspect < 0.85
+    const view = params.get('view')
+    const swim=mode==='creek'||mode==='lake'
+    if(mode==='lake' && view==='snell'){
+      // Move through the illuminated grains, then tilt and widen the
+      // lens together. Keep the azimuth independent of the near-vertical pitch.
+      const phase=((t-2.1)%13.2+13.2)%13.2
+      const d=Math.min(phase,13.2-phase)
+      const tilt=T.MathUtils.smoothstep(d,.75,1.81)
+      const f=T.MathUtils.smoothstep(d,0,3.54)
+      // Drift under the nearest lily, leaving open sky between the pads.
+      const drift=T.MathUtils.smoothstep(d,1.82,4.14)
+      const x=2.61-.36*f+.146*drift,z=2.83-.67*Math.sin(f*Math.PI*.52)-.158*drift,y=-.428+.089*f
+      const elevation=-.128+.168*f+1.489*tilt,yaw=.03+.24*f-.207*drift
+      camera.position.set(x,y,z)
+      // Keep the refraction cone clear of the dive controls. Captures use the full frame.
+      snellMargin ??= fixed ? 0 : T.MathUtils.clamp(1-$('#dive').getBoundingClientRect().top/innerHeight,0,.52)
+      const span=Math.min(1-1.08*snellMargin,camera.aspect)
+      const wide=2*Math.atan(Math.tan(57*Math.PI/180)/span)*180/Math.PI
+      camera.fov=55+(Math.min(158,wide)-55)*tilt
+      if(fixed) camera.updateProjectionMatrix()
+      else camera.setViewOffset(innerWidth,innerHeight,0,innerHeight*snellMargin*.38*tilt,innerWidth,innerHeight)
+      orbit.target.set(x+Math.sin(yaw)*Math.cos(elevation),y+Math.sin(elevation),z-Math.cos(yaw)*Math.cos(elevation))
+      camera.lookAt(orbit.target)
+      return
+    }
+    // A study may own the whole pose of a view, including camera roll.
+    if (lab?.pose?.(view, t, camera, orbit.target)) return
+    if(camera.fov!==46){camera.fov=46;camera.updateProjectionMatrix()}
+    if (swim && (params.has('height') || ['split','bottom','window','dive','bank','transit'].includes(view))) {
+      const lake = mode==='lake', z=lake?2.35:1.04, x=lake?2.54:.08
+      const floor=lake?-.43:-.177
+      const phase=(t+1.9)*Math.PI/8, rail=Math.cos(phase)
+      const maxDepth=lake?.415:.179
+      const transit=rail*(.132+rail*rail*((rail>0?.48:maxDepth)-.132))
+      const lookUp=T.MathUtils.smoothstep(-Math.cos(phase-.31),.54,.97)
+      const tilt=.01-.29*Math.max(0,rail)+.173*Math.min(0,rail)+1.104*lookUp
+      const h=Number(params.get('height') ?? (view==='transit' ? transit :
+        view==='split'?0:view==='bank'?.13:floor))
+      const pitch=Number(params.get('pitch') ?? (view==='transit'?tilt:view==='bottom'?-.24:view==='window'||view==='dive'?1.06:view==='bank'?-.24:.015))
+      const yaw=Number(params.get('yaw') ?? (view==='bank'?(lake?1.12:-.92):0))
+      camera.position.set(x,h,z)
+      orbit.target.set(x+Math.sin(yaw)*Math.cos(pitch),h+Math.sin(pitch),z-Math.cos(yaw)*Math.cos(pitch))
+      camera.lookAt(orbit.target)
+      return
+    }
+    const shots = {
+      shore:[-3.04+0.38*a,0.93+0.13*b,1.72+0.15*b,0.04,0.17,-1.62],
+      creek:[0.24+a*0.31,1.05+0.09*b,1.92+0.26*b,0.06,-0.04,-0.38],
+      falls:[-0.18+a*0.27,0.59+0.12*b,1.65+b*0.22,0.24,0.33,-1.14],
+      rapids:[-0.42+a*0.29,0.78+0.08*b,1.79+0.28*b,0.08,-0.03,-0.69],
+      rain:[0.16+a*0.23,0.65+0.08*b,1.22+0.11*b,0.01,-0.03,-0.18],
+      lake:[3.02+a*0.29,0.71+0.13*b,3.8+b*0.36,3.34,0.16,-2.36],
+      eddy:[.364,.674,-.02,.754,-.027,-.985],
+      pool:[.665,1.09,-.505,.82,-.02,-1.23],
+      stone:[-.134,.779,.226,-.936,-.139,portrait?-.132:-.04],
+      release:[-.46,1.56,-.63,.81,-.03,-.982],
+      near:[0.13,0.49,1.06,0.05,0,0.26], far:[0.02,3.66,4.52,0,0,-0.4],
+      low:[0.1,0.16,1.58,0.04,0.02,-1.2], dive:[0.04,-0.16,1.16,0,0.45,0.16],
+      overhead:[0.32,2.85,0.18,0,0,-0.02]
+    }
+    const [x,y,z,tx,ty,tz] = lab?.shot?.(view) ?? shots[view] ?? shots[mode]
+    camera.position.set(x,y+(portrait ? 0.14 : 0),z)
+    orbit.target.set(tx,ty,tz)
+    camera.lookAt(orbit.target)
+  }
+  function draw(t, bare = false) {
+    seconds = t
+    if (rig.active && camera.view?.enabled && params.get('view')==='snell') clearView()
+    if (auto && !rig.active) frame(t)
+    const moving = rig.apply(performance.now())
+    if(sound && audible){
+      camera.updateMatrixWorld()
+      const m=camera.matrixWorld.elements
+      right[0]=m[0];right[1]=m[1];right[2]=m[2]
+      listener.listen(camera.position,t,right,soundMix().current)
+      const sheet=site.settings.sheet
+      if(t>lastHeard&&t-lastHeard<.15){
+        sheet?.events?.(camera.position.x,lastHeard,t,event=>{
+          listener.hear({...event,id:'breaker/'+event.id,kind:'break',strength:Math.min(1,.51*event.energy)})
+        })
+        if(sheet?.spill&&Math.floor(t*3)!==Math.floor(lastHeard*3)){
+          const hit=sheet.land[Math.floor(sheet.land.length*.5)]
+          listener.hear({...hit,id:'jet/'+Math.floor(t*3),kind:'jet',strength:(sheet.strength??0)*.62})
+        }
+      }
+      lastHeard=t
+    }
+    lab?.update?.(t)
+    if(sound&&audible)listener.flush()
+    site.floaters?.(water,t)
+    spray.update(t,camera)
+    if (bare) r.render(scene,camera)
+    else water.render(scene,camera,t)
+    dirty = moving
+  }
+  function schedule() {
+    if (!request && !document.hidden && !fixed) request = requestAnimationFrame(update)
+  }
+  function refresh() { dirty = true; schedule() }
+  function resize() {
+    snellMargin=undefined
+    const dpr = Math.min(1.75,devicePixelRatio,Math.sqrt(2304000/(innerWidth*innerHeight)))
+    r.setPixelRatio(+(params.get('dpr') || dpr))
+    r.setSize(innerWidth,innerHeight)
+    camera.aspect = innerWidth/innerHeight
+    camera.updateProjectionMatrix()
+    if (fixed) draw(seconds)
+    else refresh()
+  }
+  const step = 1000 / (params.get('fps') === '30' ? 30 : 60)
+  function update(now) {
+    request = undefined
+    if (document.hidden) return
+    const dt = now - (last ?? now)
+    if (last == null || dt >= step-0.6) {
+      const clip=lab?.clip
+      const next=seconds+(playing?Math.min(.075,dt*.001)*(clip?.speed??1):0)
+      draw(clip?Math.min(clip.end,next):next)
+      if(clip && playing && next>=clip.end){clipEnded=true;playing=false;label();mute()}
+      last = now
+    }
+    if (playing || dirty) schedule()
+  }
+  function label() {
+    pause.setAttribute('aria-pressed',playing)
+    pause.title = playing ? 'Pause' : 'Play'
+    audio.setAttribute('aria-pressed',audible)
+  }
+  async function mute() {
+    if (context) await (audible && playing && !document.hidden ? context.resume() : context.suspend())
+  }
+  audio.onclick = async () => {
+    audio.disabled = true
+    try {
+      context ??= new AudioContext()
+      await context.resume()
+      sound ??= await createWaterSound(context,soundMix())
+      audible = !audible
+      listener.connect(audible?sound:null)
+      await mute()
+      refresh()
+      label()
+    } catch (error) {
+      status.textContent = error.message
+      status.hidden = false
+    } finally { audio.disabled = false }
+  }
+  pause.onclick = () => {
+    clipEnded=false
+    if(!playing && lab?.clip && seconds>=lab.clip.end){seconds=lab.clip.start;auto=true}
+    playing = !playing; last = undefined; label(); mute(); schedule()
+  }
+  function clearView(){
+    if(params.get('study')==='optics' && params.get('inspect')==='1'){
+      lab?.dispose()
+      lab=null
+      studying=null
+      $('footer').hidden=false
+      $('#reset').title='Reset camera'
+    }
+    if(params.get('view')==='ride'){
+      if(clipEnded){clipEnded=false;playing=true;last=undefined;label();mute()}
+      if(lab?.clip){lab.dispose();lab=null}
+      water.set({reflections:true})
+      camera.fov=46
+      camera.updateProjectionMatrix()
+    }
+    if(params.get('view')==='snell'){
+      water.set({particleScale:1})
+      camera.fov=46
+      camera.clearViewOffset()
+    }
+    const url=new URL(location.href)
+    for(const key of ['height','pitch','yaw','swim','view','study','moment','inspect']){
+      params.delete(key)
+      url.searchParams.delete(key)
+    }
+    url.searchParams.set('scene',mode)
+    history.replaceState(null,'',url)
+  }
+  $('#reset').onclick = () => { clearView(); rig.reset(); auto = true; refresh() }
+  for (const tab of tabs) tab.onclick = async () => {
+    if(mode===tab.dataset.scene){preparing?.abort();return}
+    // Leaving a study restores the ordinary ground on every later visit.
+    studying = null
+    try{
+      if(!await choose(tab.dataset.scene))return
+      clearView()
+      status.hidden=true
+      refresh()
+    }catch(error){
+      status.textContent=error.message
+      status.hidden=false
+      console.error(error)
+    }
+  }
+  orbit.addEventListener('change',()=>{auto = false; refresh()})
+  const ray = new T.Raycaster(), plane = new T.Plane(new T.Vector3(0,1,0),0)
+  let down
+  r.domElement.addEventListener('pointerdown',e=>{down = e.isPrimary ? [e.clientX,e.clientY] : null})
+  r.domElement.addEventListener('pointerup',e=>{
+    if (!down || Math.hypot(e.clientX-down[0],e.clientY-down[1]) > 5) return
+    const x = e.clientX/innerWidth*2-1
+    ray.setFromCamera({x,y:1-e.clientY/innerHeight*2},camera)
+    const p = ray.ray.intersectPlane(plane,new T.Vector3())
+    if (p && playing && site.bed(p.x,p.z) < 0) {
+      water.disturb(p.x,p.z,1.35)
+      spray.impact(p.x,0,p.z,seconds,1.35)
+      sound?.disturb(0.84,x)
+    }
+  })
+  document.addEventListener('visibilitychange',()=>{last = undefined; mute(); schedule()})
+  window.addEventListener('resize',resize)
+  resize()
+  label()
+  status.hidden = true
+  if (fixed) {
+    window.renderAt = draw
+    window.study = {r,camera,water,choose,get spray(){return spray},get scene(){return scene},get site(){return site},
+      look(eye,target,t=seconds) {auto = false; camera.position.fromArray(eye); camera.lookAt(...target); draw(t)}}
+    if (lab) Object.assign(window.study, {active: studyName, proof: () => lab?.proof() ?? null,
+      chooseView(name) {params.set('view',name);auto=true}})
+  } else {
+    $('header').hidden=false
+    // The three optical readouts occupy the bottom of the viewport.
+    $('footer').hidden=studyName==='optics' && params.get('inspect')==='1'
+    if($('footer').hidden)$('#reset').title='Return to the water scenes'
+  }
+  if (!fixed && ['creek','lake'].includes(mode) && (params.has('swim')||params.has('height'))) {
+    frame(seconds)
+    if(params.has('swim'))rig.preset(params.get('swim'),true)
+    else rig.holdFrame()
+  }
+  window.ready = water.stats
+}
+export const open = () => start().catch(e=>{
+  window.failure = e.message
+  status.textContent = e.message
+  status.hidden = false
+  console.error(e)
+})

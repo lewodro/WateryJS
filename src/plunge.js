@@ -1,0 +1,420 @@
+// Spillway in metres. +Z is downstream. Each streamline has an actual
+// crest elevation and an exit station. Travel time is also the material
+// coordinate on the free sheet, so detail accelerates with the water.
+import { createWaterSheet } from './sheet.js'
+import { sheetGrid, table as gridTable } from './sheet-grid.js'
+import { plungeKernel } from './plunge-kernels.js'
+import { createCascadeProbe } from './plunge-probe.js'
+import { createEntrainment } from './entrainment.js'
+
+const g=9.81
+const sat=x=>Math.max(0,Math.min(1,x))
+const ramp=(a,b,x)=>{const u=sat((x-a)/(b-a));return u*u*(3-2*u)}
+const mix=(a,b,u)=>a+(b-a)*u
+const bell=x=>Math.exp(-x*x)
+
+// Aperiodic compact interpolation. Each directed band has its own metre
+// and time scale. There is no common sine comb along the lip.
+export function streamNoise(seed){
+  const n=256, a=new Float32Array(n*n)
+  let r=(seed|0)||1
+  for(let i=0;i<a.length;i++){
+    r^=r<<13; r^=r>>>17; r^=r<<5
+    a[i]=r/2147483648
+  }
+  const sample=(x,z)=>{
+    const i=Math.floor(x),j=Math.floor(z),p=i&255,q=(i+1)&255
+    const l=(j&255)*n,h=((j+1)&255)*n
+    const f=x-i,w=z-j,u=f*f*(3-2*f),v=w*w*(3-2*w)
+    return mix(mix(a[l+p],a[l+q],u),mix(a[h+p],a[h+q],u),v)
+  }
+  sample.lattice=a
+  return sample
+}
+
+export function createSpillway({seed=6138,level=0,stage=.89,start=-1.62,centre=.54,
+    width=4.1,flow='normal',sill,lip,headAt,tailAt}={}){
+  if(![seed,level,stage,start,centre,width].every(Number.isFinite)||stage-level<.3||width<=0||
+    !['low','normal','high','cycle'].includes(flow)||[headAt,tailAt,sill,lip].some(fn=>fn!=null&&typeof fn!=='function'))throw new RangeError('Invalid spillway')
+  const tail=tailAt??(()=>level)
+  const noise=streamNoise(seed^0x59298)
+  const tooth=x=>.16*bell((x-centre+.57)/.139)+.14*bell((x-centre-.92)/.17)
+  const lipZ=lip??(x=>start+.12*noise(1.33*x,5)+.043*noise(x*5.2,1)+.018*noise(x*10.7,30)-.46*tooth(x))
+  const crest=sill??(x=>stage-.205+.074*noise(2.28*x,23)+.053*noise(x*5.6,11)+.038*noise(x*14.1,31)
+    +tooth(x)+.34*ramp(.67,1,2*Math.abs(x-centre)/width))
+  const head=headAt??(time=>{
+    const t=time-16*Math.floor(time/16)
+    if(flow==='cycle')return stage-.187+.293*(ramp(.42,1.22,t)-ramp(2.45,3.8,t))+
+      .187*(ramp(4.6,6.8,t)-ramp(12.1,15.2,t))
+    return stage+(flow==='low'?-.196:flow==='high'?.122:0)
+  })
+  // Bounds on the launch, not sampled predictions. The three noise
+  // amplitudes sum to .048 m. Custom hydrographs may exceed this range.
+  function flightLimits(l,out){
+    const upper=stage+(flow==='cycle'?.106:flow==='high'?.122:flow==='low'?-.196:0)+.048
+    const lower=stage+(flow==='cycle'?-.187:flow==='high'?.122:flow==='low'?-.196:0)-.048
+    const sill=Math.max(l.crest,level)
+    const velocity=h=>1.28*Math.sqrt(g*.71*Math.max(0,h-sill))
+    out.low=Math.max(.48,velocity(lower)*(1+l.ledge-.115))
+    out.high=Math.max(.48,velocity(upper)*(1+l.ledge+.115))
+    out.duration=Math.sqrt(2*Math.max(sill-level,upper-level)/g)
+  }
+  function lipAt(x){
+    return {x,z:lipZ(x),crest:crest(x),
+      lateral:.096*noise(x*1.65,7)+.031*noise(5.1*x,2),
+      ledge:.083*noise(x*3.13,13)+.043*noise(x*8.6,55)}
+  }
+  // Critical flow at the sill. The real surface is drawn down as it
+  // passes the high point. Discharge per metre is conserved in flight.
+  function release(l,t,out={},upstream=head(t),downstream=tail(t)){
+    const x=l.x
+    const a=noise(2.3*x+.24*t,1.78*t+4.2)
+    const b=noise(x*6.41-.56*t,3.3*t-2)
+    const c=noise(14.86*x+.8*t,6.17*t)
+    const stageNow=upstream+.029*a+.014*b+.005*c
+    const headroom=stageNow-Math.max(l.crest,downstream)
+    const d=.71*Math.max(0,headroom)
+    const u=Math.sqrt(g*d)*1.28
+    const launch=Math.max(l.crest,downstream)+d, vy=-.145-.122*u
+    out.head=headroom;out.start=launch;out.depth=d;out.q=d*u
+    out.x=l.x;out.z=l.z;out.vy=vy;out.vx=(l.lateral+.061*a+.024*b)*ramp(0,.085,d)
+    out.vz=Math.max(.48,u*(1+l.ledge+.075*b+.04*c))
+    out.duration=(vy+Math.sqrt(vy*vy+2*g*Math.max(0,launch-downstream)))/g
+    out.energy=out.q*(g*Math.max(0,launch-downstream)+.5*(u*u+vy*vy))
+    out.churn=.45*a+.37*b+.18*c
+    return out
+  }
+  function flight(src,age,out={}){
+    out.x=src.x+age*src.vx;out.z=src.z+age*src.vz
+    out.y=src.start+age*(src.vy-.5*g*age)
+    out.vy=src.vy-age*g;out.vx=src.vx;out.vz=src.vz
+    out.speed=Math.sqrt(out.vx*out.vx+out.vy*out.vy+out.vz*out.vz)
+    out.thickness=src.q/out.speed
+    out.age=age
+    return out
+  }
+  const impactSource={}
+  function impact(l,t,out={}){
+    const water=tail(t)
+    let age=Math.sqrt(2*(stage-level)/g)
+    for(let i=0;i<4;i++)age=release(l,t-age,impactSource,head(t-age),water).duration
+    flight(impactSource,age,out)
+    out.q=impactSource.q;out.energy=impactSource.energy
+    out.releaseTime=t-age;out.churn=impactSource.churn
+    return out
+  }
+  // Integrate in real metres, using the exact same launch as the drawn
+  // curtain. The network splits each volume by its own flight time.
+  function route(count=48){
+    if(!Number.isInteger(count)||count<4||count>512)throw RangeError('Invalid spillway sampling')
+    const dx=width/(count-1),weights=new Float64Array(count),flight=new Float64Array(count)
+    const lips=Array.from({length:count},(_,i)=>lipAt(centre-width*.5+i*dx)),src={}
+    function sample(t,upstream,downstream){
+      let sum=0
+      for(let i=0;i<count;i++){
+        release(lips[i],t,src,upstream,downstream)
+        if(!(src.duration>=0&&src.duration<=8))throw RangeError('Flight outside spillway history')
+        flight[i]=src.duration
+        sum+=weights[i]=src.q*dx*(i===0||i===count-1?.5:1)
+      }
+      if(sum>0)for(let i=0;i<count;i++)weights[i]/=sum
+      return sum
+    }
+    return {sample,weights,flight}
+  }
+  return {centre,width,start,level,stage,analyticFlow:headAt||tailAt?null:flow,
+    flightLimits:headAt||tailAt?null:flightLimits,lipZ,crest,head,tail,lipAt,release,flight,impact,noise,route}
+}
+
+// One free sheet, plus a separate pool extending underneath it. An opening
+// exposes the actual shaded ledge and pool. The pool never follows a hole.
+export function createCascade({spill,bed,center=()=>spill.centre,columns=164,rows=73,poolRows=104,local=false,inletFloor,accelerate=true}={}){
+  if(!spill||typeof bed!=='function'||(inletFloor!=null&&!Number.isFinite(inletFloor))||
+    ![columns,rows,poolRows].every(n=>Number.isInteger(n)&&n>=12&&n<=512))
+    throw new RangeError('Invalid cascade')
+  const {width,centre,level,start,noise,head,tail,lipAt,release,flight,impact}=spill
+  const headRows=Math.floor(.39*rows)
+  const lips=Array.from({length:columns},(_,i)=>lipAt(centre+width*(i/(columns-1)-.5)))
+  const land=lips.map(()=>({})), src={}, p={}, old={}
+  const poolW=width*1.34
+  let last, stats, strength=1
+  const table=new Float32Array(4*columns)
+  function record(table,k,l,t,hit){
+    // Bubbles driven down by the current impact, resurfacing downstream
+    // some distance later. The source clock is shared with the spray.
+    impact(l,t-.34,old)
+    table[k]=hit.z
+    table[k+1]=sat(hit.energy/3.2)
+    table[k+2]=sat(old.energy/2.5)
+    table[k+3]=old.z
+  }
+  function impacts(t){
+    if(last===t)return
+    let inlet=0,total=0,power=0,open=0,holes=0
+    for(let i=0;i<columns;i++){
+      const l=lips[i],hit=impact(l,t,land[i]),k=4*i
+      const now=release(l,t,src)
+      const weight=i===0||i===columns-1?.5:1
+      inlet+=weight*now.q;total+=weight*hit.q;power+=weight*hit.energy
+      if(now.head>.004)open+=weight
+      record(table,k,l,t,hit)
+    }
+    const dx=width/(columns-1)
+    strength=sat(power*dx/5.5)
+    stats={t,inlet:inlet*dx,outlet:total*dx,power:power*dx,wetWidth:open*dx,holes}
+    last=t
+  }
+  // Fixed stations in the upstream reach are shared by both evaluators.
+  const approach=new Float32Array(columns*headRows*4)
+  for(let j=0;j<headRows;j++){
+    const a=(headRows-j)/headRows,d=local?a*1.36:a*1.8+10.6*a**5
+    for(let i=0;i<columns;i++){
+      const l=lips[i],z=l.z-d,k=4*(j*columns+i)
+      approach[k]=l.x+(center(z)-centre)*ramp(0,1.91,d)
+      approach[k+1]=z;approach[k+2]=d
+    }
+  }
+  const fast=accelerate&&!!noise.lattice
+  function freeGrid(native){
+    const data=new Float32Array(columns*8),stride=4*columns
+    for(let i=0;i<columns;i++){
+      const l=lips[i],k=4*i
+      data[k]=l.x;data[k+1]=l.z;data[k+2]=l.crest
+      data[k+stride]=l.lateral;data[k+stride+1]=l.ledge
+    }
+    function prepare(t){
+      impacts(t)
+      const upper=head(t)
+      for(let i=0;i<columns;i++){
+        const k=4*i,l=lips[i]
+        release(l,t,src,upper)
+        data[k+3]=land[i].age
+        data[k+stride+2]=Math.min(upper+.032,src.start)
+        data[k+stride+3]=src.head
+      }
+      stats.holes=null
+    }
+    return sheetGrid(native,{name:'fall',columns,rows,prepare,noise:noise.lattice,raw:true,
+      control:gridTable(data,columns,2),rail:gridTable(approach,columns,headRows),
+      code:plungeKernel({local,headRows,level,stage:spill.stage,flow:spill.analyticFlow})})
+  }
+  // Evaluate the same vertex for the CPU mesh and for isolated hit tests.
+  // The optional last four components are velocity and vertical thickness.
+  function writeFall(i,j,t,data,k,duration,y0,wet,probe,receiver=level){
+    const l=lips[i],x=l.x
+    if(j<headRows){
+      const u=4*(j*columns+i),sx=approach[u],z=approach[u+1],d=approach[u+2]
+      const b=noise(sx*3.9,(z-t*1.27)*3.3)
+      const f=local?1-ramp(.39,1.34,d):1
+      const y=mix(y0,head(t)+f*(.022*b+.016*noise(sx*1.6,z*1.55-t*2.15)),ramp(0,.62,d))
+      data[k]=sx;data[k+1]=y;data[k+2]=z
+      data[k+3]=.37+.63*sat((.075+.13*b)*ramp(.84,.08,d))
+      data[k+4]=.15*Math.max(0,1-d/.45);data[k+5]=mix(wet,.12,ramp(0,.65,d))
+      if(probe){
+        release(l,t,src)
+        const r=ramp(.62,0,d)
+        data[k+6]=src.vx*r;data[k+7]=src.vy*r;data[k+8]=mix(1.27,src.vz,r)
+        // A flume may project beyond the reservoir above a second body.
+        // The receiving pool's bed cannot support a suspended inlet.
+        data[k+9]=local||inletFloor!=null?Math.max(0,y-(inletFloor??l.crest)):-1
+      }
+      return 0
+    }
+    const f=(j-headRows)/(rows-1-headRows),age=f*duration,time=t-age
+    release(l,time,src)
+    flight(src,age,p)
+    const fine=noise(x*22.2+1.5*age,8.2*time)
+    const remaining=p.thickness-.001-f*f*(.0028+.009*(.5+.5*fine))
+    data[k]=p.x+f*.007*fine
+    data[k+1]=Math.min(p.y,head(time)+.032)
+    data[k+2]=p.z+.013*f*fine
+    // A signed wet margin is required on the few millimetres of a
+    // fragmenting jet. Reserve the low part of B for partial coverage.
+    const cover=ramp(.0,.028,src.head)*ramp(-.008,.021,remaining)
+    const air=sat((.14+.26*f+.34*f*f+.39*src.churn+.18*fine+.13*(1-ramp(.01,.048,p.thickness)))*ramp(.02,.36,f))
+    data[k+3]=.37*cover+.63*air*ramp(.68,1,cover)
+    data[k+4]=.15+.62*age
+    data[k+5]=Math.min(src.head-.003,p.thickness-.0019*f*f)
+    if(probe){
+      data[k+6]=p.vx;data[k+7]=p.vy;data[k+8]=p.vz
+      // Convert the cross-section perpendicular to the trajectory to
+      // a vertical chord. q is discharge per unit width.
+      data[k+9]=src.q/p.vz
+    }else{
+      data[k+6]=src.q/p.vz
+      data[k+7]=data[k+1]-data[k+6]-receiver
+    }
+    return Number(f>.65&&remaining<=0&&src.head>.005)
+  }
+  const fall=createWaterSheet({columns,rows,sample(u,v,s,i){
+    s.x=lips[i%columns].x;s.z=lips[i%columns].z;s.y=spill.stage
+  },profile:{type:2,freeFrom:headRows,accelerate:fast&&spill.analyticFlow?freeGrid:null,advance(data,t){
+    impacts(t)
+    const receiver=tail(t)
+    let holes=0
+    for(let i=0;i<columns;i++){
+      const duration=land[i].age
+      const y0=Math.min(head(t)+.032,release(lips[i],t,src).start), wet=src.head
+      for(let j=0;j<rows;j++)holes+=writeFall(i,j,t,data,(j*columns+i)*8,duration,y0,wet,false,receiver)
+    }
+    stats.holes=holes
+  }}})
+  // A local, aperiodic hydraulic jump. Smooth pressure laterally at the
+  // scale of entrainment, independent of the spacing of the source grid.
+  const pool=new Float32Array(columns*4)
+  const stations=new Float32Array(poolRows),rest=new Float32Array(columns*poolRows*4)
+  function preparePool(t){
+    impacts(t)
+    combine(table,pool)
+  }
+  function combine(table,pool){
+    for(let i=0;i<columns;i++){
+      const x=rest[i*4], col=((x-centre)/width+.5)*(columns-1)
+      let w=0,area=0,bub=0,dz=0,dOld=0
+      for(let n=-6;n<=6;n++){
+        const c=Math.round(col)+n
+        if(c<0||c>=columns) continue
+        const k=4*c,q=bell((col-c)*.3)
+        w+=q;area+=q*table[k+1];bub+=q*table[k+2]
+        dz+=q*table[k]*table[k+1];dOld+=q*table[k+3]*table[k+2]
+      }
+      const k=i*4
+      pool[k]=area>.0001?dz/area:start+.55
+      pool[k+1]=area/Math.max(.5,w);pool[k+2]=bub/Math.max(.5,w)
+      pool[k+3]=bub>.0001?dOld/bub:start+.55
+    }
+  }
+  function jumpGrid(native){
+    return sheetGrid(native,{name:'plunge pool',columns,rows:poolRows,noise:noise.lattice,raw:true,
+      control:gridTable(pool,columns,1),rail:gridTable(rest,columns,poolRows),code:plungeKernel({pool:true,start,local}),
+      prepare(t,clock){preparePool(t);clock.w=tail(t)}})
+  }
+  function writePool(i,j,t,data,k,receiver,pool,probe){
+    const z=stations[j]
+    const l=(j*columns+i)*4,o=i*4,x=rest[l],wet=rest[l+1],warp=rest[l+2]
+    const d=z-pool[o], m=pool[o+1], rel=z-pool[o+3]
+    const large=noise(2.53*x+.45*warp+.46*t,3.4*z-3.13*t)
+    const boil=noise(x*5.62+large*.51,z*6.83-6.64*t+.53*warp)
+    const crest=bell((d-.157-.11*large-.084*warp)*4.38)*Math.sqrt(m)
+    const trail=ramp(.0,.28,rel)*Math.exp(-1.72*Math.max(0,rel-.29))*pool[o+2]
+    const sheet=bell(d*7.26)*m
+    const chop=noise(12.4*x+boil,11.3*z-8.3*t)
+    const h=wet*(.011*large+.008*boil+.008*rest[l+3]+
+      crest*(.075+.076*boil+.048*large+.03*chop)-.021*sheet+trail*(.045*large+.019*boil))
+    const weight=local?1-ramp(.34,.5,Math.max(Math.abs(j/(poolRows-1)-.5),Math.abs(i/(columns-1)-.5))):1
+    data[k]=x;data[k+1]=receiver+h*weight;data[k+2]=z
+    data[k+3]=weight*sat(.71*Math.sqrt(sheet)+crest*(.68+.21*boil+.19*chop)+trail*(.68+.48*large+.26*boil+.13*warp))
+    data[k+4]=.78+.12*sat(rel*.63);data[k+5]=1
+    if(probe){
+      // Downwash under the jet, rising bubbles downstream. Velocities
+      // in the jump are an envelope estimate from the entrained energy.
+      const flow=wet*weight
+      data[k+6]=flow*.18*boil*crest
+      data[k+7]=flow*(.38*crest-.84*sheet+.17*trail)
+      data[k+8]=flow*(.54+.34*trail+.19*crest)
+      data[k+9]=-1
+    }
+  }
+  const basin=createWaterSheet({columns,rows:poolRows,sample(u,v,s,i){
+    const z=start-.25+v*3.53+(local?0:v**6*12.3)
+    const sx=(u-.5)*poolW+mix(centre,center(z),ramp(.8,2.4,z-start))
+    const d=level-bed(sx,z),k=4*i
+    s.x=sx;s.y=level;s.z=z
+    rest[k]=sx;rest[k+1]=ramp(-.025,.16,d);rest[k+2]=noise(sx*2.5,2.1*z);rest[k+3]=noise(sx*4.55,z*5.7)
+    stations[Math.floor(i/columns)]=z
+  },profile:{type:2,accelerate:fast?jumpGrid:null,advance(data,t){
+    preparePool(t)
+    const receiver=tail(t)
+    for(let j=0;j<poolRows;j++)for(let i=0;i<columns;i++){
+      writePool(i,j,t,data,(j*columns+i)*8,receiver,pool,false)
+    }
+  }}})
+  fall.scene.add(basin.scene.children[0])
+  // A physics query may seek independently from the renderer. Preserve the
+  // public landing records and the spray/audio clock even on random seeks.
+  const durations=new Float64Array(columns),controls=new Float32Array(columns*4)
+  const heights=new Float64Array(columns),margins=new Float64Array(columns),hit={},history=new Float32Array(4*columns)
+  let receiver
+  const queries=createCascadeProbe({columns,rows,poolRows,headRows,stations,rest,lips,approach,bed,limits:spill.flightLimits,
+    prepare(t){
+      const upper=head(t)
+      receiver=tail(t)
+      for(let i=0;i<columns;i++){
+        const l=lips[i]
+        if(t===last)durations[i]=land[i].age
+        else{
+          durations[i]=impact(l,t,hit).age
+          record(history,4*i,l,t,hit)
+        }
+        release(l,t,src,upper,receiver)
+        heights[i]=Math.min(upper+.032,src.start)
+        margins[i]=src.head
+      }
+      if(t===last)controls.set(pool)
+      else combine(history,controls)
+      return durations
+    },
+    fall(i,j,t,data,k){writeFall(i,j,t,data,k,durations[i],heights[i],margins[i],true)},
+    pool(i,j,t,data,k){writePool(i,j,t,data,k,receiver,controls,true)}
+  })
+  const probe={}
+  const emitters=lips.map((l,i)=>({x:i,z:l.z,radius:.057,speed:1.52+.58*noise(l.x*3.5,61),size:.0032}))
+  for(let i=0;i<columns;i++)emitters.push({x:i,z:lips[i].z,radius:.024,fall:true,size:.0028})
+  function track(source,t,out){
+    const l=lips[source.x]
+    if(source.fall){
+      release(l,t,probe)
+      if(probe.head<.014)return null
+      out.x=probe.x;out.y=probe.start;out.z=probe.z
+      out.vx=probe.vx;out.vy=probe.vy;out.vz=probe.vz
+      out.duration=probe.duration
+      return out
+    }
+    const h=impact(l,t,probe)
+    if(h.energy<.14)return null
+    out.x=h.x;out.y=tail(t)+.022;out.z=h.z+.075
+    out.vx=h.vx+.48*h.churn;out.vz=h.vz*(.22+.22*h.churn)
+    return out
+  }
+  // Only analytic flow has immutable launch times. A host-supplied head
+  // or tail can change when a hydraulic network is edited or rewound.
+  track.cacheLaunch=!!spill.analyticFlow
+  const parcel={},slice={}
+  const plume=createEntrainment(centre,width,tail,(t,x,out)=>{
+    const lip=lips[Math.round(((x-centre)/width+.5)*(columns-1))]
+    impact(lip,t,parcel)
+    impact(lip,t-.32,slice)
+    const power=.73*parcel.energy+.27*slice.energy
+    const speed=Math.max(0,-parcel.vy)
+    const stock=1-Math.exp(-.63*power)
+    out.z=.72*parcel.z+.28*slice.z+.064*parcel.vz
+    out.depth=Math.min(Math.max(0,tail(t)-bed(x,out.z)),(.13+.22*speed)*Math.sqrt(stock))
+    out.radius=.13+.072*speed+.09*stock
+    out.density=5.1*stock
+    out.front=out.z+.16*parcel.vz
+    out.spread=.19+.08*speed
+    out.lift=.08+.49*stock
+    out.mist=.82*stock
+  })
+  // The number of detached tips is a diagnostic only. On the GPU path
+  // evaluate just the last third of each jet if a host requests it.
+  function diagnostics(){
+    if(stats?.holes===null){
+      let holes=0
+      const span=rows-1-headRows
+      for(let i=0;i<columns;i++)for(let j=Math.floor(.65*span)+1;j<=span;j++){
+        const f=j/span,age=f*land[i].age,t=last-age
+        release(lips[i],t,src)
+        if(src.head<=.005)continue
+        const fine=noise(lips[i].x*22.2+1.5*age,8.2*t)
+        if(flight(src,age,p).thickness-.001-f*f*(.0028+.009*(.5+.5*fine))<=0)holes++
+      }
+      stats.holes=holes
+    }
+    return stats
+  }
+  return {scene:fall.scene,geometry:fall.geometry,chart:1,spill,local,lips,land,emitters,track,plume,...queries,
+    get strength(){return strength},get stats(){return diagnostics()},
+    update(t,native,renderer,camera){fall.update(t,native,renderer,camera);basin.update(t,native,renderer,camera)},
+    dispose(){fall.dispose();basin.dispose()}}
+}

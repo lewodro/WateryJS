@@ -1,0 +1,117 @@
+import * as T from 'three'
+import { createBeach } from '../../src/swash/beach.js'
+import { createWaveTrain, createOffshore } from '../../src/swash/waves.js'
+import { createSwashSimulation } from '../../src/swash/solver.js'
+import { createSwashWater } from '../../src/swash/water.js'
+import { scenery } from './scenery.js'
+
+// R03 · Strand, Auflauf und Rückzug. Land-side views onto a small cove:
+// swash tongue over a real sand bed, foam carried forth and back, wet
+// margin, puddles and runnel drainage. All motion from one solver clock.
+
+const light = {
+  sun: [-.93, .475, -.118], sunlight: [1, .945, .86], intensity: 4.65,
+  hemiSky: [.62, .68, .76], hemiGround: [.42, .39, .35], ambient: .73, turbidity: .42, horizon: [.54, .62, .72], zenith: [.15, .29, .47]
+}
+// Orbit shots: eye and target in metres.
+const shots = {
+  cove: { eye: [-1.97, 1.72, 2.99], target: [.26, .035, .66], drift: .04 },
+  macro: { eye: [-.32, 1.65, 2.45], target: [.05, .09, 1.52], drift: .025 },
+  profile: { eye: [-2.64, .48, 1.73], target: [.25, .085, .9], drift: .02 }
+}
+
+export async function build({ r, scene, camera, params, seed, fixed, inputs, invalidate }) {
+  const beach = createBeach({ seed })
+  const train = createWaveTrain({ seed, anchor: 6.0, depth: .4 })
+  const swash = await createSwashSimulation({ renderer: r, backend: params.get('solver') ?? 'auto', beach, waves: train })
+  const offshore = createOffshore({ train, profile: z => beach.profileAt(0, z) - beach.level, edge: swash.minZ })
+  const world = scenery(scene, beach, { seed, ...light })
+  const water = await createSwashWater({ renderer: r, swash, offshore, stones: beach.stones, ...light })
+  camera.near = .03
+  camera.far = 900
+  camera.updateProjectionMatrix()
+  const orbit = { yaw: 0, pitch: 0, zoom: 1, view: null }
+  const eye = new T.Vector3(), target = new T.Vector3(), offset = new T.Vector3()
+  let last = 0
+
+  function aim(t, dt, view) {
+    const shot = shots[view] ?? shots.cove
+    if (orbit.view !== view) Object.assign(orbit, { yaw: 0, pitch: 0, zoom: 1, view })
+    const keys = inputs.keys
+    const step = Math.min(.1, Math.max(0, dt))
+    if (keys.has('ArrowLeft')) orbit.yaw += .8 * step
+    if (keys.has('ArrowRight')) orbit.yaw -= .8 * step
+    if (keys.has('ArrowUp')) orbit.pitch += .5 * step
+    if (keys.has('ArrowDown')) orbit.pitch -= .5 * step
+    if (keys.has('Equal') || keys.has('NumpadAdd')) orbit.zoom *= Math.exp(-.9 * step)
+    if (keys.has('Minus') || keys.has('NumpadSubtract')) orbit.zoom *= Math.exp(.9 * step)
+    orbit.zoom = Math.min(2.6, Math.max(.4, orbit.zoom))
+    target.fromArray(shot.target)
+    offset.fromArray(shot.eye).sub(target)
+    let radius = offset.length()
+    let azimuth = Math.atan2(offset.x, offset.z), elevation = Math.asin(offset.y / radius)
+    // Slow hand-held drift; the host's drag and wheel add on top.
+    azimuth += shot.drift * Math.sin(t * .11 + .4) + (inputs.yaw || 0) + orbit.yaw
+    elevation += .4 * shot.drift * Math.sin(t * .083) + (inputs.pitch || 0) * .6 + orbit.pitch
+    const portrait = Math.max(0, 1 - camera.aspect)
+    radius *= (inputs.zoom || 1) * orbit.zoom * (1 + .85 * portrait)
+    elevation = Math.min(1.45, Math.max(.02, elevation + .1 * portrait))
+    eye.set(Math.sin(azimuth) * Math.cos(elevation), Math.sin(elevation), Math.cos(azimuth) * Math.cos(elevation))
+      .multiplyScalar(radius).add(target)
+    const floor = beach.bed(eye.x, eye.z) + .06
+    if (eye.y < floor) eye.y = floor
+    if (Number.isFinite(inputs.height)) eye.y = Math.max(floor, inputs.height)
+    camera.position.copy(eye)
+    camera.lookAt(target)
+    camera.updateMatrixWorld()
+  }
+
+  function float(clock) {
+    for (const boat of world.boats) {
+      const { x, z, yaw, length } = boat.userData
+      const ax = Math.cos(yaw) * length * .4, az = -Math.sin(yaw) * length * .4
+      const bow = offshore.heightAt(x + ax, z + az, clock), stern = offshore.heightAt(x - ax, z - az, clock)
+      const port = offshore.heightAt(x - az * .4, z + ax * .4, clock), star = offshore.heightAt(x + az * .4, z - ax * .4, clock)
+      boat.position.y = beach.level + .25 * (bow + stern + port + star) - length * .02
+      boat.rotation.set(Math.atan2(star - port, length * .32) * .8, yaw, Math.atan2(bow - stern, length * .8) * .8, 'YXZ')
+    }
+  }
+
+  function draw(t, dt, view) {
+    if (!Number.isFinite(t)) throw new RangeError('Expected finite time')
+    // The solver restarts from its warm state on any backward jump.
+    swash.advance(Math.max(0, t))
+    last = t
+    aim(t, dt, view)
+    float(swash.clock)
+    water.render(scene, camera, t)
+  }
+
+  async function proof() {
+    const measure = await swash.measure()
+    return {
+      study: 'swash', value: Math.round(measure.front * 1e4) / 1e4, unit: 'm',
+      quantity: 'Auflaufzunge: Wasserfront vor der Ruhewasserlinie (Mittel über 6 m Strand)',
+      wetArea: measure.wetArea, volume: measure.volume, foamArea: measure.foamArea, reach: measure.reach,
+      speed: measure.speed, time: measure.time
+    }
+  }
+
+  function reset() {
+    swash.reset()
+    last = 0
+  }
+
+  function dispose() {
+    water.dispose()
+    swash.dispose?.()
+    world.dispose()
+  }
+
+  return {
+    water, draw, proof, dispose, reset,
+    resize() { invalidate?.() },
+    hint: 'Ziehen/Pfeile: Blick · Rad/+−: Zoom · 1–3: Ansicht · Leertaste: Pause · R: Neustart',
+    get time() { return last }
+  }
+}
