@@ -6,6 +6,16 @@ export {
   createWaterSurface,
 } from './water-surface.js'
 
+export {
+  sampleWaveHeight,
+  createBuoyancySolver,
+} from './buoyancy.js'
+
+export {
+  WATER_PRESETS,
+  getWaterPreset,
+} from './presets.js'
+
 /**
  * Create a FeldenEngine-compatible water module implementing the createModuleHost contract.
  *

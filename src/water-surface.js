@@ -13,6 +13,8 @@
  * - Zero-allocation per-frame uniform updates via syncSignals(signals, dt)
  */
 
+import { getWaterPreset } from './presets.js'
+
 export const WATER_VERTEX_GLSL = /* glsl */ `
 precision highp float;
 
@@ -158,6 +160,7 @@ uniform float uFoamStrength;
 uniform float uWaterDepth;
 uniform float uShoreFade;
 uniform float uIOR;
+uniform float uShaftStrength;
 
 varying vec3 vWorldPos;
 varying vec3 vNormal;
@@ -268,6 +271,13 @@ void main() {
       underAlpha = mix(0.78, 0.94, underFresnel);
     }
 
+    // Volumetric underwater sun-aligned light shafts
+    float shaftAlign = pow(max(dot(-V, L), 0.0), 5.0);
+    vec2 shaftUV = sampleXZ - L.xz * (depth * 0.35);
+    float shaftRays = causticsPattern(shaftUV * 0.65, uTime * 0.75);
+    float shaftMask = (0.35 + 0.65 * shaftAlign) * shaftRays * uShaftStrength * uClarity * liquidFactor;
+    underColor += uSunColor * shaftMask * 0.65;
+
     gl_FragColor = vec4(underColor, underAlpha * shoreClip);
     return;
   }
@@ -359,29 +369,34 @@ function makeColor(THREE, hex) {
  * @param {object|null} [THREE=null]
  */
 export function createWaterUniforms(options = {}, THREE = null) {
-  const windDir = options.windDir ?? [1, 0]
-  const flowDir = options.flowDir ?? [0, 0]
-  const sunDir = options.sunDir ?? [0.45, 0.78, 0.42]
+  const merged = typeof options.preset === 'string'
+    ? { ...getWaterPreset(options.preset), ...options }
+    : options
+
+  const windDir = merged.windDir ?? [1, 0]
+  const flowDir = merged.flowDir ?? [0, 0]
+  const sunDir = merged.sunDir ?? [0.45, 0.78, 0.42]
 
   return {
-    uTime: { value: options.time ?? 0 },
-    uWindSpeed: { value: options.windSpeed ?? 2.0 },
+    uTime: { value: merged.time ?? 0 },
+    uWindSpeed: { value: merged.windSpeed ?? 2.0 },
     uWindDir: { value: makeVec2(THREE, windDir[0] ?? 1, windDir[1] ?? 0) },
     uFlowDir: { value: makeVec2(THREE, flowDir[0] ?? 0, flowDir[1] ?? 0) },
-    uFlowSpeed: { value: options.flowSpeed ?? 0.0 },
-    uRainIntensity: { value: options.rainIntensity ?? 0.0 },
-    uTemperatureC: { value: options.temperatureC ?? 15.0 },
+    uFlowSpeed: { value: merged.flowSpeed ?? 0.0 },
+    uRainIntensity: { value: merged.rainIntensity ?? 0.0 },
+    uTemperatureC: { value: merged.temperatureC ?? 15.0 },
     uSunDir: { value: makeVec3(THREE, sunDir[0] ?? 0.45, sunDir[1] ?? 0.78, sunDir[2] ?? 0.42) },
-    uSunColor: { value: makeColor(THREE, options.sunColor ?? 0xfff4d6) },
-    uSkyColor: { value: makeColor(THREE, options.skyColor ?? 0x7cb8e8) },
-    uShallowColor: { value: makeColor(THREE, options.shallowColor ?? 0x2aa8a8) },
-    uDeepColor: { value: makeColor(THREE, options.deepColor ?? 0x0a3b5c) },
-    uClarity: { value: options.clarity ?? 0.75 },
-    uCausticsStrength: { value: options.causticsStrength ?? 0.65 },
-    uFoamStrength: { value: options.foamStrength ?? 0.7 },
-    uWaterDepth: { value: options.waterDepth ?? 2.5 },
-    uShoreFade: { value: options.shoreFade ?? 0.35 },
-    uIOR: { value: options.ior ?? 1.333 },
+    uSunColor: { value: makeColor(THREE, merged.sunColor ?? 0xfff4d6) },
+    uSkyColor: { value: makeColor(THREE, merged.skyColor ?? 0x7cb8e8) },
+    uShallowColor: { value: makeColor(THREE, merged.shallowColor ?? 0x2aa8a8) },
+    uDeepColor: { value: makeColor(THREE, merged.deepColor ?? 0x0a3b5c) },
+    uClarity: { value: merged.clarity ?? 0.75 },
+    uCausticsStrength: { value: merged.causticsStrength ?? 0.65 },
+    uFoamStrength: { value: merged.foamStrength ?? 0.7 },
+    uWaterDepth: { value: merged.waterDepth ?? 2.5 },
+    uShoreFade: { value: merged.shoreFade ?? 0.35 },
+    uIOR: { value: merged.ior ?? 1.333 },
+    uShaftStrength: { value: merged.shaftStrength ?? 0.45 },
   }
 }
 
