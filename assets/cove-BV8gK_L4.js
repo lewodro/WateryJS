@@ -1,2 +1,0 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./lab-CbQHTmtw.js","./three.module-CVXSlQuY.js","./three.core-BkCwB-2w.js","./boat-BwFQA30U.js","./BufferGeometryUtils-DYJN1Lnt.js","./spectrum-D4glIm6x.js","./piece-tuUXhNF3.js"])))=>i.map(i=>d[i]);
-import"./modulepreload-polyfill-P2Xu9kJm.js";import{t as e}from"./preload-helper-HclGiUj8.js";e(()=>import(`./lab-CbQHTmtw.js`).then(e=>e.mountLab()),__vite__mapDeps([0,1,2,3,4,5,6]),import.meta.url).catch(e=>{window.failure=e.message,document.getElementById(`load`)?.replaceChildren(e.message),console.error(e)});
