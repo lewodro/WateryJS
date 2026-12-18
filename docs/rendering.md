@@ -186,6 +186,8 @@ For the ship and skiff, `advance(t)` runs a fixed number of ticks. A rewind rest
 
 ## Optical controls and budgets
 
+For underwater close-ups, `particleScale` multiplies the physical radius of suspended grains (0.25–4, default 1). The suspended material still requires `sediment` and a nonzero `crossing`. A wider lens can see the full ring of total internal reflection. In the demo use `?scene=lake&view=snell&env=original` for the continuous move from the illuminated bed to the sky.
+
 | Setting | Meaning |
 | --- | --- |
 | `backend` | Wave baker only. `auto`, `cpu`, or `webgpu`. The draw backend follows the renderer. |
@@ -250,7 +252,8 @@ The study `?scene=creek&study=bank&view=near` lowers a gravel bar with two hollo
 Refraction, reflection and sunlight share one metric space: world metres along rays, eye depth from the same clip planes, and one sun direction.
 
 - Refracted receivers. From the displaced surface point the transmitted ray is marched in metres with six quadratically spaced steps, up to 2.8 times the estimated water path. The first step behind the opaque layer brackets a crossing, and five Illinois regula falsi steps on the local tangent keep the best point. A receiver is accepted only below the level, inside the clip range and the screen margin, with a depth residual within the pixel footprint. A ray almost parallel to the layer and a large overshoot with a large residual (a thin foreground occluder) are rejected. Rejected or off-screen rays fall back to the bed survey, then to the pixel's own submerged point with its offset withdrawn. Positions are never interpolated towards a dry foreground.
-- Reflected receivers: planar mirror or local screen trace, the air probe near the lens, then the sky. Below the surface total internal reflection uses the same metric search, then the survey, then the probe. The Snell window edge is softened over about one pixel of the critical angle. No temporal history is used; every frame is solved from its own captures (`stats.optics.history` is `'none'`).
+- Below the surface, total internal reflection uses the same metric search, then the survey, then the probe. Above the surface, reflection uses a planar mirror or local screen trace, the air probe near the lens, then the sky. The Snell window edge is softened over about one pixel of the critical angle. Each frame uses its own captures (`stats.optics.history` is `'none'`).
+- For floating leaves, the submerged view reuses opaque colour and depth at the water exit. A camera-ray hit within 12 mm of the interface masks the distant sky in the transmitted light, fading out by 36 mm. Only the first 6 mm can mask total internal reflection. This short-range approximation uses no additional capture.
 - Sunlight starts at the actual receiver. Two fixed-point steps on the stored ray field find the entry whose refracted sun ray reaches the receiver. Visibility (declared `shades`, then the canopy gate of the current map at the entry), Fresnel transmission at the sun's incidence, extinction along the true refracted leg and the focus of the ray bundle all use that entry. Caustics are only drawn on receivers that pass the same confidence test as their colour, and are filtered by the pixel footprint. They keep the 0.24 light clock. The diffuse share `1 − directShare` follows the depth with an average cosine of 0.83.
 - Underwater, extinction runs over the submerged part of each path only, and the waterline is resolved per pixel at the lens. There is no whole-image switch at camera height 0.
 

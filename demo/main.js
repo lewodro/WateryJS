@@ -121,6 +121,7 @@ async function start() {
     }
     r.shadowMap.needsUpdate = true
     const swim = name==='creek' || name==='lake'
+    landscape.settings.particleScale=name==='lake' && params.get('view')==='snell'? 2.85 : 1
     landscape.settings.crossing=swim ? Number(params.get('port') ?? .105) : 0
     landscape.settings.surfaceSpeed=Number(params.get('surfaceSpeed') ?? (name==='lake' ? .27 : name==='creek' ? .34 : 1))
     landscape.settings.causticSpeed=Number(params.get('causticSpeed') ?? (swim ? .18 : .24))
@@ -182,11 +183,36 @@ async function start() {
     seconds=Math.max(0,moment)
     playing=false
   }
+  let snellMargin
   function frame(t) {
     const a = Math.sin(t*0.23), b = Math.cos(t*0.21)
     const portrait = camera.aspect < 0.85
     const view = params.get('view')
     const swim=mode==='creek'||mode==='lake'
+    if(mode==='lake' && view==='snell'){
+      // Move through the illuminated grains, then tilt and widen the
+      // lens together. Keep the azimuth independent of the near-vertical pitch.
+      const phase=((t-2.1)%13.2+13.2)%13.2
+      const d=Math.min(phase,13.2-phase)
+      const tilt=T.MathUtils.smoothstep(d,.75,1.81)
+      const f=T.MathUtils.smoothstep(d,0,3.54)
+      // Drift under the nearest lily, leaving open sky between the pads.
+      const drift=T.MathUtils.smoothstep(d,1.82,4.14)
+      const x=2.61-.36*f+.146*drift,z=2.83-.67*Math.sin(f*Math.PI*.52)-.158*drift,y=-.428+.089*f
+      const elevation=-.128+.168*f+1.489*tilt,yaw=.03+.24*f-.207*drift
+      camera.position.set(x,y,z)
+      // Keep the refraction cone clear of the dive controls. Captures use the full frame.
+      snellMargin ??= fixed ? 0 : T.MathUtils.clamp(1-$('#dive').getBoundingClientRect().top/innerHeight,0,.52)
+      const span=Math.min(1-1.08*snellMargin,camera.aspect)
+      const wide=2*Math.atan(Math.tan(57*Math.PI/180)/span)*180/Math.PI
+      camera.fov=55+(Math.min(158,wide)-55)*tilt
+      if(fixed) camera.updateProjectionMatrix()
+      else camera.setViewOffset(innerWidth,innerHeight,0,innerHeight*snellMargin*.38*tilt,innerWidth,innerHeight)
+      orbit.target.set(x+Math.sin(yaw)*Math.cos(elevation),y+Math.sin(elevation),z-Math.cos(yaw)*Math.cos(elevation))
+      camera.lookAt(orbit.target)
+      return
+    }
+    if(camera.fov!==46){camera.fov=46;camera.updateProjectionMatrix()}
     // A study may own the whole pose of a view, including camera roll.
     if (lab?.pose?.(view, t, camera, orbit.target)) return
     if (swim && (params.has('height') || ['split','bottom','window','dive','bank','transit'].includes(view))) {
@@ -228,6 +254,7 @@ async function start() {
   }
   function draw(t, bare = false) {
     seconds = t
+    if (rig.active && camera.view?.enabled && params.get('view')==='snell') clearView()
     if (auto && !rig.active) frame(t)
     const moving = rig.apply(performance.now())
     if(sound && audible){
@@ -260,6 +287,7 @@ async function start() {
   }
   function refresh() { dirty = true; schedule() }
   function resize() {
+    snellMargin=undefined
     const dpr = Math.min(1.75,devicePixelRatio,Math.sqrt(2304000/(innerWidth*innerHeight)))
     r.setPixelRatio(+(params.get('dpr') || dpr))
     r.setSize(innerWidth,innerHeight)
@@ -305,6 +333,11 @@ async function start() {
   }
   pause.onclick = () => { playing = !playing; last = undefined; label(); mute(); schedule() }
   function clearView(){
+    if(params.get('view')==='snell'){
+      water.set({particleScale:1})
+      camera.fov=46
+      camera.clearViewOffset()
+    }
     const url=new URL(location.href)
     for(const key of ['height','pitch','yaw','swim','view','study','moment']){
       params.delete(key)

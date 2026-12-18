@@ -187,7 +187,7 @@ float waFlecks(vec3 start,vec3 ray,float path,float pixel){
     vec4 r=read_waNoise((floor(p)+vec2(53.,79.)*slice+vec2(.5))*.00390625,.0);
     if(r.z<.68)continue;
     vec2 offset=(fract(p)-vec2(.13)-r.xy*.74)/9.4;
-    float size=.00046+.00104*r.y*r.y;
+    float size=(.00046+.00104*r.y*r.y)*waTransit.z;
     float footprint=max(.00035,t*pixel*.72);
     float radius=size*size+footprint*footprint+.000009*(1.-smoothstep(.0,.45,t));
     float bright=exp(-dot(offset,offset)/radius)*size*size/radius;
@@ -200,6 +200,12 @@ vec3 waSuspended(vec3 eye,vec3 view,float path,float pixel){
   if(waOptions.w<=.0||waPort.x<=.0||path<.055)return vec3(.0);
   vec3 start=eye-vec3(waClock.z,0.,waClock.w*4.6);
   float motes=waFlecks(start,view,path,pixel)+waFlecks(start.zyx,view.zyx,path,pixel);
+  // The vertical ray misses both upright stacks. Fade in horizontal
+  // slices for the close-up lens as the shot turns towards the sky.
+  if(waTransit.z>1.&&abs(view.y)>.48){
+    float k=smoothstep(.48,.91,abs(view.y))*smoothstep(1.,1.6,waTransit.z);
+    motes+=k*waFlecks(start.xzy,view.xzy,path,pixel);
+  }
   return vec3(.82,.99,.87)*(.22*waOptions.w*motes)*(.42+.58*min(waSun.w,1.));
 }
 // In a falling sheet or a turning lip air is carried *above* pool
@@ -401,6 +407,20 @@ vec3 waDive(vec3 eye,vec3 view,float distanceToBed,vec3 opaque,float exitDistanc
     wSurvey=min(resolved,viaSurvey*towardBed*(1.-wWindow));
     wScreen=resolved-wSurvey;
     wProbe=(1.-valid*towardBed)*probe*(1.-wWindow);
+    // Floating leaves sit a few millimetres above the interface. In that
+    // thin layer the original camera ray gives better parallax than the
+    // distant canopy probe. Reuse the opaque hit, including its silhouette.
+    if(view.y>.0&&folded<.5&&chute<.001){
+      float gap=distanceToBed-path;
+      float touch=1.-smoothstep(.001,.006,gap);
+      float nearAir=1.-smoothstep(.012,.036,gap);
+      float cover=max(touch,nearAir*wWindow);
+      colour=mix(colour,opaque,cover);
+      wWindow*=1.-cover;
+      wScreen=mix(wScreen,1.,cover);
+      wSurvey*=1.-cover;
+      wProbe*=1.-cover;
+    }
     float foam=waShoreFoam(p,field,history,bank,streak,width,lod).x;
     if(folded>.5){
       foam=max(foam,clamp(.19*entrained+.94*skin.x,.0,1.));

@@ -37,9 +37,10 @@ const defaults = {
   wetSand: false, dynamics: 0, field: null, survey: null, sheet: null, sheetOnly: false, resolution: 1, bodies: null, mirror: 0, reflected: null, debug: 'final', sediment: 0,
   stream: 1, memory: null, ice: null, weatherField: null, wakePeriod: 20, network:null, originXZ:[0,0],
   // W03: analytic sun occluders, direct share of opaque radiance, insets.
-  shades: null, directShare: .6, inspect: null
+  shades: null, directShare: .6, inspect: null, particleScale: 1
 }
 const ranges = {
+  particleScale: [.25,4],
   level: [-Infinity, Infinity], density: [0, 100], wind: [0, 2], rain: [0, 1], stream: [0, 1], wakePeriod: [20, 60], directShare: [0, 1],
   flow: [0, 4], waves: [0, 4], caustics: [0, 10], haze: [0, 1], intensity: [0, 16],
   foamDrift: [0,4096], surfaceSpeed: [0,2], causticSpeed: [0,2], scattering: [0,3], lightField: [0,768], crossing: [0,.45], shoreFoam: [0,2], runup: [0,2], dynamics: [0, 768], resolution: [0.125, 2], mirror: [0, 1], sediment: [0, 1]
@@ -422,7 +423,7 @@ export async function createWater({
       else { c.value.set(0, 0, 0, cfg.directShare); a.value.set(1, 0, 0, 0); b.value.set(0, 0, 1, 0) }
     })
     sunTransmission = 1 - reflectance(u.waSun.value.y)
-    u.waTransit.value.set(cfg.directShare, sunTransmission, 0, 0)
+    u.waTransit.value.set(cfg.directShare, sunTransmission, cfg.particleScale, 0)
     // Slot 0 is the rightmost panel: the first listed diagnostic reads leftmost.
     const panels = (cfg.inspect ?? []).slice().reverse()
     u.waInspect.value.set(...[0, 1, 2].map(i => panels[i] ? diagnostics.indexOf(panels[i]) : -1), panels.length ? .2 : 0)
