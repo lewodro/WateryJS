@@ -125,7 +125,7 @@ export async function createPackIce({renderer,sea,material,seed=6138,extent=[300
   const own=!material
   if(own){
     const {createIceMaterial}=await import('./solid.js')
-    material=await createIceMaterial({renderer,seed,leak:.75,frost:.08})
+    material=await createIceMaterial({renderer,seed,leak:.75,frost:.08,wind:breeze})
   }
   packEdge.set(rim.x,rim.y,rim.z,rim.w)
   const object=new Group(),flats=new Scene(),random=mulberry32(seed^0xB10C)

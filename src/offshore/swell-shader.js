@@ -151,7 +151,7 @@ fn oceanPixel(pos:vec3f,labelXZ:vec2f,side:f32,${args(keys.shade)},TEX(tiles),TE
   let lost:f32=max(.0,m0.z+m1.z+m2.z-dot(grad0.xy,grad0.xy)-dot(grad1.xy,grad1.xy)-dot(grad2.xy,grad2.xy));
   let st:vec2f=labelXZ+fine.zw;
   let film:vec4f=seaMicro(st,time.x,pitch,TEXARG(grain));
-  let micro:vec2f=(film.xy-vec2f(.5))*.145*light.w*(1.-.75*calm)*(1.-smoothstep(.012,.14,pitch))${iced('*max(.16,damp.z)')};
+  let micro:vec2f=(film.xy-vec2f(.5))*.145*light.w*(1.-.75*calm)*(1.-smoothstep(.012,.14,pitch))${iced('*max(.55,damp.z)')};
   // Complete Lagrangian tangents include both derivatives of horizontal
   // displacement. Use filtered slope variance only for unresolved waves.
   let tx:vec3f=vec3f(1.+jac.z,jac.x+micro.x,xz);
