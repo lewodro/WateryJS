@@ -3,7 +3,7 @@ import {noise,ridge,sat,smooth} from '../seed.js'
 
 // A bedded rock shelter, open towards +Z. One sheet runs from the snowy top
 // over the lip, along the ceiling, down the back wall and out to the floor.
-const profile=new CatmullRomCurve3([[3.75,-4.2],[3.25,-1.6],[2.9,-.2],[2.72,.34],[2.42,.5],[2.22,.36],[2.2,-.1],[2.16,-.95],[1.98,-1.55],[1.35,-1.9],
+const profile=new CatmullRomCurve3([[4.1,-4.2],[3.8,-1.7],[3.5,-.4],[3.2,.22],[2.8,.46],[2.42,.5],[2.22,.36],[2.2,-.1],[2.16,-.95],[1.98,-1.55],[1.35,-1.9],
   [.7,-1.95],[.2,-1.75],[-.02,-1.2],[-.1,-.2],[-.16,1.2],[-.42,3.6]].map(([y,z])=>new Vector3(0,y,z)),false,'centripetal')
 const half=5.4,columns=420,rows=270
 const step=(x,w)=>{const i=Math.floor(x),f=x-i;return i+smooth(.5-w,.5+w,f)}
@@ -23,13 +23,13 @@ export function grit(size=512){
 export function shelter(){
   // Rows crowd where the ice sits: on the lip and the ceiling behind it.
   const fine=profile.getSpacedPoints(1600),sum=[0]
-  for(const p of fine)sum.push(sum.at(-1)+1+4*smooth(1.9,2.1,p.y)*smooth(3.1,2.8,p.y)*smooth(-1.3,-.8,p.z))
+  for(const p of fine)sum.push(sum.at(-1)+1+4*smooth(1.9,2.1,p.y)*smooth(3.5,3.2,p.y)*smooth(-1.3,-.8,p.z))
   const curve=[],along=[]
   for(let j=0,k=0;j<=rows;j++){
     while(k<1600&&sum[k+1]<j/rows*sum[1601])k++
     curve.push(fine[k]);along.push(k/1600)
   }
-  const position=new Float32Array((rows+1)*(columns+1)*3),index=[],uv=[]
+  let position=new Float32Array((rows+1)*(columns+1)*3),index=[],uv=[]
   const arc=profile.getLength()
   const p=new Vector3(),side=new Vector3()
   for(let j=0,o=0;j<=rows;j++){
@@ -38,11 +38,11 @@ export function shelter(){
       const x=half*(2*i/columns-1),y=at.y,z=at.z
       const solid=smooth(-.05,.25,y),front=smooth(-1.2,.2,z)
       // Broad buttresses with steep flanks, then tilted beds, then the grain.
-      const block=step(1.15*x+1.2*noise(x*.6+9,y*.5+3),.16),jut=(noise(block*3.7+.5,2.5)-.5)
-      const bed=step((y+.12*x*.4+.1*noise(x*1.1,z+20))*5.2,.2)
-      const ledge=(noise(bed*5.1+.5,7.5)-.5)*.24+(noise(bed*2.3+.5,x*.8+40)-.5)*.16
-      const grain=.11*(ridge(x*2.1+30,(y+z)*2.6)-.5)+.028*(noise(x*13,(y-z)*15)-.5)
-      const out=solid*((ledge+grain)*smooth(half,half*.8,Math.abs(x))+.55*jut*front)
+      const block=step(1.15*x+1.2*noise(x*.6+9,y*.5+3),.36),jut=(noise(block*3.7+.5,2.5)-.5)
+      const bed=step((y+.12*x*.4+.1*noise(x*1.1,z+20))*5.2,.38)
+      const ledge=(noise(bed*5.1+.5,7.5)-.5)*.2+(noise(bed*2.3+.5,x*.8+40)-.5)*.13
+      const grain=.075*(ridge(x*2.1+30,(y+z)*2.6)-.5)+.012*(noise(x*13,(y-z)*15)-.5)
+      const out=solid*((ledge+grain)*(.4+.6*front)*smooth(half,half*.8,Math.abs(x))+.55*jut*front)
       p.set(x,y+solid*(.3*jut*front*smooth(2.9,2.3,y)+.09*(noise(x*2.4,z*2+60)-.5))+(1-solid)*.1*(ridge(x*.5,z*.5+9)-.5),z)
       p.y+=-side.z*-out*.55;p.z+=out*(.35+Math.abs(side.y)*.65)
       // Snow drifts round the top and lies on the floor outside.
@@ -51,6 +51,17 @@ export function shelter(){
       if(i<columns&&j<rows){const a=j*(columns+1)+i,b=a+columns+1;index.push(a,b,a+1,b,b+1,a+1)}
     }
   }
+  // Steep beds fold the sheet over itself. Worn stone has no such creases.
+  const w=columns+1
+  const blur=(data,lines,step,count,reach)=>{
+    const out=new Float32Array(data.length)
+    for(let k=0;k<w*lines;k++){
+      const at=step===1?k%w:k/w|0,a=Math.min(reach,at,count-1-at)
+      for(let q=-a;q<=a;q++)for(let e=0;e<3;e++)out[3*k+e]+=data[3*(k+q*step)+e]/(2*a+1)
+    }
+    return out
+  }
+  for(let i=0;i<2;i++)position=blur(blur(position,rows+1,1,w,2),rows+1,w,rows+1,2)
   const geo=new BufferGeometry()
   geo.setAttribute('position',new BufferAttribute(position,3));geo.setAttribute('uv',new BufferAttribute(new Float32Array(uv),2));geo.setIndex(index);geo.computeVertexNormals()
   const normal=geo.attributes.normal,color=new Float32Array(position.length),tone=new Color()
@@ -101,21 +112,22 @@ export function shelter(){
   geo.clearGroups();const cut=6*columns*curve.findIndex((c,j)=>j>rows/2&&c.y<0)
   geo.addGroup(0,cut,0);geo.addGroup(cut,index.length-cut,1)
   // Snow fills the joints of the stone: the top once more, much smoother.
-  const tops=curve.findIndex((p,j)=>j>20&&p.y<2.6),w=columns+1
+  const tops=curve.findIndex((p,j)=>j>20&&p.y<3)
   let soft=position.slice(0,3*w*(tops+1))
-  const blur=(step,count,reach)=>{
-    const out=new Float32Array(soft.length)
-    for(let k=0;k<w*(tops+1);k++){
-      const at=step===1?k%w:k/w|0
-      let a=Math.min(reach,at,count-1-at)
-      for(let q=-a;q<=a;q++)for(let e=0;e<3;e++)out[3*k+e]+=soft[3*(k+q*step)+e]/(2*a+1)
-    }
-    soft=out
-  }
-  for(let i=0;i<3;i++){blur(1,w,6);blur(w,tops+1,3)}
+  for(let i=0;i<3;i++)soft=blur(blur(soft,tops+1,1,w,6),tops+1,w,tops+1,3)
   const mantle=new BufferGeometry()
   mantle.setAttribute('position',new BufferAttribute(soft,3));mantle.setIndex(index.slice(0,6*columns*tops));mantle.computeVertexNormals()
-  return {geometry:geo,mantle,lip:lipRow,ceiling:hang(.72,12),
+  // Height of the ground, from the nearest vertex of the lower sheet.
+  const ground=(x,z)=>{
+    const i=Math.round((x+half)/(2*half)*columns)
+    let y=0,near=Infinity
+    for(let j=rows>>1;j<=rows;j++){
+      const o=3*(j*w+i),d=Math.abs(position[o+2]-z)
+      if(curve[j].y<.3&&d<near){near=d;y=position[o+1]}
+    }
+    return y
+  }
+  return {geometry:geo,mantle,ground,lip:lipRow,ceiling:hang(.72,12),
     // A calm version of the edge, for the glaze.
     lipAt(x){
       const i=Math.max(0,Math.min(raw.length-1.001,(x-raw[0][0])/(raw[1][0]-raw[0][0]))),k=Math.floor(i),f=i-k
