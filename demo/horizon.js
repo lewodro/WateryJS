@@ -146,7 +146,7 @@ function hills(ctx, width, salt, height, top, foot) {
   ctx.fill()
 }
 
-export function horizon(scene, style, intensity) {
+export function horizon(scene, style, intensity, sun = eveningSun) {
   const gold = style === 'evening', rain = style === 'rain'
   const width = 2048, height = width / 2
   const ctx = canvas(width, height)
@@ -162,7 +162,7 @@ export function horizon(scene, style, intensity) {
   if (gold) {
     ctx.fillStyle = '#c98fae'
     ctx.fillRect(0, height / 2 - 2, width, height)
-    const [x, y, z] = eveningSun, u = .5 + Math.atan2(x, -z) / turn, e = Math.atan2(y, Math.hypot(x, z)) * 360 / turn
+    const [x, y, z] = sun, u = .5 + Math.atan2(x, -z) / turn, e = Math.atan2(y, Math.hypot(x, z)) * 360 / turn
     dusk(ctx, width, u, e)
     ctx.fillStyle = '#fffbe8'
     ctx.beginPath()

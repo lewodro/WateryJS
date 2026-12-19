@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { diveRig } from './dive.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { createAirProbe, createWaterSpray, createSplash, createSurfSplash, createBedSurvey, createWater, createWaterSound, createWaterListener } from '../src/index.js'
+import { createAirProbe, createWaterSpray, createSplash, createSurfSplash, createBedSurvey, createDropletCloud, createWater, createWaterSound, createWaterListener } from '../src/index.js'
 import { wadeStudy } from './wade.js'
 import { inland as names, setPlay } from './dock.js'
 import { createPacer } from './pace.js'
@@ -12,6 +12,7 @@ import { creek } from './creek.js'
 import { contactStudy } from './contact.js'
 import { bankStudy } from './bank.js'
 import { plungeStudy } from './channel.js'
+import { frostStudy, frostSun } from './frost.js'
 import { grade } from './grade.js'
 import { opticsClearing, opticsStudy } from './optics.js'
 
@@ -28,16 +29,20 @@ const studies = { contact: { scene: ['creek'], create: contactStudy },
   barrel:{ scene:['shore'],create:surfStudy },
   impact:{ scene:['shore'],create:surfStudy },
   plunge: { scene:['falls','rapids'],create:plungeStudy },
+  frost: { scene:['falls'],create:frostStudy,terrain:{dusk:frostSun} },
   bank: { scene: ['creek'], create: bankStudy, terrain: { bar: true } },
   optics: { scene: ['lake', 'creek'], create: opticsStudy, terrain: { clearing: opticsClearing } } }
 // Leaves and twigs are thinner than a pixel. Four samples keep them from
 // blinking against a bright sky. `aa=0` compares without.
 const samples = params.get('aa') === '0' ? 0 : 4
-const studyName = params.get('study')
+const studyName = params.get('study') ?? (params.get('scene')==='falls' && params.has('freeze') ? 'frost' : null)
 let studying = studyName
+const drops = Math.min(300000, Math.max(0, Math.floor(Number(params.get('drops') ?? (studyName==='frost' ? 220000 : 0))) || 0))
 const $ = s => document.querySelector(s)
 const status = $('#status')
 const panel=$('#panel'), plants=$('#plants')
+// Below 1 the water creeps while the camera keeps its own pace.
+const pace = Math.min(4, Math.max(0, Number(params.get('speed') ?? 1) || 0))
 const seed = Number(params.get('seed') ?? 6138) >>> 0
 
 async function renderer() {
@@ -103,6 +108,13 @@ async function start() {
     splash = null
     await water.setSplash(null)
     old?.dispose()
+    // Drops in the air around the fall, at most 300,000.
+    if (mode === 'falls' && drops > 0 && (studying === 'frost' || params.has('drops'))) {
+      const {sun, sunlight, sheet} = site.settings
+      splash = createDropletCloud({renderer:r, cascade:sheet, count:drops, seed, sun, sunlight:sunlight.map(v=>1.5*v),...site.drops})
+      await water.setSplash(splash)
+      return
+    }
     if (mode !== 'shore' || !zone || params.get('spray') === '0') return
     const {sun, sunlight} = site.settings
     splash = await createSplash({renderer:r, seed, sun, level:zone.level-.3, budget:6000,
@@ -201,7 +213,7 @@ async function start() {
     const entry = Object.hasOwn(studies, studyName) ? studies[studyName] : null
     if (!entry) throw new Error('Unknown study: ' + studyName)
     if (!entry.scene.includes(mode)) throw new Error('Study ' + studyName + ' needs scene=' + entry.scene.join(' or '))
-    lab = entry.create(scene, water, { spray, renderer: r, site, listener, inspect: params.get('inspect') === '1' })
+    lab = await entry.create(scene, water, { params, get cloud() { return mode==='falls' ? splash : null }, spray, renderer: r, site, listener, inspect: params.get('inspect') === '1' })
     if (!fixed) seconds = lab?.clip?.start ?? (mode==='shore'?1.84:0)
   }
   const moment=Number(params.get('moment'))
@@ -282,6 +294,7 @@ async function start() {
     seconds = t
     if (rig.active && camera.view?.enabled && params.get('view')==='snell') {clearView();panel.update(mode)}
     if (auto && !rig.active) frame(t)
+    const now = lab?.time?.(t) ?? t*pace
     const moving = rig.apply(performance.now())
     // A low orbit over the lake's bank must not sink into the earth.
     if(site.lake && !fixed && !rig.active){
@@ -292,7 +305,7 @@ async function start() {
       camera.updateMatrixWorld()
       const m=camera.matrixWorld.elements
       right[0]=m[0];right[1]=m[1];right[2]=m[2]
-      listener.listen(camera.position,t,right,soundMix().current)
+      listener.listen(camera.position,now,right,soundMix().current)
       const sheet=site.settings.sheet
       if(t>lastHeard&&t-lastHeard<.15){
         sheet?.events?.(camera.position.x,lastHeard,t,event=>{
@@ -307,11 +320,11 @@ async function start() {
     }
     lab?.update?.(t)
     if(sound&&audible)listener.flush()
-    site.floaters?.(water,t)
-    spray.update(t,camera,r.domElement.height)
-    if (warm) return water.prepare(scene,camera,t)
+    site.floaters?.(water,now)
+    spray.update(now,camera,r.domElement.height)
+    if (warm) return water.prepare(scene,camera,now)
     if (bare) r.render(scene,camera)
-    else water.render(scene,camera,t)
+    else water.render(scene,camera,now)
     dirty = moving
   }
   function schedule() {
@@ -412,9 +425,10 @@ async function start() {
   }
   $('#reset').onclick = () => { clearView(); rig.reset(); auto = true; panel.update(mode); refresh() }
   panel.choose = async name => {
+    const ground=studies[studying]?.terrain
     studying=null
     try{
-      if(name!==mode&&!await choose(name))return
+      if((name!==mode||ground)&&!await choose(name,!!ground))return
       if(lab){lab.dispose();lab=null}
       clearView()
       rig.reset()

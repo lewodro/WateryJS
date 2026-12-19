@@ -167,5 +167,5 @@ export function createCascadeProbe({columns,rows,poolRows,headRows,stations,rest
     out.vx=active?.vx??0;out.vy=active?.vy??0;out.vz=active?.vz??0;out.foam=active?.foam??0
     return out
   }
-  return {columnAt,topAt:(x,z,t,out)=>columnAt(x,Infinity,z,t,out)}
+  return {reset(){clock=undefined},columnAt,topAt:(x,z,t,out)=>columnAt(x,Infinity,z,t,out)}
 }

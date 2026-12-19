@@ -5,7 +5,9 @@ const places = [
   ['snell','Under lilies','scene=lake&view=snell&env=original'], ['rain','Rain'],
   ['shore','Surf'], ['ride','Wave ride','scene=shore&study=barrel&view=ride'],
   ['swash','Beach'], ['lagoon','Lagoon'], ['mangrove','Mangroves'], ['swell','Open sea'], ['offshore','Workboat'],
-  ['skiff','Skiff'], ['connected','Spillway'], ['freeze','Ice edge'], ['cove','Cove']
+  ['skiff','Skiff'], ['connected','Spillway'], ['freeze','Ice edge'], ['icicles','Icicles'], ['glacier','Glacier'],
+  ['pack','Pack ice'],
+  ['frost','Frozen falls','scene=falls&study=frost'], ['cove','Cove']
 ]
 const icons = {
   mark:'M1 7q4 3 11-1t11-1M1 12q4 3 11-1t11-1M1 17q4 3 11-1t11-1',

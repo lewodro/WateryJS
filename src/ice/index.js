@@ -10,6 +10,11 @@ export {fractureGraph,edgeResponse,shardPose} from './fracture.js'
 export {createIceSheet} from './sheet.js'
 export {createIceLeadGeometry} from './lead.js'
 export {createIceContact} from './contact.js'
+export {createGlacier} from './glacier.js'
+export {createIceMaterial,dressIce} from './solid.js'
+export {createIcicles,planIcicles,iceCrust} from './icicles.js'
+export {createPackIce} from './pack.js'
+export {createCascadeIce} from './cascade.js'
 
 // An independent, movable free-edge patch. The host owns the scene, clock,
 // animation, impact source and water pass. No DOM or hidden frame loop.

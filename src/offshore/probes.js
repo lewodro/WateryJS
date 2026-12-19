@@ -386,6 +386,16 @@ export function createOceanProbes(spectrum, { n, windGain = 1, swellGain = 1 } =
     return out
   }
 
+  // The surface point that carries the rest position (x0, z0): no inversion,
+  // two transforms. This is what the rendered grid does with its labels.
+  function ride(x0, z0, t, out = {}) {
+    if (!finite(x0) || !finite(z0) || !finite(t)) throw new RangeError('Invalid sea sample')
+    const slot = ensureSlot(t, null, 2)
+    setStencil(x0, z0)
+    out.dx = evalField(slot.dx); out.dz = evalField(slot.dz); out.y = evalField(slot.h)
+    return out
+  }
+
   const heightScratch = {}, heaveOnly = {channels:'heave'}
   function heightAt(x, z, t) {
     return sample(x, z, t, heightScratch, heaveOnly).y
@@ -429,6 +439,6 @@ export function createOceanProbes(spectrum, { n, windGain = 1, swellGain = 1 } =
       if(!(v>=0&&v<=2&&finite(v)))throw RangeError('Invalid sea scale')
       wind=swell=v
     },
-    displace, sample, heightAt, attenuation, set, stats
+    displace, sample, ride, heightAt, attenuation, set, stats
   }
 }

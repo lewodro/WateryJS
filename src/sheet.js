@@ -143,7 +143,8 @@ export function createWaterSheet({columns, rows, sample, deform, profile, overtu
     geo.attributes.position.needsUpdate=geo.attributes.color.needsUpdate=true
     last=seconds
   }
-  return {scene,backScene,update,geometry:geo,dispose(){
+  // A control other than time has changed: evaluate the same moment again.
+  return {scene,backScene,update,geometry:geo,refresh(){last=undefined},dispose(){
     if (disposed) return
     disposed=true;geo.dispose();mesh.material.dispose();backScene?.children[0].material.dispose()
     if(accelerated){accelerated.dispose();original.dispose()}

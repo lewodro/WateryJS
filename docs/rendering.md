@@ -203,6 +203,61 @@ water.advance(t)
 
 The ice adapter detects a descending crossing against a breakable edge fragment. It keeps pressure while the anchored fragment flexes. Crack and release have separate events. Only release injects a water impulse. This is a bounded, prefractured patch with a load history and articulated pieces. The host places the patch and supplies contact poses. Use `foot.reset()` for a fresh load, then detach with `water.set({ice:null})` and dispose the effects and edge at teardown.
 
+### Solid ice and icicles
+
+`createIceMaterial` shades any closed mesh as ice. It is an opaque, lit three.js material: it writes depth, takes shadows and fog, and a water pass sees it as plain geometry. Thickness drives the colour from pale to deep blue. Cracks and air sit inside the body and shift with the view. `tint` is the colour left after `depth` metres and `scale` sizes the pattern. Optional per-vertex data comes in a vec4 attribute `ice`: thickness in metres (above zero), crack whiteness, snow and wetness. Live values are in `material.userData.uniforms`. `clarity` darkens the middle of thin, clear pieces and `ribs` adds growth rings along the local Y axis, `stretch` draws the inner pattern out along it.
+
+```js
+import { createIceMaterial, createIcicles } from 'wateryjs/ice'
+
+const ice = await createIceMaterial({ renderer, seed: 7, snow: 0.6, frost: 0.15 })
+scene.add(new THREE.Mesh(blockGeometry, ice))
+```
+
+`createIcicles` hangs a seeded row of icicles on exact points, or `count` of them along `{line: [...]}`. An anchor is a position or `{position, normal, share}` with the outward normal and the share of drip water. Wet places freeze first and grow longest. Each icicle starts at its own threshold as a thin spike, then thickens and joins its neighbours at the root. Drops hang and fall as a function of `seconds`. `iceCrust` grows a glaze over an indexed stone mesh, led by `cover(position, normal)`. It is a transparent film: thin parts wet and darken the stone, thick parts pool pale blue, and the edge is cut per pixel. With `snow: 1` it makes a soft snow cap. Both take `freeze` from 0 to 1. Lower it again to melt them. Anchors are in the space of the returned object. Gravity is its -Y axis.
+
+```js
+const row = await createIcicles({ renderer, anchors: { line: lipPoints }, count: 60, length: [0.06, 0.9] })
+cliff.add(row.object)
+row.set({ freeze, seconds: t }) // the same values always give the same picture
+row.dispose()
+```
+
+### Glacier front
+
+`createGlacier` builds a calving ice wall with its field, bergs and brash. `height` and `width` are metres, the wall faces +Z and stands at `waterline`. Give it a `sea` from `createOpenSea({scene: true})` and all floating ice rides that sea. `events` or `calve(at, {where, size, style})` break towers off at a given second. Add them in order of time. An event is prepared in small steps during the 14 seconds before it, or at once after a jump. `where` is metres along the wall, `size` runs to 1 and `style` is `auto`, `drop` or `lean`. The course is closed form, so any time can be shown directly. `freeze` closes sheet ice from the wall outwards, stops the meltwater and grows icicles. A falling tower breaks the sheet and pushes it aside. `update` returns true when a static shadow map must be drawn again.
+
+With `scene: true` the sea also reflects and refracts solid objects: call `sea.capture(scene, camera)` after `sea.update`. Its option `skip` lists objects with no part below the surface. `glacier.simple(true)` before and `glacier.simple(false)` after the capture use lighter meshes for it. `sea.burst({x, z, at, height, length, speed, foam})` sends out a ring wave and returns a function that takes it back. The last three bursts are drawn.
+
+```js
+import { createGlacier } from 'wateryjs/ice'
+
+const glacier = await createGlacier({ renderer, sea, seed: 7, events: [{ at: 5, where: -18, size: 0.9 }] })
+scene.add(glacier.object)
+sea.advance(t)
+if (glacier.update(t, { camera, freeze: 0 })) light.shadow.needsUpdate = true
+sea.update(camera, t)
+sea.capture(scene, camera)
+```
+
+Pack ice floats on the open sea. Create the sea with `ice:true` and a probe grid, then hand it to `createPackIce`. Floes, pancake ice, brash and pressure ridges ride the waves that the sea draws, and the sea in turn loses its swell inside the ice, shows the submerged feet and mirror images of the floes and freezes over between them. `freeze` runs from loose floes (0) over grease ice, thin dark ice and pancakes to one sheet (1). `melt` is a second number for the season: it rounds the floes, opens ponds and breaks the new ice along cracks, so the way down looks different from the way up. The picture depends on the time and these two numbers only. Contact between floes is solved from the drift at that instant and keeps no history. Pass the camera to skip pieces that cannot be seen. Pass the sea's `swell: { period, heading }` and the floes answer it a little late, so it washes over their rims. `pack.landmarks` lists the raised slabs with their place and height.
+
+```js
+import { createOpenSea } from 'wateryjs/offshore'
+import { createPackIce } from 'wateryjs/ice'
+
+const sea = await createOpenSea({ renderer, ice: true, physicsGrid: 64 })
+const pack = await createPackIce({ renderer, sea, extent: [300, 240], position: [0, -90],
+  concentration: 0.82, thickness: 1.9, size: 19 })
+scene.add(sea.object, pack.object)
+// Each frame, after the camera has moved.
+sea.update(camera, t)
+pack.update(t, { freeze: 0.4, melt: 0, camera })
+const { covered, top, bottom, nx, ny, nz, floe } = pack.query(x, z)
+```
+
+By default the open water lies towards +Z, 30 m inside the extent. `edge: { heading, offset, waviness }` moves that border, `edge: false` fills the extent. Beyond the extent the sea shader repeats the pattern without solids. Queries cover the floes, not pancakes, brash or ridge blocks. Do not combine pack ice with `sea.rebase`.
+
 For the ship and skiff, `advance(t)` runs a fixed number of ticks. A rewind restarts deterministic replay, including the ship's initial settling interval. The default `maxSteps` is 36,000 per call. Checkpoint external controls separately if they change with time. For the independent beach solver use `primeAt(t)` for a long seek. Its normal replay limit is 16,384 steps. The ocean, swash and lagoon keep render data on the GPU where supported. Explicit asynchronous measurements can require readback. The ocean's cropped pressure grid omits short wavelengths and reports its RMS estimate.
 
 ## Optical controls and budgets
@@ -264,6 +319,32 @@ A 512-pixel air probe uses six atlas tiles, about 22 MiB with HDR colour, mipmap
 - Contact limits: the analytic head and Kelvin wake do not feed back into the solver. Without half-float targets or a current map the momentum map is skipped and only the CPU estimate remains (`stats.contact.mode`). The static survey is withheld where a refracted ray can reach a registered hull before it passes beneath its draught (miss distance of the hull axis from the ray's horizontal track), but not for other moving objects. A sphere is the only modelled hull shape.
 - `water.weather(weatherState)` reads AllWeatherJS wind energy, rain, sun, sunlight, tint and horizon. Supply the returned state from the host update, and the same elapsed seconds to the water renderer. Wind changes energy at the precomputed spectrum heading. No weather library is imported by WateryJS. For spatial variation attach a `createWaterWeather` field. A sheet using a bank or runout, and a creek using the drift atlas, can occupy the same sample slot. Check `water.stats.localWeather` to see whether local forcing is active.
 - `water.stats` reports backend, atlas bytes, simulation dimensions and step count, internal target size, mirror activity and frame time coordinate. For frame cost use actual GPU timestamps, as in `tools/bench.mjs`.
+
+### Standing time and hanging drops
+
+A picture is a function of the seconds you pass, never of the frames drawn. Hold the clock at `t`, or advance it at a hundredth of its speed, and the fall stands or creeps: sheet, pool, rings, spray, mist and light. Move only the camera. Call `water.render(scene, camera, t)` each frame as before, pass the same `t` to `spray.update`, and leave `dt` out of everything the scene itself animates. The local wave solver steps at 60 Hz of host time, so ripples from `disturb()` hold between two ticks of a very slow clock. After a jump it starts calm. Disturbances from before the jump do not return.
+
+`createDropletCloud({renderer, cascade, count, seed})` hangs up to 300,000 single drops in the air around the fall. Each follows its own ballistic flight off the sheet or the landing line, computed in the vertex stage. They leave in bursts: crowns at the foot, threads off the lip that pinch into beads, a little dust, and empty air between. Near drops show the scene behind them upside down, far ones are faint points that burn only against the sun. They cast no shadow, and nothing is uploaded per frame. `size` scales them, `count` can be lowered at any time.
+
+```js
+const cloud = createDropletCloud({ renderer, cascade, count: 100000, seed: 6138 })
+await water.setSplash(cloud)
+// Time stands, the camera flies.
+water.render(scene, camera, 4.3)
+```
+
+### A fall that freezes
+
+`createCascadeIce({renderer, cascade, seed, bulk, icicles, snow, ...look})` builds the solid twin of a cascade: fused columns on the streamlines of the water, splash cones, a shelf and a lid on the pool. Add `object` to the host scene. `set({freeze, wet, seconds})` moves the water and the solid together from 0 (liquid) to 1 (standing ice). Edges and thin places go first, the last strands run until about 0.8, the pool near the fall closes last. Lower the value to melt, with `wet` for the sheen. Spray, rings and foam end where their source is frozen. The picture depends on time and freeze alone. The mesh is built once and grows in the vertex stage, and only the frozen part is drawn. The build is cut into short tasks, so a running host can start it without `await` and add the object later. `set` returns true when the level changed: refresh a cached shadow map then. Without it, `cascade.setFreeze(value)` stops the water only. At 0 the tables and the second shader are never built.
+
+```js
+const ice = await createCascadeIce({ renderer, cascade, seed: 6138 })
+scene.add(ice.object)
+if (ice.set({ freeze: .5, seconds: t })) renderer.shadowMap.needsUpdate = true
+water.render(scene, camera, t)
+```
+
+The lab shows it with `?scene=falls&study=frost` (`view=front`, `arc`, `foot` or `lip`). `freeze=` holds one level and `speed=` slows the water for stills.
 
 ## Shore level and slow memory
 
