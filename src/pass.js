@@ -123,6 +123,12 @@ float waLastVisible(vec3 origin,vec3 ray,float distanceLimit){
   vec2 edge=min(nearEdge,farEdge);
   return clamp(min(edge.x,edge.y),.0,distanceLimit);
 }
+// Past the frame the outermost texels carry on for a while: a bank does not
+// end where the picture does, and a pale strip of sky along its edge shows.
+float waPast(vec2 q){
+  vec2 k=max(-q,q-vec2(1.));
+  return max(.0,max(k.x,k.y));
+}
 // Resolve only geometry above the plane. Misses and occluded samples
 // fade to the host's environment rather than picking up the river bed.
 vec4 waTrace(vec3 origin,vec3 ray,float travel,float waterLevel){
@@ -130,34 +136,43 @@ vec4 waTrace(vec3 origin,vec3 ray,float travel,float waterLevel){
   if(eyeRay.z>.55||ray.y<.012||waOpt.x<.5)return vec4(0.);
   float d=.057+.006*travel;
   float last=.005;
+  vec2 rim=waClip.zw*.5;
   for(int j=0;j<13;j++){
     vec3 p=origin+ray*d;
     vec2 q=waProject(p);
-    bool clipped=min(min(q.x,q.y),min(1.-q.x,1.-q.y))<=.0;
-    if(clipped){
-      d=waLastVisible(origin,ray,d);
-      if(d<=last)break;
-      q=waProject(origin+ray*d);
-    }
+    float past=waPast(q);
+    if(past>.45)break;
+    q=clamp(q,rim,vec2(1.)-rim);
     float z=waDistance(q);
     float gap=travel-eyeRay.z*d-z;
     if(gap>0.&&z<waClip.y*.996){
       float a=last;
       float b=d;
-      for(int k=0;k<4;k++){
+      // The march doubles its stride about every other step, so a far
+      // bracket is metres long. Stop too early and the rest of it decides,
+      // pixel by pixel, between a hit and a miss.
+      for(int k=0;k<9;k++){
         float mid=.5*(a+b);
-        vec2 uv=waProject(origin+ray*mid);
+        vec2 uv=clamp(waProject(origin+ray*mid),rim,vec2(1.)-rim);
         if(travel-eyeRay.z*mid>waDistance(uv))b=mid;
         else a=mid;
       }
       vec2 uv=waProject(origin+ray*b);
+      past=waPast(uv);
+      uv=clamp(uv,rim,vec2(1.)-rim);
       float depth=waDistance(uv);
       float actual=waEye.y+waView(uv).y*depth-waterLevel;
       float error=abs(travel-eyeRay.z*b-depth);
+      // Depth texels are point samples. A receiver seen edge-on, such as the
+      // underside of a slab, climbs by more than the tolerance from one
+      // texel to the next. Its smaller one-sided step is that slope; at a
+      // silhouette, where the ray passes behind, it stays small.
+      float above=abs(waDistance(uv+vec2(.0,waClip.w))-depth);
+      float below=abs(waDistance(uv-vec2(.0,waClip.w))-depth);
+      error=max(.0,error-2.*min(above,below));
       float ok=(1.-smoothstep(.064,.39+.075*b,error))*smoothstep(-.004,.027,actual);
-      return vec4(read_waColour(uv,0.).rgb,ok*waMargin(uv));
+      return vec4(read_waColour(uv,0.).rgb,ok*(1.-smoothstep(.08,.45,past)));
     }
-    if(clipped)break;
     last=d;
     d=1.47*d+.037;
   }
@@ -238,9 +253,9 @@ vec4 waInterface(vec3 start,vec3 sight){
 // The measured colour stays with the host. Extend only the light path.
 vec4 waFloorHit(vec3 origin,vec3 ray,vec3 base,vec4 box,vec4 plane,vec4 stream,float depth){
   float floorY=waEye.w+plane.x-depth;
-  float error=abs(base.y-floorY-dot(base.xz-box.xy,plane.yz));
+  float error=base.y-floorY-dot(base.xz-box.xy,plane.yz);
   float drop=dot(ray.xz,plane.yz)-ray.y;
-  if(depth<=.0||error>.026||drop<.1)return vec4(.0);
+  if(depth<=.0||error<-.026||drop<.1)return vec4(.0);
   float span=(origin.y-floorY-dot(origin.xz-box.xy,plane.yz))/drop;
   if(span<=.0||span>7.)return vec4(.0);
   vec3 hit=origin+ray*span;
@@ -248,7 +263,12 @@ vec4 waFloorHit(vec3 origin,vec3 ray,vec3 base,vec4 box,vec4 plane,vec4 stream,f
   vec2 p=vec2(stream.z*rel.x+stream.w*rel.y,stream.z*rel.y-stream.w*rel.x)*box.zw;
   float radius=max(abs(p.x),abs(p.y));
   if(plane.w>.5)radius=dot(p,p);
-  return vec4(hit,(1.-smoothstep(.004,.026,error))*(1.-smoothstep(.94,1.,radius)));
+  // A low view meets the side of a pier long before the bed behind it. The
+  // refracted ray dives steeper and often lands short of that wall: both
+  // sides of the pier's edge then look at one and the same floor.
+  float spare=length(base.xz-origin.xz)-span*length(ray.xz);
+  float agree=max(1.-smoothstep(.004,.026,abs(error)),smoothstep(.0,.5,spare));
+  return vec4(hit,agree*(1.-smoothstep(.94,1.,radius)));
 }
 float waMud(vec2 p,vec2 flow,vec4 hit,vec4 lift){
   if(hit.z<.0||lift.w<=.0)return 0.;
@@ -989,7 +1009,11 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     float fill=floorHit.w*(1.-lightingTrust);
     receiver=mix(receiver,floorHit.xyz,fill);
     path=mix(path,length(floorHit.xyz-at),fill);
-    floorLight+=fill;
+    // Nobody has seen that spot of the bed: the pixel's own colour, far from it,
+    // belongs to a pier or a shadow behind it and would print their outline on the water.
+    // Grey stone under this sky and sun holds for the whole reservoir.
+    float strange=smoothstep(.3,1.1,length(base-floorHit.xyz));
+    bed=mix(bed,waSky.rgb*.12+waLight.xyz*.07,.9*fill*strange);
   }
   // Occluders shade the glint and the sunlit upper water column here.
   float openAt=1.;
