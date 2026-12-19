@@ -130,6 +130,18 @@ float waPast(vec2 q){
   vec2 k=max(-q,q-vec2(1.));
   return max(.0,max(k.x,k.y));
 }
+// Share of a step across the screen that still shows something solid.
+float waSkyline(vec2 uv,vec2 way){
+  float a=.0;
+  float b=1.;
+  if(waDistance(clamp(uv+way,waClip.zw*.5,vec2(1.)-waClip.zw*.5))<waClip.y*.996)return 1.;
+  for(int k=0;k<4;k++){
+    float mid=.5*(a+b);
+    if(waDistance(clamp(uv+way*mid,waClip.zw*.5,vec2(1.)-waClip.zw*.5))<waClip.y*.996)a=mid;
+    else b=mid;
+  }
+  return .5*(a+b);
+}
 // Resolve only geometry above the plane. Misses and occluded samples
 // fade to the host's environment rather than picking up the river bed.
 vec4 waTrace(vec3 origin,vec3 ray,float travel,float waterLevel){
@@ -172,7 +184,20 @@ vec4 waTrace(vec3 origin,vec3 ray,float travel,float waterLevel){
       float below=abs(waDistance(uv-vec2(.0,waClip.w))-depth);
       error=max(.0,error-2.*min(above,below));
       float ok=(1.-smoothstep(.064,.39+.075*b,error))*smoothstep(-.004,.027,actual);
-      return vec4(read_waColour(uv,0.).rgb,ok*(1.-smoothstep(.08,.45,past)));
+      if(ok<=.0)return vec4(.0);
+      // Ripples too fine for the normal spread the mirrored ray. Its print on
+      // the receiver grows with the way back: crisp at a wall's foot, soft
+      // towards its top. Look for the skyline to either side and above.
+      vec2 blur=min(vec2(.6,1.)*waLens.xy*(.05*b/max(.1,depth)),vec2(.03,.05));
+      float open=min(waSkyline(uv,vec2(blur.x,.0)),waSkyline(uv,vec2(-blur.x,.0)));
+      open=min(open,waSkyline(uv,vec2(.0,blur.y)));
+      ok*=smoothstep(.0,1.,open);
+      vec2 side=blur*.45*open;
+      vec3 c=.4*read_waColour(uv,0.).rgb;
+      c+=.2*read_waColour(clamp(uv+vec2(side.x,.0),rim,vec2(1.)-rim),0.).rgb;
+      c+=.2*read_waColour(clamp(uv-vec2(side.x,.0),rim,vec2(1.)-rim),0.).rgb;
+      c+=.2*read_waColour(clamp(uv+vec2(.0,side.y),rim,vec2(1.)-rim),0.).rgb;
+      return vec4(c,ok*(1.-smoothstep(.08,.45,past)));
     }
     last=d;
     d=1.47*d+.037;
@@ -352,7 +377,7 @@ vec4 waHull(vec2 p,vec4 body,vec4 pace,float width){
   return vec4(-n*(climb-ripple),stock,seal)*immersion;
 }
 // Deep-water ship waves behind a hull, metres. Transverse crests with
-// k = g/U², curved by stationary phase, inside the 19.5° Kelvin wedge and
+// k = g/UÂ², curved by stationary phase, inside the 19.5Â° Kelvin wedge and
 // damped with distance. The 3.4 cm shallow-water grid cannot carry them.
 float wcKelvin(vec2 p,vec4 body,vec4 pace){
   float speed=length(pace.xy);
@@ -955,7 +980,9 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   float path=depth/max(.37,-down.y);
   vec4 seen=waRefract(at,down,level,path,range-z);
   vec2 bent=seen.xy;
-  float trust=seen.w*smoothstep(.0,.052,raw);
+  // That search looks for a bed below the level. Behind a falling sheet it
+  // would cut whatever stands there off at the height of the film.
+  float trust=seen.w*smoothstep(.0,.052,raw)*(1.-falling);
   vec3 receiver=base;
   float hitDepth=depth;
   float extent=.0;
@@ -1138,7 +1165,19 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   lit=mix(lit,waSky.rgb*.43+reflection*.48,clamp(rainRim*.26,.0,.41)*shore);
   if(falling>.0){
     vec3 stream=mix(waTone.rgb*(.69+atomized),reflection,.095+.14*veilNoise);
-    vec3 behind=read_waColour(bent,0.).rgb;
+    // A thin film only shifts what stands behind it.
+    vec2 through=clamp(uv+(transpose(waFrame)*(normal-up)).xy*waLens.xy*(.06/max(.2,range)),waClip.zw*.5,vec2(1.)-waClip.zw*.5);
+    if(waDistance(through)<range)through=uv;
+    vec3 behind=read_waColour(through,0.).rgb;
+    // The opaque layer knows no pool. Looking down through a fraying end one
+    // sees its surface, not the dry ground below it.
+    float pool=(waPlume.z-start.y)/min(-.00001,sight.y);
+    float over=step(sight.y,-.00001)*step(range,pool)*step(.0001,waPlume.w)*smoothstep(.0,.04,z-pool);
+    if(over>.0){
+      vec3 mirrored=mix(waTone.rgb*1.1+waSky.rgb*.09,waSkyLight(reflect(view,vec3(.0,1.,.0)),2.),(.4*waFresnel(clamp(-view.y,.0,1.))));
+      behind=mix(behind,mirrored,over);
+      opaque=mix(opaque,mirrored,over);
+    }
     float voidSide=1.-smoothstep(.42,.93,abs(up.y));
     float gauge=mix(.32,.68,voidSide);
     // At grazing angles a stream sees the dark, turbulent underside

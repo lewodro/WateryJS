@@ -198,7 +198,7 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     }
     return sheetGrid(native,{name:'fall',columns,rows,prepare,noise:noise.lattice,raw:true,
       control:gridTable(data,columns,2),rail:gridTable(approach,columns,headRows),
-      code:plungeKernel({local,headRows,level,stage:spill.stage,flow:spill.analyticFlow})})
+      code:plungeKernel({local,headRows,width,level,stage:spill.stage,flow:spill.analyticFlow})})
   }
   // Evaluate the same vertex for the CPU mesh and for isolated hit tests.
   // The optional last four components are velocity and vertical thickness.
@@ -232,11 +232,17 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     data[k+2]=p.z+.013*f*fine
     // A signed wet margin is required on the few millimetres of a
     // fragmenting jet. Reserve the low part of B for partial coverage.
-    const cover=ramp(.0,.028,src.head)*ramp(-.008,.021,remaining)
+    // Past the last neighbour a fall frays: strands at its ends let go one by
+    // one on the way down. They keep their launch time, so the tear falls too.
+    const end=width*Math.min(i,columns-1-i)/(columns-1)
+    const hem=end+.012-Math.sqrt(f)*(.03+.2*sat(.42+.45*noise(.4*x+31,2.1*time)+.8*noise(7*x,8.3*time+7)))
+    const cover=ramp(.0,.028,src.head)*ramp(-.008,.021,remaining)*ramp(.0,.07,hem)
     const air=sat((.14+.26*f+.34*f*f+.39*src.churn+.18*fine+.13*(1-ramp(.01,.048,p.thickness)))*ramp(.02,.36,f))
     data[k+3]=.37*cover+.63*air*ramp(.68,1,cover)
     data[k+4]=.15+.62*age
-    data[k+5]=Math.min(src.head-.003,p.thickness-.0019*f*f)
+    // Open the film where its cover is spent. Left in place it would hide the
+    // pool behind it and show the dry ground.
+    data[k+5]=Math.min(src.head-.003,p.thickness-.0019*f*f,.05*(cover-.22))
     if(probe){
       data[k+6]=p.vx;data[k+7]=p.vy;data[k+8]=p.vz
       // Convert the cross-section perpendicular to the trajectory to

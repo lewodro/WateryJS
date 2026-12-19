@@ -13,6 +13,7 @@ import { currentMap, stoneCurrent, sampleCurrent, shoreField, shoreStages, basin
 import { stoneHead } from '../src/stone-head.js'
 import { mineral } from './mineral.js'
 import { eveningSun, farShore, horizon } from './horizon.js'
+import { unfold } from './unfold.js'
 import { random, ridge, smooth, turn } from './seed.js'
 
 // Small static occluders still have contact in the shade. Only one
@@ -143,7 +144,7 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
     for (let i = 0; i < position.count; i++) {
       const x = position.getX(i), z = position.getZ(i), h = bed(x, z)
       position.setY(i, h + lift - (lower && under(x, z) ? 0.12 : 0))
-      uv.setXY(i, x / 1.42, (z-(falls?.94*h:0))/1.42)
+      uv.setXY(i, x / 1.42, z / 1.42)
       uv1.push(x/aoSize + 0.5,z/aoSize + 0.5)
       // A baked dark strip marks the fixed waterline of the ordinary scene.
       // With a moving level the shore memory darkens the ground instead.
@@ -161,6 +162,8 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
         tint.push(l, l * .992, l * .97)
       } else tint.push(v * (0.81 - 0.61 * b), v * (0.7 - 0.48 * b), v * (0.48 - 0.4 * b))
     }
+    // The study's two grids share one plain chart.
+    if (!study) uv.copyArray(unfold(position, 225, 289, 1.42))
     geometry.computeVertexNormals()
     geometry.setAttribute('color', new Float32BufferAttribute(tint,3))
     geometry.setAttribute('uv1', new Float32BufferAttribute(uv1,2))

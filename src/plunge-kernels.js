@@ -88,7 +88,7 @@ function poolBody(local,start,lanes,width){
 }
 
 // Approach rows then the ballistic curtain, released at t-age.
-function fallBody(local,headRows,level){
+function fallBody(local,headRows,level,width){
   const H=headRows,L=lit(level)
   return `
   let a:vec4f=LOAD(control,i,0);
@@ -124,12 +124,15 @@ function fallBody(local,headRows,level){
   let py:f32=sill+depth+age*(vy-.5*9.81*age);
   let fine:f32=plungeNoise(vec2f(x*22.2+1.5*age,8.2*time),grain);
   let remaining:f32=thick-.001-f*f*(.0028+.009*(.5+.5*fine));
+  // The ends fray, strand by strand. Same terms as the CPU twin.
+  let end:f32=${lit(width)}*min(f32(i),clock.y*.5-1.-f32(i))/(clock.y*.5-1.);
+  let hem:f32=end+.012-sqrt(f)*(.03+.2*clamp(.42+.45*plungeNoise(vec2f(.4*x+31.,2.1*time),grain)+.8*plungeNoise(vec2f(7.*x,8.3*time+7.),grain),.0,1.));
+  let cover:f32=smoothstep(.0,.028,headroom)*smoothstep(-.008,.021,remaining)*smoothstep(.0,.07,hem);
   // Signed wet margin: negative where the fragmenting jet has torn open.
   if(id.x!=2*i){
     let chord:f32=depth*u/vz;
-    return vec4f(.15+.62*age,min(headroom-.003,thick-.0019*f*f),chord,min(py,up+.032)-chord-(${L}));
+    return vec4f(.15+.62*age,min(min(headroom-.003,thick-.0019*f*f),.05*(cover-.22)),chord,min(py,up+.032)-chord-(${L}));
   }
-  let cover:f32=smoothstep(.0,.028,headroom)*smoothstep(-.008,.021,remaining);
   let air:f32=clamp((.14+.26*f+.34*f*f+.39*churn+.18*fine+.13*(1.-smoothstep(.01,.048,thick)))*smoothstep(.02,.36,f),.0,1.);
   return vec4f(x+age*vx+f*.007*fine,min(py,up+.032),a.y+age*vz+.013*f*fine,.37*cover+.63*air*smoothstep(.68,1.,cover));`
 }
@@ -159,7 +162,7 @@ export function plungeKernel({pool=false,local=false,headRows,start=-1.62,level=
 fn sheetVertex(uv0:vec2f,clock:vec4f,control: texture_2d<f32>,rail: texture_2d<f32>,grain: texture_2d<f32>)->vec4f{
   let id:vec2i=vec2i(uv0*clock.yz);
   let i:i32=id.x/2;
-  let t:f32=clock.x;${pool?poolBody(local,start,lanes,width):fallBody(local,headRows,level)}
+  let t:f32=clock.x;${pool?poolBody(local,start,lanes,width):fallBody(local,headRows,level,width)}
 }`
   // Hardware bilinear filtering quantises sub-texel coordinates enough
   // to change coverage at very thin tips. Match the CPU interpolation.
