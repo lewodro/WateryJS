@@ -1,5 +1,5 @@
 import { lit } from '../offshore/dialect.js'
-import { wetting } from './solver.js'
+import { sweep, wetting } from './solver.js'
 
 // WGSL counterpart of solver.js: one fixed step split into four passes
 // (momentum → limitFlux → continuity → evolve), plus pack after a batch.
@@ -34,6 +34,7 @@ const VMAX: f32 = ${f(vmax)};
 const BREAKING: f32 = ${f(breaking)};
 const STIR: f32 = ${f(stir)};
 const SPREADING: f32 = ${f(roller * dt * inv)};
+const SWEEP: f32 = ${f(sweep)};
 const SETTLE: f32 = ${f(settle)};
 const DECAY_WET: f32 = ${f(Math.exp(-dt / foamLife))};
 const DECAY_DRY: f32 = ${f(Math.exp(-dt / strandLife))};
@@ -83,10 +84,11 @@ fn drag(v0: f32, side: f32, hf: f32) -> f32 {
 }
 
 // Spread of a bore by the turbulence of its roller, see eddy() in solver.js.
-fn eddy(v: f32, behind: f32, beyond: f32, wetBack: bool, wetOn: bool) -> f32 {
-  let back = select(v, behind, wetBack);
-  let on = select(v, beyond, wetOn);
-  return min(0.2, SPREADING * max(0.0, back - on)) * (back - 2.0 * v + on);
+fn eddy(v: f32, behind: f32, beyond: f32, hBack: f32, hOn: f32, hf: f32) -> f32 {
+  let back = select(v, behind, hBack > DRY);
+  let on = select(v, beyond, hOn > DRY);
+  let pull = 1.0 - SWEEP * max(vec2f(0.0), 1.0 - vec2f(hBack, hOn) / hf);
+  return min(0.2, SPREADING * max(0.0, back - on)) * (pull.x * (back - v) + pull.y * (on - v));
 }
 
 // Interior west face of cell (i,j), i > 0. Returns (u, face depth).
@@ -110,7 +112,7 @@ fn xFace(i: u32, j: u32) -> vec2f {
     adv += wa * (uFace(i, j + 1u) - uf);
   }
   let v = uf - K0 * (G * (eR - eL) + adv)
-    + eddy(uf, uFace(i - 1u, j), uFace(i + 1u, j), previous[kL].flow.x > DRY && i > 1u, previous[kR].flow.x > DRY && i < NX - 1u);
+    + eddy(uf, uFace(i - 1u, j), uFace(i + 1u, j), select(0.0, previous[kL].flow.x, i > 1u), select(0.0, previous[kR].flow.x, i < NX - 1u), hf);
   return vec2f(drag(v, wa, hf), hf);
 }
 
@@ -134,7 +136,7 @@ fn zFace(i: u32, j: u32) -> vec2f {
     adv += ua * (wFace(i + 1u, j) - wf);
   }
   let v = wf - K0 * (G * (eN - eS) + adv)
-    + eddy(wf, wFace(i, j - 1u), wFace(i, j + 1u), previous[kS].flow.x > DRY, previous[kN].flow.x > DRY && j < NZ - 1u);
+    + eddy(wf, wFace(i, j - 1u), wFace(i, j + 1u), previous[kS].flow.x, select(0.0, previous[kN].flow.x, j < NZ - 1u), hf);
   return vec2f(drag(v, ua, hf), hf);
 }
 

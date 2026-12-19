@@ -18,7 +18,7 @@ function axis(lo, hi, step, outerLo, outerHi, growth) {
 }
 
 // Fine sand grain: albedo speckle and a matching normal map, 0.55 m tile.
-function grainTextures(seed, size = 512) {
+export function grainTextures(seed, size = 512) {
   const height = new Float32Array(size * size), albedo = new Uint8Array(size * size * 4), normal = new Uint8Array(size * size * 4)
   const wrap = v => (v + size) % size
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {

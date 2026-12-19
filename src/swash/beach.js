@@ -110,7 +110,12 @@ export function createBeach({ seed = 0, level = 0 } = {}) {
     // Low bars and troughs off the step. Waves run faster over the deeper
     // water, so a bore arrives in lobes instead of along a ruler.
     const bars = smooth(-5.5, -3.6, z) * (1 - smooth(-.9, 0, z)) * (1 - smooth(3, 3.9, Math.abs(x)))
-    if (bars > 0) y += .042 * bars * (Math.sin(2.75 * x + .9 + .5 * Math.sin(.9 * z)) + .65 * Math.sin(4.3 * x + 2.2 - .3 * z))
+    if (bars > 0) {
+      const bar = Math.sin(2.75 * x + .9 + .5 * Math.sin(.9 * z)) + .65 * Math.sin(4.3 * x + 2.2 - .3 * z)
+      // Towards the right point the troughs are scoured deeper. The bars stay
+      // low there, or their backs would dry out as mounds of sand.
+      y += .042 * bars * (bar < 0 ? bar * (1 + 2 * smooth(-.4, .6, x)) : bar)
+    }
     const scours = fbm(seed + 5, x * .55, z * .55, 3) - .5
     y += scours*.066*smooth(-3, 1, z)
     y += (fbm(seed + 45, x*2.7 + scours, z*1.52, 4) - .5) * .028 * smooth(-1,1.8,z)

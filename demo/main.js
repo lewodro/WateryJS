@@ -118,7 +118,7 @@ async function start() {
     const next = new T.Scene()
     const terrain = Object.hasOwn(studies, studying ?? '') ? studies[studying].terrain : undefined
     const discharge=params.get('flow')??(studying==='plunge'?'cycle':'normal')
-    const landscape = name==='shore' ? shore(next,seed,neutral) : creek(next,name,seed,!params.has('lean') && params.get('shedding')!=='0',{...terrain,neutral,discharge})
+    const landscape = name==='shore' ? shore(next,seed) : creek(next,name,seed,!params.has('lean') && params.get('shedding')!=='0',{...terrain,neutral,discharge})
     // Keep rendering the old site until the new storage texture is ready.
     // A later click can supersede an in-flight compute pipeline.
     if(water&&landscape.settings.sheet?.prepareRunout){
