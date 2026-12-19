@@ -236,20 +236,24 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     // one on the way down. They keep their launch time, so the tear falls too.
     const end=width*Math.min(i,columns-1-i)/(columns-1)
     const hem=end+.012-Math.sqrt(f)*(.03+.2*sat(.42+.45*noise(.4*x+31,2.1*time)+.8*noise(7*x,8.3*time+7)))
-    const cover=ramp(.0,.028,src.head)*ramp(-.008,.021,remaining)*ramp(.0,.07,hem)
+    // Where the crest just parts the fall, it still sheds single threads and
+    // torn spray. They come and go at the lip and fall like the rest.
+    const thread=ramp(.46,.8,.5+.55*noise(17*x,2.6*time+9)+.35*noise(6.3*x+5,1.1*time))
+    const drip=ramp(-.16,-.05,src.head)*ramp(.0,.12,f)*(.27+.6*thread)*ramp(.25,.55,end)
+    const cover=Math.max(ramp(.0,.028,src.head)*ramp(-.008,.021,remaining)*ramp(.0,.07,hem),drip)
     const air=sat((.14+.26*f+.34*f*f+.39*src.churn+.18*fine+.13*(1-ramp(.01,.048,p.thickness)))*ramp(.02,.36,f))
     data[k+3]=.37*cover+.63*air*ramp(.68,1,cover)
     data[k+4]=.15+.62*age
     // Open the film where its cover is spent. Left in place it would hide the
     // pool behind it and show the dry ground.
-    data[k+5]=Math.min(src.head-.003,p.thickness-.0019*f*f,.05*(cover-.22))
+    data[k+5]=Math.max(Math.min(src.head-.003,p.thickness-.0019*f*f,.05*(cover-.22)),.05*(drip-.22))
     if(probe){
       data[k+6]=p.vx;data[k+7]=p.vy;data[k+8]=p.vz
       // Convert the cross-section perpendicular to the trajectory to
       // a vertical chord. q is discharge per unit width.
-      data[k+9]=src.q/p.vz
+      data[k+9]=Math.max(src.q/p.vz,.004*drip)
     }else{
-      data[k+6]=src.q/p.vz
+      data[k+6]=Math.max(src.q/p.vz,.004*drip)
       data[k+7]=data[k+1]-data[k+6]-receiver
     }
     return Number(f>.65&&remaining<=0&&src.head>.005)

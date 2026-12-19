@@ -127,11 +127,13 @@ function fallBody(local,headRows,level,width){
   // The ends fray, strand by strand. Same terms as the CPU twin.
   let end:f32=${lit(width)}*min(f32(i),clock.y*.5-1.-f32(i))/(clock.y*.5-1.);
   let hem:f32=end+.012-sqrt(f)*(.03+.2*clamp(.42+.45*plungeNoise(vec2f(.4*x+31.,2.1*time),grain)+.8*plungeNoise(vec2f(7.*x,8.3*time+7.),grain),.0,1.));
-  let cover:f32=smoothstep(.0,.028,headroom)*smoothstep(-.008,.021,remaining)*smoothstep(.0,.07,hem);
+  let thread:f32=smoothstep(.46,.8,.5+.55*plungeNoise(vec2f(17.*x,2.6*time+9.),grain)+.35*plungeNoise(vec2f(6.3*x+5.,1.1*time),grain));
+  let drip:f32=smoothstep(-.16,-.05,headroom)*smoothstep(.0,.12,f)*(.27+.6*thread)*smoothstep(.25,.55,end);
+  let cover:f32=max(smoothstep(.0,.028,headroom)*smoothstep(-.008,.021,remaining)*smoothstep(.0,.07,hem),drip);
   // Signed wet margin: negative where the fragmenting jet has torn open.
   if(id.x!=2*i){
-    let chord:f32=depth*u/vz;
-    return vec4f(.15+.62*age,min(min(headroom-.003,thick-.0019*f*f),.05*(cover-.22)),chord,min(py,up+.032)-chord-(${L}));
+    let chord:f32=max(depth*u/vz,.004*drip);
+    return vec4f(.15+.62*age,max(min(min(headroom-.003,thick-.0019*f*f),.05*(cover-.22)),.05*(drip-.22)),chord,min(py,up+.032)-chord-(${L}));
   }
   let air:f32=clamp((.14+.26*f+.34*f*f+.39*churn+.18*fine+.13*(1.-smoothstep(.01,.048,thick)))*smoothstep(.02,.36,f),.0,1.);
   return vec4f(x+age*vx+f*.007*fine,min(py,up+.032),a.y+age*vz+.013*f*fine,.37*cover+.63*air*smoothstep(.68,1.,cover));`

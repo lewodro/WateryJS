@@ -27,8 +27,8 @@ export async function build({r,scene,camera,params=new URLSearchParams(),seed=61
   // Clear late morning over wooded hills. The pool mirrors the same sky.
   const {map,sky}=horizon(scene,'slate',1.05)
   const water=await createWater({renderer:r,seed,environment:map,horizon:[.5,.72,.88],sunlight:[1,.9,.72],network,weatherField,sheet,crossing:.16,
-    sun:[.37,.79,-.49],density:.49,tint:[.008,.125,.135],wind:.32,intensity:1.4,waves:.94,
-    causticSpeed:.18,caustics:1.21,backend:params.get('bake')||'auto'})
+    sun:[.37,.79,-.49],density:.34,tint:[.008,.125,.135],wind:.32,intensity:1.4,waves:.36,
+    causticSpeed:.18,caustics:.62,backend:params.get('bake')||'auto'})
   const geom=new BoxGeometry(),concrete=new MeshStandardMaterial({color:0x99938a,roughness:.71}),
     dark=new MeshStandardMaterial({color:0x645f57,roughness:.84})
   function solid(x,y,z,w,h,d,m=concrete){

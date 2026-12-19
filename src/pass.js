@@ -186,9 +186,9 @@ vec4 waTrace(vec3 origin,vec3 ray,float travel,float waterLevel){
       float ok=(1.-smoothstep(.064,.39+.075*b,error))*smoothstep(-.004,.027,actual);
       if(ok<=.0)return vec4(.0);
       // Ripples too fine for the normal spread the mirrored ray. Its print on
-      // the receiver grows with the way back: crisp at a wall's foot, soft
+      // the receiver grows with the way back, mostly upright: crisp at a wall's foot, soft
       // towards its top. Look for the skyline to either side and above.
-      vec2 blur=min(vec2(.6,1.)*waLens.xy*(.05*b/max(.1,depth)),vec2(.03,.05));
+      vec2 blur=min(vec2(.15,1.)*waLens.xy*(.05*b/max(.1,depth)),vec2(.03,.05));
       float open=min(waSkyline(uv,vec2(blur.x,.0)),waSkyline(uv,vec2(-blur.x,.0)));
       open=min(open,waSkyline(uv,vec2(.0,blur.y)));
       ok*=smoothstep(.0,1.,open);
@@ -203,6 +203,26 @@ vec4 waTrace(vec3 origin,vec3 ray,float travel,float waterLevel){
     d=1.47*d+.037;
   }
   return vec4(0.);
+}
+// Slope of the rings a fall sends out over a still pool. Five places along
+// its foot beat on their own slow clocks. Short waves die first, so the water
+// is busy beside the foam, then regular, then a mirror.
+vec2 waFallRings(vec2 p,float width){
+  vec2 sum=vec2(.0);
+  float mid=.5*(waPlumeBox.x+waPlumeBox.y);
+  // The clock wraps after 100 s. Whole turns per wrap keep the rings running.
+  float turn=.0628318531*waClock.x;
+  for(int j=0;j<5;j++){
+    float n=float(j);
+    vec2 d=p-vec2(waPlume.x+3.5*waPlume.y+waSurge.w*(.2*n-.4+.05*sin(2.4*n)),mid+.07*sin(4.1*n));
+    float r=max(.05,length(d));
+    float k=29.+4.3*sin(1.9*n+.6);
+    float beat=.6+.4*sin(1.7*r-(13.+2.*n)*turn+2.3*n);
+    float a=cos(k*r-271.*turn+2.6*n)*exp(-.8*r)*beat*(1.-smoothstep(.04,.11,width));
+    a+=.8*cos(1.75*k*r-366.*turn+1.3*n)*exp(-1.7*r)*beat*(1.-smoothstep(.02,.06,width));
+    sum+=d/r*a;
+  }
+  return sum;
 }
 float waFresnel(float incident){
   float t=sqrt(1.-(1.-incident*incident)*.56278136);
@@ -826,7 +846,12 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
         aeration=max(.0,(aeration-.37)/.63);
         curtain=smoothstep(-.04,.134,travel);
         materialPoint=mix(p,vec2(p.x,1.92*travel-.20),smoothstep(-.16,.0,travel));
-      }else poolFilm=1.;
+      }else{
+        poolFilm=1.;
+        // This surface dips in and out of the still pool it stands in. Level
+        // it where they cross, or every crossing draws the edge of a lens.
+        if(waReservoirDepth.x>.0)up=normalize(mix(vec3(.0,1.,.0),up,smoothstep(.0,.045,at.y-waPlume.z)));
+      }
     }else if(waChart.x<2.5){
       curl=1.;
       materialPoint=vec2(p.x,waChart.w>1.5?materialUV:materialUV*10.-7.);
@@ -949,6 +974,7 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     }
     slope+=rings;
   }
+  if(waReservoirDepth.x>.0&&waPlume.w>.001&&falling<.001&&abs(at.y-waPlume.z)<.4)slope+=.44*waFallRings(p,width);
   slope+=response;
   vec4 hull=vec4(.0);
   if(waTouch.x>.5)hull=waHullResponse(p,width);
@@ -1046,7 +1072,8 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     // belongs to a pier or a shadow behind it and would print their outline on the water.
     // Grey stone under this sky and sun holds for the whole reservoir.
     float strange=smoothstep(.3,1.1,length(base-floorHit.xyz));
-    bed=mix(bed,waSky.rgb*.12+waLight.xyz*.07,.9*fill*strange);
+    bed=mix(bed,waSky.rgb*.13+waLight.xyz*.15,fill*strange);
+    floorLight=max(floorLight,fill*strange);
   }
   // Occluders shade the glint and the sunlit upper water column here.
   float openAt=1.;
