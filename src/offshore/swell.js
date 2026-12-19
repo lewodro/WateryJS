@@ -10,6 +10,7 @@ import {createOceanProbes} from './probes.js'
 import {createWaterMirror} from '../mirror.js'
 import {burstKeys,burstSlots,createBursts} from './burst.js'
 import {sceneKeys,seaShaders} from './swell-shader.js'
+import {createPackField} from '../ice/pack-field.js'
 
 const displays=['final','bands','compression','mip','foam','normal']
 const transfer='\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n'
@@ -35,10 +36,11 @@ varying vec2 worldLabel;
 uniform highp sampler2DArray u_tiles;
 uniform sampler2D u_grain;
 ${scene?'uniform sampler2D u_mirrorMap,u_behind;uniform highp sampler2D u_behindZ;':''}
+${uniforms.packMap?'uniform sampler2D u_packMap;':''}
 ${declarations(shadeKeys)}
 ${code.shade.glsl}
 void main(){
-  gl_FragColor=oceanPixel(worldPoint,worldLabel,gl_FrontFacing?1.:-1.,${args(shadeKeys)},u_tiles,u_grain${scene?',u_mirrorMap,u_behind,u_behindZ':''});
+  gl_FragColor=oceanPixel(worldPoint,worldLabel,gl_FrontFacing?1.:-1.,${args(shadeKeys)},u_tiles,u_grain${scene?',u_mirrorMap,u_behind,u_behindZ':''}${uniforms.packMap?',u_packMap':''});
   ${transfer}
 }`})
   const sky=new ShaderMaterial({name:'WateryJS sea horizon',uniforms:u,depthWrite:false,side:BackSide,
@@ -73,7 +75,7 @@ async function gpuMaterials(u,code,scene){
   const label=varying(positionGeometry.xz.add(vars.gauge.xy),'vSwellLabel')
   water.fragmentNode=wgslFn(code.shade.wgsl)(varying(p.xyz,'vSwellPoint'),label,frontFacing.select(1,-1),
     ...args(shadeKeys),...pair(u.tiles),...pair(u.grain),
-    ...(scene?[...pair(u.mirrorMap),...pair(u.behind),texture(u.behindZ)]:[]))
+    ...(scene?[...pair(u.mirrorMap),...pair(u.behind),texture(u.behindZ)]:[]),...(u.packMap?pair(u.packMap):[]))
   const sky=new NodeMaterial()
   sky.side=BackSide;sky.depthWrite=false;sky.fog=false;sky.lights=false
   sky.name='WateryJS sea horizon'
@@ -85,12 +87,12 @@ async function gpuMaterials(u,code,scene){
 /** Camera-centred sea. Add object to a Y-up scene, call update(camera,t)
  * before each draw. The host owns the camera, renderer and lights. */
 export async function createOpenSea({renderer,seed=6138,n,backend='auto',spectrum,level=0,optics={},grid={},
-  windGain=1,swellGain=1,physicsModes=1536,physicsGrid=0,originXZ=[0,0],debug='final',scene=false,signal}={}){
+  windGain=1,swellGain=1,physicsModes=1536,physicsGrid=0,originXZ=[0,0],debug='final',scene=false,ice=false,signal}={}){
   const gpu=!!renderer?.isWebGPURenderer
   if(!gpu&&!renderer?.isWebGLRenderer)throw TypeError('Expected a Three.js renderer')
   if(!['auto','webgpu','cpu'].includes(backend)||!gpu&&backend==='webgpu')throw RangeError('Unsupported ocean backend')
   if(!Number.isFinite(level)||!Number.isInteger(physicsModes)||physicsModes<1||!Number.isInteger(physicsGrid)||
-    ![windGain,swellGain].every(v=>Number.isFinite(v)&&v>=0&&v<=2.5)||!displays.includes(debug)||typeof scene!=='boolean')
+    ![windGain,swellGain].every(v=>Number.isFinite(v)&&v>=0&&v<=2.5)||!displays.includes(debug)||typeof scene!=='boolean'||typeof ice!=='boolean')
     throw RangeError('Invalid open sea')
   signal?.throwIfAborted()
   if(gpu){
@@ -125,13 +127,15 @@ export async function createOpenSea({renderer,seed=6138,n,backend='auto',spectru
     if(disposed)return
     disposed=true;object.removeFromParent();object.clear()
     mirror?.dispose();target?.dispose()
-    sim?.dispose();tiles?.dispose();grain.dispose()
+    sim?.dispose();tiles?.dispose();grain.dispose();pack?.dispose()
     geometry.dispose();sky?.geometry.dispose();materials?.sky.dispose();materials?.water.dispose()
   }
   const u={gauge:v(0,0,level,s.n),eye:v(),span:v(...span.map(v=>1/v),1/Math.max(.14,s.stats.significantHeight*.4)),
     anchor:v(),fine:v(),sun:v(sun.x,sun.y,sun.z,o.intensity),light:v(...o.sunlight,windGain),
     horizon:v(...o.horizon),zenith:v(...o.zenith),volume:v(...o.volume,o.density),
     time:v(0,displays.indexOf(debug),0,o.fog),lens:v(),cell:v(step,0,0,0),look:v(o.calm,0,0,0),grain}
+  const pack=ice?createPackField(level):null
+  if(pack)Object.assign(u,pack.uniforms)
   if(scene)for(const k of [...burstKeys,...sceneKeys])u[k]=v()
   const bursts=scene?createBursts(Array.from({length:burstSlots},(_,i)=>[u['burstA'+i],u['burstB'+i]])):null
   try{
@@ -144,7 +148,7 @@ export async function createOpenSea({renderer,seed=6138,n,backend='auto',spectru
       mirror=createWaterMirror(renderer)
       u.mirrorMap=mirror.texture;u.behind=target.texture;u.behindZ=target.depthTexture
     }
-    const code=seaShaders(scene)
+    const code=seaShaders(scene,ice)
     materials=gpu?await gpuMaterials(u,code,scene):glMaterials(u,code,scene)
     mesh=new Mesh(geometry,materials.water)
     sky=new Mesh(new SphereGeometry(1,64,32),materials.sky)
@@ -266,7 +270,7 @@ export async function createOpenSea({renderer,seed=6138,n,backend='auto',spectru
     if(!scene)throw Error('Create the sea with scene: true')
     return bursts.add(event)
   }
-  return {object,mesh,sky,capture,burst,spectrum:s,probes,query,columnAt,heightAt,update,advance,set,rebase,dispose,
+  return {object,mesh,sky,capture,burst,spectrum:s,probes,pack,query,columnAt,heightAt,update,advance,set,rebase,dispose,
     get stats(){return {renderer:gpu?'webgpu':'webgl2',waves:compute?'webgpu':'cpu',n:s.n,grids:3,steps:sim.version,time,
       errorRms:error,physicsModes:probes?probes.stats().kept:physicsModes,physicsGrid,
       triangles:geometry.index.count/3,bytes:sim.bytes+s.n*s.n*9*8*4/3,disposed}}}

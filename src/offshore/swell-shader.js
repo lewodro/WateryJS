@@ -1,29 +1,32 @@
 import {shaderPair} from './dialect.js'
 import {skyHelpers,paired,footprint} from './ocean-shader.js'
 import {burstHelpers,burstKeys} from './burst.js'
+import {packSwell,packShade,packCut,packTint,packGlow,packSurfaceKeys,packShadeKeys} from '../ice/pack-shader.js'
 
 export const surfaceKeys=['gauge','eye','span','anchor','fine']
 export const lineKeys=[...surfaceKeys,'lens','cell']
 export const skyKeys=['eye','sun','light','horizon','zenith','volume','time']
 export const shadeKeys=[...surfaceKeys,...skyKeys.filter(k=>k!=='eye'),'look']
 // With `scene`, the sea also takes bursts and shows what the host scene holds
-// above it (mirror) and below it (behind, with its depth).
+// above it (mirror) and below it (behind, with its depth). With `ice`, pack ice
+// damps and covers it. Without either, every added term is an empty string.
 export const sceneKeys=['clipX','clipY','clipW','pane']
-export const seaKeys=scene=>{
-  const surface=scene?[...surfaceKeys,...burstKeys]:surfaceKeys
+export const seaKeys=(scene,ice)=>{
+  const surface=[...surfaceKeys,...(scene?burstKeys:[]),...(ice?packSurfaceKeys:[])]
   return {surface,line:[...surface,'lens','cell'],
-    shade:scene?[...surface,...shadeKeys.slice(surfaceKeys.length),...sceneKeys]:shadeKeys,sky:skyKeys}
+    shade:[...surface,...shadeKeys.slice(surfaceKeys.length),...(scene?sceneKeys:[]),...(ice?packShadeKeys:[])],sky:skyKeys}
 }
 const args=keys=>keys.map(name=>name+':vec4f').join(',')
-export function seaShaders(scene=false){
-const keys=seaKeys(scene),when=(a,b='')=>scene?a:b
+export function seaShaders(scene=false,ice=false){
+const keys=seaKeys(scene,ice),when=(a,b='')=>scene?a:b,iced=(a,b='')=>ice?a:b
+const x=iced('*damp.x'),y=iced('*damp.y'),z=iced('*damp.z')
 const depthInput=pair=>{
   pair.wgsl=pair.wgsl.replaceAll('$DEPTH','behindZ: texture_depth_2d')
     .replaceAll('$FETCH','textureLoad(behindZ,vec2i(clamp(uv,vec2f(0.),vec2f(.9999))*vec2f(textureDimensions(behindZ))),0)')
   pair.glsl=pair.glsl.replaceAll('$DEPTH','highp sampler2D behindZ').replaceAll('$FETCH','textureLod(behindZ,uv,0.).r')
   return pair
 }
-const extra=when(burstHelpers)
+const extra=when(burstHelpers)+iced(packSwell)
 const displaced=`
 fn seaPoint(p:vec3f,${args(keys.surface)},TEX(tiles))->vec4f{
   let labelXZ:vec2f=p.xz+gauge.xy;
@@ -35,7 +38,7 @@ fn seaPoint(p:vec3f,${args(keys.surface)},TEX(tiles))->vec4f{
   let u:vec3f=seaTile(a,0,seaLod(pitch,span.x,gauge.w),TEXARG(tiles)).xyz;
   let v:vec3f=seaTile(b,1,seaLod(pitch,span.y,gauge.w),TEXARG(tiles)).xyz;
   let w:vec3f=seaTile(c,2,seaLod(pitch,span.z,gauge.w),TEXARG(tiles)).xyz;
-  let point:vec3f=vec3f(labelXZ.x,gauge.z,labelXZ.y)+u+v+w${when('+vec3f(0.,seaBursts(labelXZ,'+burstKeys+').x,0.)')};
+${iced('  let damp:vec3f=packDamp(labelXZ,packEdge,packState);\n')}  let point:vec3f=vec3f(labelXZ.x,gauge.z,labelXZ.y)+u${x}+v${y}+w${z}${when('+vec3f(0.,seaBursts(labelXZ,'+burstKeys+').x,0.)')};
   return vec4f(point,pitch);
 }`
 const inputs=keys.surface.join(',')
@@ -97,7 +100,7 @@ fn openSky(direction:vec3f,clearance:f32,${args(skyKeys)})->vec4f{
   return vec4f(mix(sky,depths,under),1.);
 }`,skyHelpers)
 
-const helpers=footprint+skyHelpers+extra+when(sceneHelpers)+`
+const helpers=footprint+skyHelpers+extra+when(sceneHelpers)+iced(packShade)+`
 fn seaReflect(mu:f32)->f32{
   let k:f32=1.-clamp(mu,.0,1.);
   return .02037+.97963*k*k*k*k*k;
@@ -115,7 +118,7 @@ fn seaTransport(ray:vec3f,leg:f32,rgb:vec3f,depth:f32,volume:vec4f,sun:vec4f)->v
 }
 `
 const shade=depthInput(paired(`
-fn oceanPixel(pos:vec3f,labelXZ:vec2f,side:f32,${args(keys.shade)},TEX(tiles),TEX(grain)${when(',TEX(mirrorMap),TEX(behind),$DEPTH')})->vec4f{
+fn oceanPixel(pos:vec3f,labelXZ:vec2f,side:f32,${args(keys.shade)},TEX(tiles),TEX(grain)${when(',TEX(mirrorMap),TEX(behind),$DEPTH')}${iced(',TEX(packMap)')})->vec4f{${iced(packCut)}
   let delta:vec3f=pos-eye.xyz;
   let dist:f32=max(.001,length(delta));
   let ray:vec3f=delta/dist;
@@ -131,16 +134,16 @@ fn oceanPixel(pos:vec3f,labelXZ:vec2f,side:f32,${args(keys.shade)},TEX(tiles),TE
   let k0:f32=seaLod(pitch,span.x,gauge.w);
   let k1:f32=seaLod(pitch,span.y,gauge.w);
   let k2:f32=seaLod(pitch,span.z,gauge.w);
-  let h0:vec4f=seaTile(a,0,k0,TEXARG(tiles));
-  let h1:vec4f=seaTile(b,1,k1,TEXARG(tiles));
-  let h2:vec4f=seaTile(c,2,k2,TEXARG(tiles));
-  let grad0:vec4f=seaTile(a,3,k0,TEXARG(tiles));
-  let grad1:vec4f=seaTile(b,4,k1,TEXARG(tiles));
-  let ripple:vec4f=seaTile(c,5,k2,TEXARG(tiles));
+  let h0:vec4f=seaTile(a,0,k0,TEXARG(tiles))${x};
+  let h1:vec4f=seaTile(b,1,k1,TEXARG(tiles))${y};
+  let h2:vec4f=seaTile(c,2,k2,TEXARG(tiles))${z};
+  let grad0:vec4f=seaTile(a,3,k0,TEXARG(tiles))${x};
+  let grad1:vec4f=seaTile(b,4,k1,TEXARG(tiles))${y};
+  let ripple:vec4f=seaTile(c,5,k2,TEXARG(tiles))${z};
   let grad2:vec4f=ripple*(1.-.6*calm);
-  let m0:vec4f=seaTile(a,6,k0,TEXARG(tiles));
-  let m1:vec4f=seaTile(b,7,k1,TEXARG(tiles));
-  let m2:vec4f=seaTile(c,8,k2,TEXARG(tiles));
+  let m0:vec4f=seaTile(a,6,k0,TEXARG(tiles))${x}${y};
+  let m1:vec4f=seaTile(b,7,k1,TEXARG(tiles))${y}${y};
+  let m2:vec4f=seaTile(c,8,k2,TEXARG(tiles))${z}${z};
   ${when('let hit:vec4f=seaBursts(labelXZ,'+burstKeys+');')}
   let jac:vec4f=grad0+grad1+grad2${when('+vec4f(hit.yz,0.,0.)')};
   let xz:f32=h0.w+h1.w+h2.w*(1.-.6*calm);
@@ -148,7 +151,7 @@ fn oceanPixel(pos:vec3f,labelXZ:vec2f,side:f32,${args(keys.shade)},TEX(tiles),TE
   let lost:f32=max(.0,m0.z+m1.z+m2.z-dot(grad0.xy,grad0.xy)-dot(grad1.xy,grad1.xy)-dot(grad2.xy,grad2.xy));
   let st:vec2f=labelXZ+fine.zw;
   let film:vec4f=seaMicro(st,time.x,pitch,TEXARG(grain));
-  let micro:vec2f=(film.xy-vec2f(.5))*.145*light.w*(1.-.75*calm)*(1.-smoothstep(.012,.14,pitch));
+  let micro:vec2f=(film.xy-vec2f(.5))*.145*light.w*(1.-.75*calm)*(1.-smoothstep(.012,.14,pitch))${iced('*max(.16,damp.z)')};
   // Complete Lagrangian tangents include both derivatives of horizontal
   // displacement. Use filtered slope variance only for unresolved waves.
   let tx:vec3f=vec3f(1.+jac.z,jac.x+micro.x,xz);
@@ -193,7 +196,7 @@ fn oceanPixel(pos:vec3f,labelXZ:vec2f,side:f32,${args(keys.shade)},TEX(tiles),TE
     let above:vec3f=seaSky(outRay,sun,light,horizon,zenith)+light.xyz*sunshine;
     let shafts:f32=pow(max(.0,dot(ray,sun.xyz)),6.)*(.46+.45*wisps.b+.23*film.b);
     let lower:vec3f=volume.rgb*(.52+.57*max(.0,mirror.y)+.42*max(.0,dot(mirror,sun.xyz))+air+1.3*shafts);
-    let inside:vec3f=mix(mix(lower,above,transmit),horizon.rgb*(.44+.19*film.b),air*.78);
+    ${iced('var','let')} inside:vec3f=mix(mix(lower,above,transmit),horizon.rgb*(.44+.19*film.b),air*.78);${iced(packGlow)}
     return vec4f(seaTransport(ray,dist,inside,max(.0,-time.z),volume,sun),1.);
   }
   let face:f32=clamp(dot(normal,sun.xyz),.0,1.);
@@ -201,7 +204,7 @@ fn oceanPixel(pos:vec3f,labelXZ:vec2f,side:f32,${args(keys.shade)},TEX(tiles),TE
   let height:f32=clamp((pos.y-gauge.z)*span.w,-1.,2.);
   let litCrest:f32=smoothstep(.17,1.37,height)*(.4+.6*smoothstep(-.39,.45,dot(ray,sun.xyz)));
   let froth:f32=min(1.,.51*air+.31*max(.0,1.-det));
-  let underwater:vec3f=volume.rgb*(.52+.51*diffuse+.15*height)+vec3f(.011,.074,.069)*litCrest*direct+
+  let underwater:vec3f=volume.rgb*(.52+.51*diffuse+.15*height)+vec3f(.011,.074,.069)${iced('*vec3f(.6,.62,1.15)')}*litCrest*direct+
       vec3f(.043,.144,.147)*froth;
   ${when('var','let')} reflected:vec3f=seaSky(mirror,sun,light,horizon,zenith);
   let slopeVar:f32=.00037+.00051*light.w*(1.+smoothstep(.012,.14,pitch))+.54*lost;
@@ -241,7 +244,7 @@ fn oceanPixel(pos:vec3f,labelXZ:vec2f,side:f32,${args(keys.shade)},TEX(tiles),TE
   }`)}
   let water:vec3f=mix(subsurface,skyLit,clamp(fresnel,.0,1.));
   let bubbles:vec3f=(horizon.rgb*.57+light.rgb*(.23+.46*face)*direct)*(.75+.41*film.a);
-  let foam:vec3f=mix(water,bubbles,air);
+  ${iced('var','let')} foam:vec3f=mix(water,bubbles,air);${iced(packTint)}
   let haze:f32=1.-exp(-time.w*dist*(1.+.14*height));
   return vec4f(mix(foam,seaSky(ray,sun,light,horizon,zenith),haze),1.);
 }`,helpers))

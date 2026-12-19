@@ -401,9 +401,9 @@ async function nodes(u,deform,film){
   const axis=i=>frame().element(i)
   const X=varying(axis(0).normalize(),'iceX').normalize(),Y=varying(axis(1).normalize(),'iceY').normalize(),Z=X.cross(Y)
   const P=varying(Fn(({object})=>{
-    const own=object.isInstancedMesh&&object.instanceMatrix.count<=1000
+    const own=object.isBatchedMesh||object.isInstancedMesh&&object.instanceMatrix.count<=1000
     const p=(deform?place:own?positionGeometry:positionLocal).mul(vec3(axis(0).length(),axis(1).length(),axis(2).length()))
-    return own?p.add(fract(float(instanceIndex).mul(vec3(.618,.755,.57))).mul(7)):p
+    return own&&!object.isBatchedMesh?p.add(fract(float(instanceIndex).mul(vec3(.618,.755,.57))).mul(7)):p
   })(),'iceP')
   const given=deform?varying(matter,'iceD'):Fn(({geometry})=>geometry.hasAttribute('ice')?attribute('ice','vec4'):vec4(0))()
   const up=cameraViewMatrix.mul(vec4(0,1,0,0)).xyz,V=positionViewDirection

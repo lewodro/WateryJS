@@ -8,6 +8,7 @@ const scenes = {
   freeze: {label:'Ice edge',views:{step:'Footstep',edge:'Fracture',top:'Overhead',crystal:'In the ice',below:'Under ice',lake:'Freeze & thaw'},load:()=>import('./ice/study.js')},
   icicles: {label:'Icicles',views:{wall:'Rock wall',tip:'Dripping tip',behind:'From behind'},load:()=>import('./icicles/study.js')},
   glacier: {label:'Glacier',views:{front:'Front',far:'Bay',calve:'Calving',berg:'Iceberg'},load:()=>import('./glacier/study.js')},
+  pack: {label:'Pack ice',views:{edge:'Ice edge',leads:'Leads',below:'Under the pack'},load:()=>import('./pack/study.js')},
   skiff: {label:'Skiff',views:{chase:'Chase',high:'Bank',top:'Overhead',stern:'Stern'},load:()=>import('./skiff/study.js')},
   offshore: {label:'Workboat',views:{beam:'Broadside',bow:'Bow wave',ahead:'Head-on',water:'Waterline'},load:()=>import('./offshore/study.js')},
   swash: {label:'Beach',views:{cove:'Cove',macro:'Foam edge',profile:'Shallows'},load:()=>import('./swash/study.js')},

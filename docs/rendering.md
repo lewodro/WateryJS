@@ -240,6 +240,24 @@ sea.update(camera, t)
 sea.capture(scene, camera)
 ```
 
+Pack ice floats on the open sea. Create the sea with `ice:true` and a probe grid, then hand it to `createPackIce`. Floes, pancake ice, brash and pressure ridges ride the waves that the sea draws, and the sea in turn loses its swell inside the ice, shows the submerged feet and mirror images of the floes and freezes over between them. `freeze` runs from loose floes (0) over grease ice, thin dark ice and pancakes to one sheet (1). `melt` is a second number for the season: it rounds the floes, opens ponds and breaks the new ice along cracks, so the way down looks different from the way up. The picture depends on the time and these two numbers only. Contact between floes is solved from the drift at that instant and keeps no history. Pass the camera to skip pieces that cannot be seen. Pass the sea's `swell: { period, heading }` and the floes answer it a little late, so it washes over their rims. `pack.landmarks` lists the raised slabs with their place and height.
+
+```js
+import { createOpenSea } from 'wateryjs/offshore'
+import { createPackIce } from 'wateryjs/ice'
+
+const sea = await createOpenSea({ renderer, ice: true, physicsGrid: 64 })
+const pack = await createPackIce({ renderer, sea, extent: [300, 240], position: [0, -90],
+  concentration: 0.82, thickness: 1.9, size: 19 })
+scene.add(sea.object, pack.object)
+// Each frame, after the camera has moved.
+sea.update(camera, t)
+pack.update(t, { freeze: 0.4, melt: 0, camera })
+const { covered, top, bottom, nx, ny, nz, floe } = pack.query(x, z)
+```
+
+By default the open water lies towards +Z, 30 m inside the extent. `edge: { heading, offset, waviness }` moves that border, `edge: false` fills the extent. Beyond the extent the sea shader repeats the pattern without solids. Queries cover the floes, not pancakes, brash or ridge blocks. Do not combine pack ice with `sea.rebase`.
+
 For the ship and skiff, `advance(t)` runs a fixed number of ticks. A rewind restarts deterministic replay, including the ship's initial settling interval. The default `maxSteps` is 36,000 per call. Checkpoint external controls separately if they change with time. For the independent beach solver use `primeAt(t)` for a long seek. Its normal replay limit is 16,384 steps. The ocean, swash and lagoon keep render data on the GPU where supported. Explicit asynchronous measurements can require readback. The ocean's cropped pressure grid omits short wavelengths and reports its RMS estimate.
 
 ## Optical controls and budgets
