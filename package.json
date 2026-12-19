@@ -1,6 +1,6 @@
 {
   "name": "wateryjs",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Water surfaces, currents, ice, refraction, ship wakes and spectral seas for Three.js on WebGPU and WebGL 2.",
   "type": "module",
   "main": "./src/index.js",
@@ -53,6 +53,7 @@
     "test:temporal": "node tools/temporal.mjs",
     "test:surface": "node tools/surface-motion.mjs",
     "test:foam": "node tools/foam-motion.mjs",
+    "test:package": "node tools/package-check.mjs",
     "test:host": "node tools/host.mjs",
     "test:browser": "node tools/browser.mjs",
     "test:webgpu": "node tools/browser.mjs --webgpu",

@@ -1,4 +1,4 @@
-# Rendering and host contract · 0.8.0
+# Rendering and host contract · 0.8.1
 
 ## Choosing a surface
 
