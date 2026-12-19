@@ -31,7 +31,11 @@ test('icicle state is bounded, repeatable and hidden without ice',async()=>{
   row.set({freeze:3});assert.equal(state.x,1)
   row.set({freeze:-1});assert.equal(state.x,0);assert.equal(row.mesh.visible,false)
   const box=row.mesh.geometry.boundingBox
-  assert.ok(box.min.y<=2-.13-1&&box.max.y>=2.2)
+  // Every root, tip and falling drop lies inside, wherever the row gathers.
+  for(let i=0;i<row.count;i++){
+    const [x,y,z]=row.plan.root.subarray(4*i),l=row.plan.form[4*i]
+    for(const h of [y,y-l,y-l-1])assert.ok(box.containsPoint(new Vector3(x,h+(h<y?1e-6:0),z)))
+  }
   assert.ok(row.mesh.customDepthMaterial)
   assert.throws(()=>row.set({freeze:NaN}),RangeError)
   row.dispose();row.dispose();assert.throws(()=>row.set({freeze:1}))
