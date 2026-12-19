@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {dock,setPlay} from '../demo/dock.js'
+import {grade} from '../demo/grade.js'
 import {createWaterUniforms,getWaterPreset,createSplashPool,createBuoyancySolver,
   createWetnessTracker,sampleWaveHeight} from '../src/index.js'
 import {createHullForm} from '../src/skiff/hull.js'
@@ -13,7 +14,7 @@ export function mountLab(){
 const params=new URLSearchParams(location.search),capture=params.has('capture')
 const canvas=document.querySelector('canvas'),seed=Number(params.get('seed')||6138)
 const renderer=new T.WebGLRenderer({canvas,antialias:false,preserveDrawingBuffer:capture,powerPreference:'high-performance'})
-renderer.toneMapping=T.ACESFilmicToneMapping
+grade(renderer)
 renderer.toneMappingExposure=1.09
 renderer.info.autoReset=false
 const camera=new T.PerspectiveCamera(54,1,.032,660),reflectCam=camera.clone(),flat=new T.Camera()

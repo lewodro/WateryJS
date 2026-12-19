@@ -27,12 +27,12 @@ export async function build({r,scene,camera,params,seed,inputs}) {
   lake.name='Open lead'
   const season=winterLake(materials.frozen,seed),dome=winterSky()
   scene.add(edge.object,boot.actor,lake,dome,season.mesh)
-  const sun=new T.DirectionalLight(0xfff0da,3.8)
+  const sun=new T.DirectionalLight(0xffdcab,4.3)
   sun.position.set(.84,1.1,-.53)
   sun.castShadow=true
   Object.assign(sun.shadow.camera,{top:.61,bottom:-.61,left:-.61,right:.61,near:.04,far:3.1})
   sun.shadow.mapSize.set(1024,1024);sun.shadow.normalBias=.00045;sun.shadow.bias=-.00015
-  const sky=new T.HemisphereLight(0xdce9ff,0xa7c6de,1.75)
+  const sky=new T.HemisphereLight(0xc4dcff,0x93c0e4,1.6)
   const fill=new T.DirectionalLight(0xdfedff,1.2)
   fill.position.set(-.3,.51,.88)
   scene.add(sun,sky,fill)

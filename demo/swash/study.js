@@ -11,8 +11,8 @@ import { scenery } from './scenery.js'
 // margin, puddles and runnel drainage. All motion from one solver clock.
 
 const light = {
-  sun: [-.93, .475, -.118], sunlight: [1, .945, .86], intensity: 4.65,
-  hemiSky: [.62, .68, .76], hemiGround: [.42, .39, .35], ambient: .73, turbidity: .42, horizon: [.54, .62, .72], zenith: [.15, .29, .47]
+  sun: [-.93, .475, -.118], sunlight: [1, .89, .70], intensity: 5,
+  hemiSky: [.46, .66, .9], hemiGround: [.46, .39, .29], ambient: .73, turbidity: .42, horizon: [.44, .66, .80], zenith: [.07, .27, .54]
 }
 // Orbit shots: eye and target in metres.
 const shots = {

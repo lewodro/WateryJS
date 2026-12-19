@@ -17,13 +17,17 @@ function canvas(w, h) {
   return panel.getContext('2d', { alpha: false })
 }
 
-function mountain(ctx, width, x0, salt, level, height, tint, treeline) {
-  const line = new Float32Array(width)
+function mountain(ctx, width, x0, salt, level, height, tint, treeline, mist = tint) {
+  const line = new Float32Array(width + 1)
   const roll = random(salt)
-  ctx.fillStyle = tint
+  // Air gathers at the foot. The last point repeats the first: no slit behind the viewer.
+  const fill = ctx.createLinearGradient(0, width * (level - height * .95), 0, width * .25)
+  fill.addColorStop(0, tint)
+  fill.addColorStop(1, mist)
+  ctx.fillStyle = fill
   ctx.beginPath()
   ctx.moveTo(0, width * 0.31)
-  for (let x = 0; x < width; x++) {
+  for (let x = 0; x <= width; x++) {
     const s = x / width * turn
     const u = 12 * Math.cos(s), v = 12 * Math.sin(s)
     const a = ridge(u * 0.18 + salt, v * 0.18 + salt)
@@ -59,9 +63,9 @@ function mountain(ctx, width, x0, salt, level, height, tint, treeline) {
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
 // Sky stops by elevation in degrees, towards the sun and away from it.
 const duskSky = {
-  warm: [[0, '#ffb98a'], [4, '#ffa088'], [9, '#f97f9c'], [17, '#cf70b6'], [31, '#8560b4'], [58, '#56509a'], [90, '#434484']],
-  cool: [[0, '#c58fb4'], [5, '#d08fbe'], [11, '#c084c2'], [20, '#9772b8'], [34, '#6f5fa8'], [58, '#504c94'], [90, '#434484']],
-  glow: '#ffd2a8', lit: '#ff9c93', shade: '#8a5ea6'
+  warm: [[0, '#ff9d62'], [3, '#ff7f6c'], [8, '#ea6f98'], [16, '#b45fae'], [30, '#6a50a2'], [58, '#37337c'], [90, '#292a62']],
+  cool: [[0, '#8f689c'], [5, '#a5699f'], [11, '#8d5ea4'], [20, '#674f98'], [34, '#484086'], [58, '#333176'], [90, '#292a62']],
+  glow: '#ffc890', lit: '#ff7f86', shade: '#574088'
 }
 // A few long banks: azimuth from the sun and elevation in degrees, half
 // length, half height, weight. Named clouds compose; a noise field only litters.
@@ -147,9 +151,10 @@ export function horizon(scene, style, intensity) {
   const width = 2048, height = width / 2
   const ctx = canvas(width, height)
   const world = ctx.createLinearGradient(0, 0, 0, height * 0.515)
-  const colours = style==='slate' ? ['#536d86','#8198af','#c5d0d5','#e5e9e9','#bfc9cc'] :
-    rain ? ['#465a6a','#768891','#a2b3b9','#c8cec9','#9ea9aa'] :
-    ['#557e99','#839fc0','#f0f3db','#fff9da','#c9dfd6']
+  const colours = style==='slate' ? ['#2c68ab','#6ea6d6','#b9d9e8','#f6e8d2','#c9d6d6'] :
+    rain ? ['#2f536d','#5b8097','#8fb0bb','#cdd8cf','#8fa9a8'] :
+    style === 'open' ? ['#1c66ae','#4f9dd8','#a4d6ee','#f3ecd6','#b9dfe2'] :
+    ['#2a78ac','#73b3d8','#bfe2ec','#eff0d2','#bddcbc']
   for (const [i, stop] of [0, 0.54, 0.87, 0.95, 1].entries()) world.addColorStop(stop, colours[i])
   ctx.fillStyle = world
   ctx.fillRect(0, 0, width, height)
@@ -166,10 +171,10 @@ export function horizon(scene, style, intensity) {
     hills(ctx, width, 3, .0125, '#b583b4', '#eaa7ac')
     hills(ctx, width, 6, .0075, '#8f6aa3', '#c98fae')
   } else if (style === 'slate') {
-    mountain(ctx,width,sunX,37,.249,.077,'#acb8bd',0)
-    mountain(ctx,width,sunX,66,.251,.056,'#8e9ba2',0)
-    mountain(ctx,width,sunX,2,.254,.041,'#647177',.0021)
-    mountain(ctx,width,sunX,7,.255,.03,'#454e52',.0028)
+    mountain(ctx,width,sunX,37,.249,.077,'#9dbbd6',0,'#cfe0e6')
+    mountain(ctx,width,sunX,66,.251,.056,'#7698b6',0,'#bcd5dc')
+    mountain(ctx,width,sunX,2,.254,.041,'#5f8794',.0021,'#a9c8c6')
+    mountain(ctx,width,sunX,7,.255,.03,'#3d6353',.0028,'#86aa92')
   } else if (style !== 'open') {
     mountain(ctx, width, sunX, 61, 0.25, 0.046, rain ? '#47534f' : '#425b42', 0.007)
     mountain(ctx, width, sunX, 14, 0.252, 0.033, rain ? '#243834' : '#26361f', 0.011)

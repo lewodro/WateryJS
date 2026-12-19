@@ -73,9 +73,9 @@ export function createSite(scene,seed){
   const {map,sky}=horizon(scene,'open',1)
   // Bits of bright sky between dark trunks read as foam. The reflected
   // camera hangs below the water and sees a darker, cooler dome.
-  sky.onBeforeRender=(r,s,camera)=>camera.matrixWorld.elements[13]<0?sky.material.color.setRGB(.3,.41,.475):sky.material.color.setRGB(.41,.53,.62)
+  sky.onBeforeRender=(r,s,camera)=>camera.matrixWorld.elements[13]<0?sky.material.color.setRGB(.3,.41,.475):sky.material.color.setRGB(.50,.68,.78)
   const sun=[-.49,.64,-.59]
-  const lamp=new DirectionalLight(0xffecca,4.7)
+  const lamp=new DirectionalLight(0xffdc9a,6.2)
   lamp.position.fromArray(sun).multiplyScalar(14).add(new Vector3(1,0,-1))
   lamp.target.position.set(1,0,-1)
   lamp.castShadow=true
@@ -85,8 +85,8 @@ export function createSite(scene,seed){
   // Nothing that casts a shadow ever moves.
   lamp.shadow.autoUpdate=false
   lamp.shadow.needsUpdate=true
-  scene.fog=new FogExp2(0x94a9ab,.028)
-  scene.add(lamp,lamp.target,new HemisphereLight(0xcfe2ee,0x6d6a4c,.92))
+  scene.fog=new FogExp2(0x8fb59c,.024)
+  scene.add(lamp,lamp.target,new HemisphereLight(0xb4dcf4,0x6c7442,1.2))
   const grain=mineral(false,true)
   const ground=new MeshStandardMaterial({...grain,vertexColors:true,roughness:.93,normalScale:new Vector2(.35,.35)})
   const bark=new MeshStandardMaterial({...grain,vertexColors:true,roughness:.84,normalScale:new Vector2(.22,.22)})

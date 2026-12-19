@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { setPlay } from './dock.js'
+import { grade } from './grade.js'
 
 const params = new URLSearchParams(location.search)
 const fixed = params.has('frame')
@@ -25,7 +26,7 @@ async function renderer() {
 
 export async function open(build,{label,views}) {
   const r = await renderer()
-  r.toneMapping = T.ACESFilmicToneMapping
+  await grade(r)
   r.toneMappingExposure = 1.1
   r.shadowMap.enabled = true
   r.shadowMap.type = T.PCFShadowMap

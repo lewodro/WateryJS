@@ -11,6 +11,7 @@ import { creek } from './creek.js'
 import { contactStudy } from './contact.js'
 import { bankStudy } from './bank.js'
 import { plungeStudy } from './channel.js'
+import { grade } from './grade.js'
 import { opticsClearing, opticsStudy } from './optics.js'
 
 const params = new URLSearchParams(location.search)
@@ -70,7 +71,7 @@ function release(scene) {
 
 async function start() {
   const [r] = await Promise.all([renderer(),neutral ? null : preparePlants()])
-  r.toneMapping = T.ACESFilmicToneMapping
+  await grade(r)
   r.toneMappingExposure = params.has('exposure') ? +params.get('exposure') : 1.12
   r.shadowMap.enabled = true
   r.shadowMap.type = T.PCFShadowMap

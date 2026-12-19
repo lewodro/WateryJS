@@ -70,7 +70,7 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
   const rand = random(seed)
   const { map } = horizon(scene, lake ? 'evening' : neutral ? 'slate' : rain ? 'rain' : 'pool', rain ? 0.82 : 1)
   const direction = lake ? eveningSun : [-0.29, 0.79, -0.54]
-  const sun = new DirectionalLight(lake ? 0xff9c7c : neutral ? 0xfff5e5 : 0xffefd2, rain ? 0.43 : lake ? 4.65 : 4.1)
+  const sun = new DirectionalLight(lake ? 0xff8f78 : neutral ? 0xffe6c2 : 0xffe4b0, rain ? 1.1 : lake ? 4.65 : 4.7)
   sun.position.fromArray(direction).multiplyScalar(lake ? 26 : 13)
   sun.castShadow = !rain
   const extent = lake ? 12 : 6
@@ -80,9 +80,9 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
   sun.shadow.normalBias = 0.004
   sun.shadow.autoUpdate = false
   sun.shadow.needsUpdate = true
-  scene.fog = new FogExp2(lake ? 0x9a6a9c : rain ? 0x9db0b9 : 0xc3d4c8, lake ? 0.021 : rain ? 0.075 : 0.043)
-  if(neutral&&!lake)scene.fog.color.setHex(rain ? 0x9eaab2 : 0xb5c3cb)
-  scene.add(sun, new HemisphereLight(lake ? 0xa493e8 : neutral ? 0xcbd9e6 : 0xc8e4ff, lake ? 0x6f5a70 : neutral ? 0x92908c : 0x87875b, rain ? 1.44 : lake ? 1.5 : 1.04))
+  scene.fog = new FogExp2(lake ? 0x8e5796 : rain ? 0x86a9b4 : 0xb2d8b0, lake ? 0.021 : rain ? 0.06 : 0.034)
+  if(neutral&&!lake)scene.fog.color.setHex(rain ? 0x8aa6b6 : 0xa6c6dc)
+  scene.add(sun, new HemisphereLight(lake ? 0x9a84ea : rain ? 0xa9cbe4 : neutral ? 0xaccbf0 : 0xa8d4ff, lake ? 0x6f5272 : neutral ? 0x9a8670 : 0x7c8e4a, rain ? 1.75 : lake ? 1.5 : 1.04))
   if(lake){
     // A broad pink return from the open water keeps the near bank readable
     // against the sun and draws a warm rim on leaves and stones.
@@ -308,14 +308,14 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
   // as dead pixels. The torn crest carries the white water.
   return { bed, ground: patch ? null : floorAt, center, light, lake, seed, emitters, track:sheet?.track, floaters, settings: {
     bank, foamDrift:mode==='creek'?2150:0, scattering:lake?.61:1.04, shoreFoam:lake?1.04:1.10,runup:lake?1.2:.81,
-    wetSand: false, horizon:lake ? [.74,.44,.68] : [0.82,1.07,1.23],
+    wetSand: false, horizon:lake ? [.70,.36,.62] : [0.82,1.07,1.23],
     sheet, sheetOnly: fast,
     environment: map, field, sun: direction, wind: lake ? 0.57 : mode==='rapids' ? .34 : fast ? 0.54 : rain ? 0.25 : 0.19,
     flow: fast ? 1.12 : lake ? 1 : 0.92, density: lake ? 1.15 : rain ? 1.52 : 0.82, caustics: rain ? 0 : lake ? 1.8 : mode==='rapids' ? .8 : 1.32,
-    tint: lake ? [0.013,0.068,0.1] : [0.005,0.079,0.068], haze: lake ? 0.006 : 0.006,
-    rain: rain ? 0.84 : 0, intensity: rain ? 0.04 : lake ? 3.2 : 1,
+    tint: lake ? [0.013,0.068,0.1] : rain ? [0.005,0.083,0.076] : [0.004,0.092,0.084], haze: lake ? 0.006 : 0.006,
+    rain: rain ? 0.84 : 0, intensity: rain ? 0.09 : lake ? 3.2 : 1,
     // Estimated share of direct sun in the opaque radiance of open ground.
     directShare: rain ? 0.1 : lake ? 0.55 : 0.75,
-    sunlight: lake ? [1,.46,.27] : neutral ? [1,.944,.865] : [1,0.93,0.78]
+    sunlight: lake ? [1,.42,.27] : neutral ? [1,.9,.76] : [1,0.88,0.66]
   } }
 }

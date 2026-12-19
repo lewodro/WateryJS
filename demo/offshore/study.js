@@ -22,7 +22,9 @@ export async function build({ r, scene, camera, params, seed, inputs }) {
     // after half of the ship stays dark.
     look: { sheets: 0, aftFoam: .15, field: { foamLife: 5.5, range: 3 } } })
   const { sea, plan, form, hull, field, flow } = sim
-  const ocean = await createOcean({ renderer: r, sea, field, plan, seed, sprayBudget: sim.spray.budget, deckTop: 6.4, keelDepth: 3.2, wind: sim.windDir, optics: { calm: 1 } })
+  const ocean = await createOcean({ renderer: r, sea, field, plan, seed, sprayBudget: sim.spray.budget, deckTop: 6.4, keelDepth: 3.2, wind: sim.windDir, optics: { calm: 1,
+    // Steel-teal weather with a bright, warm break on the sun's side.
+    horizon: [.31, .47, .545, 5.2], zenith: [.06, .15, .235, .62], sunlight: [1, .84, .62], intensity: .95 } })
 
   // Scene: sky dome, water, boat, distant coast, soft overcast light.
   scene.background = null
@@ -33,8 +35,8 @@ export async function build({ r, scene, camera, params, seed, inputs }) {
   const scenery = buildScenery(seed)
   scene.add(scenery.group)
   const sunDir = new T.Vector3(...ocean.optics.sun).normalize()
-  const hemi = new T.HemisphereLight(new T.Color(0.7, 0.745, 0.79), new T.Color(0.12, 0.15, 0.18), 2.35)
-  const sun = new T.DirectionalLight(new T.Color(...ocean.optics.sunlight), 2.6)
+  const hemi = new T.HemisphereLight(new T.Color(0.56, 0.74, 0.9), new T.Color(0.08, 0.16, 0.2), 2.1)
+  const sun = new T.DirectionalLight(new T.Color(...ocean.optics.sunlight), 3.7)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
   Object.assign(sun.shadow.camera, { left: -27, right: 27, top: 27, bottom: -27, near: 1, far: 220 })

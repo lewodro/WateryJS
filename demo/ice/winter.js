@@ -64,9 +64,9 @@ export function winterSky(){
     const sky=1-.56*ramp(.026,.62,y)
     const lower=.043+.014*Math.sin(a*3)
     const k=3*i
-    colors[k]=.62*sky*v+lower*(1-v)
-    colors[k+1]=.78*sky*v+lower*2.15*(1-v)
-    colors[k+2]=.91*sky*v+lower*2.8*(1-v)
+    colors[k]=.50*sky*v+lower*(1-v)
+    colors[k+1]=.76*sky*v+lower*2.15*(1-v)
+    colors[k+2]=1.04*sky*v+lower*2.8*(1-v)
   }
   g.setAttribute('color',new T.BufferAttribute(colors,3))
   const m=new T.MeshBasicMaterial({side:T.BackSide,vertexColors:true,depthWrite:false})

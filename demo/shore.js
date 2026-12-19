@@ -5,12 +5,12 @@ import { horizon } from './horizon.js'
 
 // An intentionally bare test beach, with no imported scenery or surf VFX.
 export function shore(scene,seed,neutral=false) {
-  const {map}=horizon(scene,'open',.54)
-  scene.fog=new FogExp2(0xb9d3dc,.024)
+  const {map}=horizon(scene,'open',.82)
+  scene.fog=new FogExp2(0x9fcfe2,.018)
   const sun=[-.47,.53,-.7]
-  const light=new DirectionalLight(0xfff3e7,2.1)
+  const light=new DirectionalLight(0xffe3b8,2.9)
   light.position.fromArray(sun).multiplyScalar(15)
-  scene.add(light,new HemisphereLight(0xb8deff,0xd7b497,1.05))
+  scene.add(light,new HemisphereLight(0x9fd4ff,0xe0b184,1.05))
   const bed=(x,z)=>.16*z-.013+.022*Math.sin(x*1.83+z*.83)+.013*Math.sin(4.3*z-x)
   const ground=new PlaneGeometry(190,122,288,256).rotateX(-Math.PI/2)
   const {position,uv}=ground.attributes
@@ -23,7 +23,7 @@ export function shore(scene,seed,neutral=false) {
     uv.setXY(i,x*.5,z*.5)
   }
   ground.computeVertexNormals()
-  const soil=new MeshStandardMaterial({...mineral(false),color:neutral ? 0xaaa9a4 : 0xbfb5a4,normalScale:new Vector2(.12,.12),roughness:.88})
+  const soil=new MeshStandardMaterial({...mineral(false),color:neutral ? 0xc9b38c : 0xd2b98c,normalScale:new Vector2(.12,.12),roughness:.88})
   scene.add(new Mesh(ground,soil))
   const spectrum=createOceanSpectrum({seed,n:64,depth:4,lengths:[96,14,2.4],
     swell:{heading:[-.37,1],height:1.04,period:5.5,spread:18},
@@ -38,8 +38,8 @@ export function shore(scene,seed,neutral=false) {
     }})
   // The splash layer throws all airborne water; no loose specks on top.
   return {bed,seed,emitters:[],track:sheet.spray,settings:{
-    bank:null,sheet,sheetOnly:true,field,environment:map,level:0,sun,horizon:[.42,.61,.77],sunlight:[1,.92,.79],
-    tint:[.008,.109,.123],wind:.26,waves:.6,flow:1,density:.86,caustics:.46,haze:.009,rain:0,intensity:1.13,
+    bank:null,sheet,sheetOnly:true,field,environment:map,level:0,sun,horizon:[.36,.62,.82],sunlight:[1,.88,.68],
+    tint:[.005,.125,.14],wind:.26,waves:.6,flow:1,density:.86,caustics:.46,haze:.009,rain:0,intensity:1.13,
     wetSand:true
   }}
 }
