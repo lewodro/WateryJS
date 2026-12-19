@@ -66,6 +66,7 @@ export function createRapids({field,bed,center=()=>0,level=0,width=5.5,columns=1
   const air=new Float32Array(n),axis=new Float32Array(rows)
   const stones=obstacles.length?obstacleHead({field,obstacles,flow,depthAt:(x,z)=>level-bed(x,z)}):null
   const rest=new Float32Array(stones?n:0),role={},grip=new Float32Array(stones?n:0)
+  const cap=new Float32Array(n),pocket=new Float32Array(n),line=new Float32Array(n)
   const stats={speed:0,peakSpeed:0,supercritical:0,wet:0,meanAir:0}
   const spacing=width/(columns-1)
   for(let j=0;j<rows;j++){
@@ -98,13 +99,21 @@ export function createRapids({field,bed,center=()=>0,level=0,width=5.5,columns=1
       if(stones){
         stones.sample(x,z,role)
         const gap=role.gap
-        loose=ramp(.02,.3,gap)
+        loose=ramp(.01,.17,gap)
         // Under a stone the level of its nearest edge runs on.
         if(gap<0)stones.sample(x-role.nx*gap,z-role.nz*gap,role)
         // Further in it sinks, or a low stone lets the opposite edges meet
         // in a ridge that breaks through its back.
-        rest[k]=wet*role.head*(role.head>0?bow:1)-.14*ramp(.05,.2,-gap)
-        grip[k]=lap*wet*(1-ramp(0,.2,gap))*(.3+.7*Math.max(role.bow,.7*role.shear))
+        rest[k]=wet*role.head*(role.head>0?bow:1+.5*calm)-.14*ramp(.05,.2,-gap)
+        if(calm>0&&gap>0){
+          // The current heaps up just ahead of the stone and runs round its
+          // shoulders. Full height a hand off the edge: a low stone stays dry.
+          const heap=ramp(0,.09,gap)*(1-ramp(.1,.36,gap))*Math.max(role.bow,.65*role.shear)*fast
+          rest[k]+=.03*calm*wet*heap
+          cap[k]=wet*heap
+        }
+        pocket[k]=role.lee*(1-ramp(.05,.4,gap))
+        grip[k]=lap*wet*(1-ramp(0,.12,gap))*(.3+.7*Math.max(role.bow,.7*role.shear))
         // The cushion itself is green water with a torn crest. The dead
         // water behind the stone stays smooth under its slow rafts.
         stock=Math.max(stock*(1-.4*role.near*(1-role.shear)),.46*role.bow*fast,.74*role.shear*fast,.34*role.lee*fast)
@@ -161,14 +170,29 @@ export function createRapids({field,bed,center=()=>0,level=0,width=5.5,columns=1
       }
       [wide,next]=[next,wide]
     }
-    for(let k=0;k<n;k++)air[k]=mix(air[k],Math.min(1,1.12*wide[k])*ramp(.32,.62,wide[k]),calm)
+    for(let k=0;k<n;k++)air[k]=mix(air[k],Math.min(1,1.12*wide[k])*ramp(.32,.62,wide[k])*(1-.8*pocket[k])+.85*cap[k],calm)
   }
   // The head is smooth already and would lose its crest in that filter.
   for(let k=0;k<rest.length;k++)values[4*k+2]+=rest[k]
+  // The share of the discharge to the left of a point is constant along a
+  // streamline. The foam pattern hangs on it and so parts around a stone.
+  for(let j=0;j<rows;j++){
+    let sum=0
+    for(let i=0;i<columns;i++){
+      const k=j*columns+i
+      sum+=Math.max(.002,values[4*k+1]*Math.max(0,level-bed(coords[3*k],coords[3*k+2])))
+      line[k]=sum
+    }
+    for(let i=0;i<columns;i++)line[j*columns+i]/=sum
+  }
+  for(let pass=0;pass<30;pass++)for(let j=1;j<rows-1;j++)for(let i=0;i<columns;i++){
+    const k=j*columns+i
+    line[k]=.5*line[k]+.25*(line[k-columns]+line[k+columns])
+  }
   const sheet=createWaterSheet({columns,rows,sample(u,v,p,k){
-    p.x=coords[k*3];p.y=coords[k*3+1];p.z=coords[k*3+2];p.foam=air[k]
+    p.x=coords[k*3];p.y=level+values[k*4+2];p.z=coords[k*3+2];p.foam=air[k]
   },profile:{type:0,shape:[calm,0,0,0],write(data,k,i){
-    data[k]=values[4*i];data[k+1]=values[4*i+1];data[k+2]=values[4*i+2];data[k+3]=values[4*i+3]
+    data[k]=values[4*i];data[k+1]=values[4*i+1];data[k+2]=line[i];data[k+3]=values[4*i+3]
   }}})
   function vertex(k,t){
     const q=k*4,a=parcel(coords[k*3],coords[k*3+2],values[q],values[q+1],t,calm),w=values[q+3]
@@ -195,5 +219,5 @@ export function createRapids({field,bed,center=()=>0,level=0,width=5.5,columns=1
     out.ceiling=out.wet?surface:Infinity
     return out
   }
-  return {...sheet,columnAt,chart:3,stats}
+  return {...sheet,columnAt,chart:calm>0?3.5:3,stats}
 }

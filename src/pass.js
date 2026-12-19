@@ -829,8 +829,13 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   float hullRest=.0;
   if(waTouch.x>.5&&(waPort.x<=.0||mode==1.||mode==17.))hullRest=wcRest(p);
   vec4 rest=vec4(.0,.0,.0,1.);
+  float pile=.0;
   if(masked<.5)rest=waRestAt(p);
-  else if(waChart.x>2.5)rest.w=waRestAt(p).w;
+  else if(waChart.x>2.5){
+    vec4 stone=waRestAt(p);
+    rest.w=stone.w;
+    pile=stone.x;
+  }
   float height=history.x+hullRest+rest.x*waOpt.y+(swell.z*(.00032+.00038*wind)+ripple.z*.00012)*waOpt.y*shore;
   float shift=clamp(height/min(-.012,dot(sight,up)),-.32,.32);
   if(waPort.x<=.0)range+=shift*(1.-masked);
@@ -1123,6 +1128,15 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     lit=mix(lit,waTone.rgb*1.05+waSky.rgb*(.015+.07*boil.w),churn*.84);
     foam=waChart.z*smoothstep(.02,.4,white)*boil.x*smoothstep(.0,.026,raw);
     lit=mix(lit,waBoilTint(boil,normal,direct,white),foam);
+  }else if(waChart.x>3.2&&masked>.5){
+    // Pressed water at a stone glows, the pocket behind it lies in the dark.
+    vec3 glow=waTone.rgb*(1.5+1.5*direct)+waSky.rgb*.05;
+    lit=mix(lit,glow,.4*smoothstep(.004,.04,pile)*(1.-fresnel));
+    lit*=1.-.3*smoothstep(.004,.03,-pile);
+    vec3 torn=waTongue(p,materialUV,white,lod);
+    foam=waChart.z*torn.x*smoothstep(.0,.02,raw)*(.9+.1*torn.z);
+    vec3 mass=waSky.rgb*(.1+.14*torn.y)+waTone.rgb*.5+waLight.xyz*direct*(.08+.26*torn.y);
+    lit=mix(lit,mix(mass,waSky.rgb*.32+waLight.xyz*(.08+.5*direct),torn.z),foam);
   }else if(white>.003&&curl<.5){
     // Three drifting samples whose weights keep a constant sum and energy.
     // With two, both are stretched halfway through every change and the
