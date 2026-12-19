@@ -35,6 +35,7 @@ vec4 wkField(vec2 coord){
   if(wkBankRect.z>.0){
     vec2 bankUV=(p-wkBankRect.xy)*wkBankRect.zw;
     if(min(bankUV.x,bankUV.y)<.0||max(bankUV.x,bankUV.y)>1.)return base;
+    if(wkTouch.w>.0)bankUV=vec2(bankUV.x,clamp(.5*bankUV.y,wkTouch.w,.5-wkTouch.w));
     d=(read_wkBank(bankUV,.0).x*255.-128.)/127.;
   }
   if(d<=.0)return base;
@@ -61,7 +62,8 @@ vec4 wkField(vec2 coord){
 `
 
 // clock: vortex schedule or null. touch: {contacts, field} or null.
-export function createWakeField(native,base,bank,field,clock,cfg,touch=null){
+// page: half a texel of a bank that carries a head below it, else 0.
+export function createWakeField(native,base,bank,field,clock,cfg,touch=null,page=0){
   const {minX,minZ,maxX,maxZ,width,height,range}=field
   const mx=.5/width,mz=.5/height
   const scale=range*cfg.flow/127
@@ -107,7 +109,7 @@ export function createWakeField(native,base,bank,field,clock,cfg,touch=null){
           for(let i=0;i<3*clock.used;i++)handles[i].fromArray(values,i*4)
         }
         const any=live&&touch.contacts.state(seconds)>0
-        refs.wkTouch.value.set(any||running?1:0,running?1:0,0,0)
+        refs.wkTouch.value.set(any||running?1:0,running?1:0,0,page)
         refs.wkContact.value=running?touch.field.texture:base
         for(let i=0;i<contactLimit;i++){
           bodies[i][0].fromArray(touch?.contacts.body??zero,any?4*i:0)

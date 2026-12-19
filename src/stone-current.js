@@ -1,4 +1,5 @@
 import { currentMap, sampleCurrent } from './current.js'
+import { stoneHead } from './stone-head.js'
 
 const clamp=(x,low=0,high=1)=>Math.min(high,Math.max(low,x))
 function smooth(x) {
@@ -9,9 +10,10 @@ function smooth(x) {
 // Surface drift on the bank grid. The depth-integrated discharge in
 // bakeReach stays intact. A surface streamline may turn back on itself.
 // Coordinates are world XZ in metres. Only the bake visits the contours.
-export function stoneCurrent({field,bank,obstacles=[],strength=1,shedding=false}={}) {
+// `head` scales the level around the stones (0 keeps it flat, 1 is v²/2g).
+export function stoneCurrent({field,bank,obstacles=[],strength=1,shedding=false,head=1,depthAt=null}={}) {
   if(!field || !bank || !Number.isFinite(strength) || strength<0 || strength>2 ||
-     typeof shedding!=='boolean'||!Array.isArray(obstacles))throw new RangeError('Expected a current map, bank and stone sections')
+     typeof shedding!=='boolean'||!Number.isFinite(head)||head<0||head>2||!Array.isArray(obstacles))throw new RangeError('Expected a current map, bank and stone sections')
   const {minX,minZ,maxX,maxZ,width,height,data}=bank
   const dx=(maxX-minX)/(width-1),dz=(maxZ-minZ)/(height-1)
   if(!(data instanceof Uint8Array)||data.length!==width*height*4||!(dx>0&&dz>0)||
@@ -20,6 +22,7 @@ export function stoneCurrent({field,bank,obstacles=[],strength=1,shedding=false}
   const n=width*height
   const vx=new Float32Array(n),vz=new Float32Array(n),emit=new Float32Array(n)
   const tmp={},sources=[]
+  const rest=head?stoneHead({field,bank,obstacles,strength:head,depthAt}):null
   const ix=(field.width-1)/(field.maxX-field.minX),iz=(field.height-1)/(field.maxZ-field.minZ)
   for(let j=0,k=0;j<height;j++)for(let i=0;i<width;i++,k++){
     if(data[4*k]<=128)continue
@@ -126,10 +129,11 @@ export function stoneCurrent({field,bank,obstacles=[],strength=1,shedding=false}
       out.z=vz[id]-v*nz
       if(field.depth)out.depth=Math.max(.018,field.depth[t]/255)
       const slip=smooth(Math.hypot(out.x,out.z)/.31)
-      const shelf=smooth(d/.035)*(1-smooth((d-.04)/.109))
+      const shelf=smooth(d/.035)*(1-smooth((d-.04)/.109))*(rest?rest.data[q+3]/255:1)
       out.foam=Math.max(emit[id],shelf*slip*(.13+.44*data[q+3]/255))
     }})
   surface.stoneFlow=true
+  if(rest?.count)surface.head=rest
   if(sources.length)surface.shedding=sources
   return surface
 }

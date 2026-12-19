@@ -109,6 +109,12 @@ At setup a midpoint integrator follows the velocity at each parcel's position an
 
 The demo uses 2150 trails in Creek and 960 below 700 px on load. The desktop scene at seed 6138 produces 2131 live trails. Its RG8 density target is 1103 by 2048 with mips (5.75 MiB). The half-float path atlas is 260 by 2131 (4.23 MiB). The moving RGBA16F current is 344 by 640 (1.68 MiB). The smaller budget halves the density target dimensions. Use `?shedding=0` for steady transport, `?drift=0` to skip the foam draw, or `?lean` to skip both the moving field and the foam draw. Other scenes retain their existing current maps.
 
+### Level around fixed stones
+
+`stoneCurrent` also bakes the pressure head of the steady current, v²/2g, into `surface.head`: a cushion on the upstream face, a drawdown along the flanks and in the lee, and a drop through narrow gaps. `head` scales it (default 1, 0 keeps the level flat). Pass `depthAt(x, z)`, the depth in metres, so a shallow margin does not drain. The same page holds the share of contact foam: a thin line at the bow, shear at the shoulders, rafts in the lee and almost none between. `water.heightAt` includes the head and its slow breathing.
+
+The page shares the texture of the bank, so it needs no binding and no loop over stones. Each visible water pixel reads it once. The cost does not depend on the number of obstacles. For posts or roots, call `stoneHead({ field, bank, obstacles, depthAt })` with plain circles `{ s: z, y: x, radius }` and set `field.head` to the result. The obstacles need at least one grid cell of radius. A staged bank (`shoreStages`) keeps the previous level without the page. `obstacleHead({ field, obstacles })` returns the analytic sampler, which `createRapids({ obstacles })` uses for its own mesh.
+
 ## Surface motion
 
 The surface uses the same [periodic three-slice blend](../src/waves.md) as the light field. Shading normals, interface height and the CPU floater sampler share the surface phase. At `surfaceSpeed` below 1, each successively shorter band runs at a further factor of `0.52 + 0.48 * surfaceSpeed`. At 1, all bands advance at their baked rates. The demo uses 0.27 for Lake, 0.34 for Creek and 1 for the other scenes. The local solver, bank wash, foam transport, spray, impacts, rain and sound keep their original time base.

@@ -9,6 +9,7 @@ import { foamCells, fieldTexture, makeTextures, still } from './textures.js'
 import { waveTime, waveHeight, zeroTime } from './wave-height.js'
 import { currentDepth, sampleCurrent } from './current.js'
 import { sedimentTrace } from './sediment.js'
+import { headFor, sampleHead } from './stone-head.js'
 
 import { bodyAt, patchHeight, waterBodies } from './bodies.js'
 import { createWakeField } from './wake-field.js'
@@ -169,7 +170,7 @@ export async function createWater({
   const origin={...zeroTime}, clock={...zeroTime}
   let clockActive=false
   let wake,wakeTarget,baseField
-  let drift, rays, boundary, bankMap, bankGrid, dynamics, mirror, layer, rear, bodies = null
+  let drift, rays, boundary, bankMap, bankGrid, head = null, dynamics, mirror, layer, rear, bodies = null
   let views=new WeakMap(),view=null
   const frustum=new Frustum(), matrix=new Matrix4()
   const viewOptions={origin:null,planes:frustum.planes,far:0}
@@ -326,8 +327,11 @@ export async function createWater({
       images.cells??=foamCells(seed)
       u.waBubbles.value=images.cells
     }
-    if (Object.hasOwn(changes,'bank') && changes.bank !== cfg.bank) {
-      const field=changes.bank
+    const shore=Object.hasOwn(changes,'bank')?changes.bank:cfg.bank,level=headFor(field,shore)
+    if (shore !== cfg.bank || level !== head) {
+      const field=shore
+      head=level
+      u.waRest.value.x=head?.25/shore.height:0
       bankMap?.dispose();bankGrid?.dispose()
       bankMap=bankGrid=null
       u.waBankBounds.value.set(0,0,0,0)
@@ -336,7 +340,14 @@ export async function createWater({
         u.waBubbles.value=images.cells
         bankGrid=createShoreGrid(field,native,renderer.backend?.device?.limits.maxTextureDimension2D)
         if(!bankGrid){
-          bankMap=new DataTexture(field.data,field.width,field.height)
+          // The head of fixed stones rides below the contour. A separate
+          // map would cost a texture binding, which WebGL 2 is short of.
+          let pages=field.data
+          if(head){
+            pages=new Uint8Array(2*field.data.length)
+            pages.set(field.data);pages.set(head.data,field.data.length)
+          }
+          bankMap=new DataTexture(pages,field.width,head?2*field.height:field.height)
           bankMap.magFilter=bankMap.minFilter=LinearFilter
           bankMap.needsUpdate=true
         }
@@ -406,6 +417,8 @@ export async function createWater({
       if(swash)u.waWashBox.value.fromArray(swash.box)
     }
     u.waMap.value.w = run.flow
+    u.waRest.value.y=head?head.peak*run.flow**2:0
+    u.waRest.value.z=head?head.slope*run.flow**2:0
     u.waEnv.value = cfg.environment ?? images.sky
     u.waMotion.value.set(...cfg.current, cfg.wind, cfg.rain)
     u.waTone.value.set(...cfg.tint, cfg.density)
@@ -509,7 +522,7 @@ export async function createWater({
       cpuTick = now
     }
     if((wake || touching && hdr) && flowing && cfg.field && baseField){
-      wakeTarget??=createWakeField(native,baseField,u.waBank,cfg.field,wake,cfg,touch)
+      wakeTarget??=createWakeField(native,baseField,u.waBank,cfg.field,wake,cfg,touch,u.waRest.value.x)
       u.waField.value=wakeTarget.project(renderer,camera2d,seconds,flowTime(seconds))
     }else u.waField.value=baseField
     if (dynamics) dynamics.advance(renderer,camera2d,seconds,events,run)
@@ -882,7 +895,11 @@ export async function createWater({
       if(!top.layers)return levelAt(x,z)
       return bodies?Math.max(top.height,levelAt(x,z)):top.height
     }
-    if(!cfg.crossing || bodies || cfg.sheet)return levelAt(x,z)
+    if(!cfg.crossing || bodies || cfg.sheet){
+      // The flat plane still climbs the stones, as in the composite.
+      const still=levelAt(x,z)
+      return head&&!bodies&&!cfg.sheet?still+cfg.waves*run.flow**2*sampleHead(head,x,z,seconds):still
+    }
     return freeHeight(x,z,seconds)
   }
   const iceProbe={},columnFlow={}

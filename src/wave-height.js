@@ -1,5 +1,6 @@
 import { sampleCurrent } from './current.js'
 import { still } from './textures.js'
+import { headFor, sampleHead } from './stone-head.js'
 
 const mix=(a,b,t)=>a+(b-a)*t
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(x,hi))
@@ -86,7 +87,9 @@ export function waveHeight(atlas,cfg,x,z,seconds,scratch,origin=zeroTime,wake,we
   const h=(swell*(.00032+.00038*wind)+ripples*.00012*gain)*mix(.43,1,fade(d/.53))
   const wash=.66*Math.sin(3.51858377*t+7.82*d+x*1.76-z*.57)+.34*Math.sin(4.71238898*t+11.7*d-x*2.15+z*1.61)
   const core=wake?Math.min(1,current.foam*cfg.flow):0
-  const head=cfg.field?.stoneFlow&&cfg.bank ? (.0032-.022*Math.min(.66,vx*vx+vz*vz))*Math.max(core,1-fade((d-.19)/.43))-.0042*core : 0
+  const rest=headFor(cfg.field,cfg.bank)
+  const head=(cfg.field?.stoneFlow&&cfg.bank ? (.0032-.022*Math.min(.66,vx*vx+vz*vz))*Math.max(core,rest?0:1-fade((d-.19)/.43))-.0042*core : 0)+
+    (rest?sampleHead(rest,x,z,seconds)*cfg.flow*cfg.flow:0)
   const lip=cfg.bank ? .0036*cfg.runup*Math.exp(-Math.abs(d)/.021) : 0
   return cfg.level+cfg.waves*(h+head+lip+wash*(.005+.019*wind)*cfg.runup*(1-fade((d-.09)/.80)))
 }

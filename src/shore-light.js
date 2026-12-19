@@ -7,9 +7,9 @@ vec2 waTraces(vec2 p,float width){
   float level=max(.0,log2(max(.001,width*waDrift.x*.91)));
   return read_waSheet(q,level).rg*waMargin(q);
 }
-vec2 waContactSlope(vec2 p,vec4 bank,float width,vec4 field,vec2 traces){
+vec2 waContactSlope(vec2 p,vec4 bank,float width,vec4 field,vec2 traces,vec4 rest){
   float d=bank.x;
-  if(waPort.w<=.0||d<-.095||width>.18)return vec2(.0);
+  if(waPort.w<=.0||d<-.095||width>.18)return rest.yz;
   float t=waClock.x;
   vec2 normal=bank.yz;
   float a=3.51858377*t+7.82*d+p.x*1.76-p.y*.57;
@@ -20,9 +20,13 @@ vec2 waContactSlope(vec2 p,vec4 bank,float width,vec4 field,vec2 traces){
   float lip=.137*exp(-abs(d)/.021)*(1.-smoothstep(.006,.048,width));
   float force=smoothstep(.05,.81,length(field.xy));
   float bow=sin(37.*d+.72*sin(a))*exp(-abs(d)*13.)*(.041*bank.a+.027*force);
+  // Short standing ripples ride on the cushion ahead of a stone. They
+  // need the pressure rise, so quiet water and the lee stay free of them.
+  float cushion=smoothstep(.0006,.006,rest.x)*exp(-max(.0,d)*9.)*(1.-smoothstep(.004,.02,width));
+  bow+=cushion*.075*sin(118.*d+1.9*sin(a)+p.x*13.1+p.y*7.7)*(.55+.45*sin(b+p.x*9.7));
   vec2 edge=ripple*.71-normal*(lip+bow);
   float roll=waDrift.w*smoothstep(.0,.48,field.z);
-  if(waDrift.z>.5&&(d<.62||roll>.001)&&width<.087){
+  if(waDrift.z>.5&&(d<.62&&waRest.x<=.0||roll>.001)&&width<.087){
     vec2 h=vec2(.036,.0);
     vec2 east=waSite(p+h).xy;
     vec2 west=waSite(p-h).xy;
@@ -32,7 +36,8 @@ vec2 waContactSlope(vec2 p,vec4 bank,float width,vec4 field,vec2 traces){
     float curl=(east.y-west.y-south.x+north.x)/.072;
     vec2 radial=vec2(field.y,-field.x);
     vec2 swirl=radial*(.083*clamp(curl*.24,-1.,1.));
-    float extent=max(roll,1.-smoothstep(.19,.62,d));
+    float extent=roll;
+    if(waRest.x<=.0)extent=max(roll,1.-smoothstep(.19,.62,d));
     edge+=(gradient*.89+swirl*(1.+.45*roll))*extent*(1.-smoothstep(.023,.087,width));
   }
   // A low, broad shoulder in the reflection follows the same passing
@@ -41,7 +46,7 @@ vec2 waContactSlope(vec2 p,vec4 bank,float width,vec4 field,vec2 traces){
     vec2 side=vec2(-field.y,field.x)/max(.1,length(field.xy));
     edge+=side*.018*traces.y*sin(p.x*13.7+p.y*17.3+t*1.32);
   }
-  return waPort.w*edge*(1.-smoothstep(.027,.16,width));
+  return waPort.w*edge*(1.-smoothstep(.027,.16,width))+rest.yz;
 }
 // Follow a local arc over a short interval, then blend two staggered
 // origins. This moves the fine pores with the long-lived pathline, even
@@ -51,7 +56,7 @@ vec2 waCellOrigin(vec2 p,vec2 velocity,float dt,float drift){
   if(drift>.5)travel=mix(velocity,waSite(p-velocity*(.5*dt)).xy,.91);
   return p-travel*dt;
 }
-vec3 waShoreFoam(vec2 p,vec4 field,vec4 history,vec4 bank,vec2 traces,float width,float lod){
+vec3 waShoreFoam(vec2 p,vec4 field,vec4 history,vec4 bank,vec2 traces,float width,float lod,float share){
   if(waPort.z<=0.||width>.16||bank.x<-.19)return vec3(.0);
   float d=bank.x;
   if(d>.34&&traces.y+traces.x<.004)return vec3(.0);
@@ -89,13 +94,16 @@ vec3 waShoreFoam(vec2 p,vec4 field,vec4 history,vec4 bank,vec2 traces,float widt
   float impact=clamp(bank.w*.91+force*.33+drift*field.z*.38,.0,1.);
   float energy=.22+.41*waMotion.z+.45*impact+.27*surge;
   float reach=.005+(.021+.038*energy+.036*impact)*pocket+.028*history.z;
+  reach*=.4+.6*share;
   reach*=mix(.82,1.,smoothstep(.07,.46,impact));
   float swash=1.-smoothstep(.001,reach+.009,abs(wet-.009));
   float rim=1.-smoothstep(.0,.0045+width*.47,abs(wet-.009-.68*reach));
+  // A stone in a current keeps foam only where the flow leaves it: the
+  // static page thins the rest until the film tears along its islands.
   float neck=1.-smoothstep(.001,.012+width*.37,abs(wet-.004));
   float stock=swash*(.012+.32*pocket+.28*energy)+rim*.20*energy+neck*.15;
   stock+=contact*(.17*history.z+.105*impact);
-  stock*=.63+.37*smoothstep(.27,.69,.46*islands+.54*clump+.13*impact);
+  stock*=share*(.63+.37*smoothstep(.27,.69,.46*islands+.54*clump+.13*impact));
   float knots=(clump-.5)*.56+(grain-.5)*.54+(islands-.5)*.36;
   float deposit=smoothstep(.125,.74,stock+knots)*smoothstep(.015,.22,stock);
   // Preserve the small separated islands after leaving the bank. The

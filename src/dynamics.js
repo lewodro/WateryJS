@@ -44,6 +44,8 @@ vec4 dsStep(vec2 q){
   if(dsBankRect.z>.0){
     vec2 bankUV=(p-dsBankRect.xy)*dsBankRect.zw;
     vec2 sides=min(bankUV,vec2(1.)-bankUV);
+    // dsTouch.w: the bank shares its texture with the head of the stones.
+    if(dsTouch.w>.0)bankUV=vec2(bankUV.x,clamp(.5*bankUV.y,dsTouch.w,.5-dsTouch.w));
     vec4 code=read_dsBank(bankUV,0.);
     bank=vec4((code.xyz*255.-vec3(128.))/127.,code.w);
     coast=(1.-smoothstep(.04,.31,bank.x))*smoothstep(-.05,.006,bank.x)*smoothstep(.0,.018,min(sides.x,sides.y));
@@ -158,7 +160,7 @@ export function createDynamics(native, u, wet, field, cells, touch = null, gain 
       for(let tick=start;tick<=now;tick++) {
         refs.dsClock.value.set(dt,reset?0:1,speed2,(tick%6000)/60)
         const live=touch?.contacts.live ? touch.contacts.state(tick/60,dt) : 0
-        refs.dsTouch.value.set(live||map?1:0,gain,map?1:0,0)
+        refs.dsTouch.value.set(live||map?1:0,gain,map?1:0,u.waRest?.value.x??0)
         for(let i=0;i<contactLimit;i++){
           if(live){
             bodies[i][0].fromArray(touch.contacts.body,4*i)

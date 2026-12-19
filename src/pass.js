@@ -13,7 +13,7 @@ export const inputs={
   ...airInputs,
   waSoilA:'vec4',waSoilB:'vec4',
   ...Object.fromEntries(Array.from({length:6},(_,i)=>['waLift'+i,'vec4'])),
-  ...sunInputs,...Object.fromEntries(contactUniforms('wa').map(k=>[k,'vec4'])),waDrift:'vec4',waFilter:'vec4',waPhase:'vec4',waTiles:'vec4',
+  ...sunInputs,...Object.fromEntries(contactUniforms('wa').map(k=>[k,'vec4'])),waDrift:'vec4',waRest:'vec4',waFilter:'vec4',waPhase:'vec4',waTiles:'vec4',
   waBedTexel:'vec4',waPool:'vec4',waBankBounds:'vec4',waPort:'vec4',waDynamics:'vec4',waSurvey:'vec4',waVolume:'vec4',waOptions:'vec4',waMedium:'vec4',waBox0:'vec4',waBox1:'vec4',waBox2:'vec4',waBox3:'vec4',
   waPlane0:'vec4',waPlane1:'vec4',waPlane2:'vec4',waPlane3:'vec4',waReservoirDepth:'vec4',
   waCurrent0:'vec4',waCurrent1:'vec4',waCurrent2:'vec4',waCurrent3:'vec4',
@@ -800,7 +800,9 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   }
   float hullRest=.0;
   if(waTouch.x>.5&&(waPort.x<=.0||mode==1.||mode==17.))hullRest=wcRest(p);
-  float height=history.x+hullRest+(swell.z*(.00032+.00038*wind)+ripple.z*.00012)*waOpt.y*shore;
+  vec4 rest=vec4(.0,.0,.0,1.);
+  if(masked<.5)rest=waRestAt(p);
+  float height=history.x+hullRest+rest.x*waOpt.y+(swell.z*(.00032+.00038*wind)+ripple.z*.00012)*waOpt.y*shore;
   float shift=clamp(height/min(-.012,dot(sight,up)),-.32,.32);
   if(waPort.x<=.0)range+=shift*(1.-masked);
   at=start+sight*range;
@@ -872,7 +874,7 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   slope*=mix(.48,1.,smoothstep(.0,.32,bank.x));
   float foamPixel=min(width,range*waClip.w*3.1);
   vec2 streak=waTraces(p,foamPixel);
-  slope+=waContactSlope(p,bank,width,field,streak);
+  slope+=waContactSlope(p,bank,width,field,streak,rest);
   float rimAir=hull.z*smoothstep(-.005,.014,raw);
   streak=max(streak,vec2(.87,.64)*rimAir);
   vec3 wrinkle=vec3(slope.x,0.,slope.y);
@@ -1154,7 +1156,7 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     lit=mix(lit,emulsion,white*.41*waChart.z);
     lit=mix(lit,milk,foam);
   }
-  vec3 froth=waShoreFoam(p,field,history,bank,streak,foamPixel,lod);
+  vec3 froth=waShoreFoam(p,field,history,bank,streak,foamPixel,lod,rest.w);
   lit*=1.-.25*hull.w*(1.-fresnel);
   float shelf=froth.x;
   vec3 bubbles=waSky.rgb*(.17+.083*field.a)+waLight.xyz*(.048+.34*direct);
@@ -1202,7 +1204,7 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     return vec3(max(.0,curl),abs(curl)*.15,max(.0,-curl));
   }
   if(waMode==17.){
-    float lift=(history.x+hullRest)*70.;
+    float lift=(history.x+hullRest+rest.x*waOpt.y)*70.;
     return vec3(max(.0,lift),.55*history.z+.2*length(field.xy),max(.0,-lift))+vec3(.03);
   }
   if(waMode==15.)return vec3(.0);
@@ -1229,6 +1231,8 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   float film=smoothstep(-.001,.008,raw);
   film*=curtainCover;
   float skim=smoothstep(-.003,.003,raw)*(1.-smoothstep(.002,.009+.23*foamPixel,raw));
+  // The bright meniscus follows the foam: no drawn outline on a stone.
+  skim*=.16+.84*rest.w;
   vec3 blended=mix(opaque,lit*(1.-.205*rim),film);
   if(waBankBounds.z>.0)blended+=waSky.rgb*(.035+.041*field.a)*skim*(1.-shelf);
   return blended;

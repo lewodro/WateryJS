@@ -4,7 +4,7 @@ import { waveEncoding } from './spectrum.js'
 // A metric surface sampled by the lens, the submerged light pass and a
 // camera-centred raster grid. All three use the same phase and units.
 export const interfaceInputs=Object.fromEntries(['waEye','waMotion','waClock','waBounds','waMap','waFetch','waTurnA','waTurnB','waOrigin','waGrain',
-  'waDrift','waPhase','waTiles','waBandA','waBandB','waDynamics','waOpt','waPort','waBankBounds'].map(k=>[k,'vec4']))
+  'waDrift','waPhase','waTiles','waBandA','waBandB','waDynamics','waOpt','waPort','waBankBounds','waRest'].map(k=>[k,'vec4']))
 export const interfaceImages={waAtlas:'array',waField:'map',waHistory:'colour',waBank:'map',waSheet:'colour'}
 export const interfaceBody=/* glsl */`
 // Periodic, C1-continuous quadratic B-spline through three atlas slices.
@@ -50,12 +50,30 @@ vec4 waSite(vec2 p){
   vec4 a=read_waField(waMap.xy+clamp(q,vec2(0.),vec2(1.))*(vec2(1.)-2.*waMap.xy),0.);
   return vec4(waMotion.xy+(a.xy*255.-vec2(128.))*(waMap.w*waMap.z/127.),a.z*waMap.w,a.w);
 }
+// A bank with stones in a current carries a second page below the first:
+// static head, its slope and the share of contact foam (stone-head.js).
+vec2 waBankPage(vec2 uv,float page){
+  if(waRest.x<=.0)return uv;
+  return vec2(uv.x,.5*page+clamp(.5*uv.y,waRest.x,.5-waRest.x));
+}
+vec4 waRestAt(vec2 p){
+  if(waRest.x<=.0)return vec4(.0,.0,.0,1.);
+  vec2 uv=(p-waBankBounds.xy)*waBankBounds.zw;
+  vec2 edges=min(uv,vec2(1.)-uv);
+  float cover=smoothstep(.0,.022,min(edges.x,edges.y));
+  if(cover<=.0)return vec4(.0,.0,.0,1.);
+  vec4 q=read_waBank(waBankPage(uv,1.),0.);
+  float t=waClock.x;
+  float breath=1.+.17*sin(2.07345115*t+9.1*p.x-6.3*p.y)+.13*sin(1.31946891*t-5.2*p.x-11.7*p.y)+.08*sin(3.20442451*t+17.3*p.x+4.9*p.y);
+  vec3 lift=(q.xyz*255.-vec3(128.))*(breath/127.)*waRest.yzz;
+  return mix(vec4(.0,.0,.0,1.),vec4(lift,q.w),cover);
+}
 vec4 waBeach(vec2 p){
   if(waBankBounds.z<=0.)return vec4(1.,0.,0.,0.);
   vec2 uv=(p-waBankBounds.xy)*waBankBounds.zw;
   vec2 edges=min(uv,vec2(1.)-uv);
   float cover=smoothstep(.0,.022,min(edges.x,edges.y));
-  vec4 q=read_waBank(uv,0.);
+  vec4 q=read_waBank(waBankPage(uv,.0),0.);
   return mix(vec4(1.,0.,0.,0.),vec4((q.xyz*255.-vec3(128.))/127.,q.w),cover);
 }
 float waWash(vec2 p,float d){
@@ -84,7 +102,11 @@ float waWaterY(vec2 p){
   if(waFetch.z>.0)gain=.19+.9*min(1.47,weather.y);
   float h=(swell*(.00032+.00038*weather.x)+ripple*.00012*gain)*mix(.43,1.,smoothstep(.0,.53,d));
   float wake=waDrift.w*clamp(site.z,.0,1.);
-  h+=waDrift.z*waHead(velocity)*max(wake,1.-smoothstep(.19,.62,d))-.0042*wake;
+  // The baked head knows bow from lee. The local speed does not, so it
+  // only keeps the passing vortices once a head is available.
+  float contour=.0;
+  if(waRest.x<=.0)contour=1.-smoothstep(.19,.62,d);
+  h+=waDrift.z*waHead(velocity)*max(wake,contour)-.0042*wake+waRestAt(p).x;
   float lip=.0036*waPort.w*exp(-abs(d)/.021);
   return waEye.w+history+waOpt.y*(h+lip+waWash(p,d)*(1.-smoothstep(.09,.89,d)));
 }

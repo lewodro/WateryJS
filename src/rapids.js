@@ -1,5 +1,6 @@
 import {sampleCurrent} from './current.js'
 import {createWaterSheet} from './sheet.js'
+import {obstacleHead} from './stone-head.js'
 
 const sat=x=>Math.min(1,Math.max(0,x))
 const ramp=(a,b,x)=>{const u=sat((x-a)/(b-a));return u*u*(3-2*u)}
@@ -38,8 +39,10 @@ function parcel(x,z,vx,vz,t){
 // Bake the pressure jump from the same velocities and bed sampled by the
 // host. A slowing, supercritical tongue raises a stationary roller. The
 // small surface relief and air entrained in it travel downstream.
+// `obstacles` (stone sections) raise a cushion on their upstream face, cut
+// the level on the flanks and in the lee, and shed foam off the shoulders.
 export function createRapids({field,bed,center=()=>0,level=0,width=5.5,columns=128,rows=228,
-    minZ=field?.minZ,maxZ=field?.maxZ,skirt=6,flow=1,velocityScale=1}={}){
+    minZ=field?.minZ,maxZ=field?.maxZ,skirt=6,flow=1,velocityScale=1,obstacles=[]}={}){
   if(!field||typeof center!=='function'||typeof bed!=='function'||!Number.isFinite(width)||
      ![level,minZ,maxZ,skirt,flow,velocityScale].every(Number.isFinite)||minZ>=maxZ||width<=0||
      flow<0||velocityScale<=0||![columns,rows].every(n=>Number.isInteger(n)&&n>=2&&n<=1024))
@@ -47,6 +50,8 @@ export function createRapids({field,bed,center=()=>0,level=0,width=5.5,columns=1
   const n=columns*rows,v={},left={},right={}
   const coords=new Float32Array(n*3),values=new Float32Array(n*4)
   const air=new Float32Array(n),axis=new Float32Array(rows)
+  const stones=obstacles.length?obstacleHead({field,obstacles,flow,depthAt:(x,z)=>level-bed(x,z)}):null
+  const rest=new Float32Array(stones?n:0),role={}
   const stats={speed:0,peakSpeed:0,supercritical:0,wet:0,meanAir:0}
   const spacing=width/(columns-1)
   for(let j=0;j<rows;j++){
@@ -75,15 +80,25 @@ export function createRapids({field,bed,center=()=>0,level=0,width=5.5,columns=1
       const compression=slowdown*fast+.54*supercritical*rise
       const source=wet*sat(v.foam*.84+.68*compression+.47*shear*fast+.24*supercritical)
       // Carry remnants through a turn by following an upstream streamline.
-      let px=x,pz=z,stock=source
+      let px=x,pz=z,stock=source,thin=0,churn=0
+      if(stones){
+        stones.sample(x,z,role)
+        rest[k]=wet*role.head
+        // The cushion itself is green water with a torn crest. The dead
+        // water behind the stone stays smooth under its slow rafts.
+        stock=Math.max(stock*(1-.4*role.near*(1-role.shear)),.46*role.bow*fast,.74*role.shear*fast,.34*role.lee*fast)
+        thin=role.lee;churn=role.bow+.6*role.shear
+      }
       for(let m=1;m<=6;m++){
         sampleCurrent(field,px,pz,left)
         px-=left.x*.098*flow;pz-=left.z*.098*flow
         if(level-bed(px,pz)<.008)break
-        stock=Math.max(stock,left.foam*Math.exp(-.145*m))
+        let shed=left.foam
+        if(stones)shed=Math.max(shed,.8*fast*stones.sample(px,pz,role).shear)
+        stock=Math.max(stock,shed*Math.exp(-.145*m)*(1-.5*thin))
       }
       const lift=wet*(.061*compression+.029*rise*fast+.011*source-.012*supercritical)
-      const agitation=wet*(.006+.026*fast+.037*source+.026*compression)*ramp(0,.23,speed)
+      const agitation=wet*(.006+.026*fast+.037*source+.026*compression+.016*churn*fast)*(1-.45*thin)*ramp(0,.23,speed)
       const q=4*k
       values[q]=v.x*flow*velocityScale;values[q+1]=v.z*flow*velocityScale
       values[q+2]=lift;values[q+3]=agitation
@@ -105,6 +120,8 @@ export function createRapids({field,bed,center=()=>0,level=0,width=5.5,columns=1
     const q=4*(columns*j+i)
     for(let k=q;k<q+4;k++)values[k]=.5*unfiltered[k]+.125*(unfiltered[k-4]+unfiltered[k+4]+unfiltered[k-4*columns]+unfiltered[k+4*columns])
   }
+  // The head is smooth already and would lose its crest in that filter.
+  for(let k=0;k<rest.length;k++)values[4*k+2]+=rest[k]
   const sheet=createWaterSheet({columns,rows,sample(u,v,p,k){
     p.x=coords[k*3];p.y=coords[k*3+1];p.z=coords[k*3+2];p.foam=air[k]
   },profile:{type:0,write(data,k,i){
