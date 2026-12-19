@@ -766,16 +766,18 @@ export async function createWater({
 
   // Airborne water from createSplash(), drawn over the finished surface.
   // The host keeps ownership. Pass null to detach it.
-  let splash=null
+  let splash=null, wanted=0
   async function setSplash(next){
+    const call=++wanted
     splash?.object?.removeFromParent()
     splash=null
     if(!next)return
     const object=next.object??await next.prepare(opaque.depthTexture)
     // Either side may have been disposed in the meantime.
-    if(disposed||!object)return
+    if(disposed||!object||call!==wanted)return
     await compileAhead(renderer,object,camera2d,screen)
-    if(disposed||next.object!==object)return
+    // A later call wins, also one that asked for none.
+    if(disposed||next.object!==object||call!==wanted)return
     screen.add(object)
     splash=next
   }

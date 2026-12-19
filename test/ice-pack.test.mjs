@@ -130,3 +130,11 @@ test('cracks fit: both sides share one line and some plates stay whole',()=>{
   const gaps=pairs.map(p=>p.gap).sort((a,b)=>a-b)
   assert.ok(gaps.at(-1)>8*gaps[gaps.length>>2])
 })
+test('pack ice disposes its own material and never a lent one',async()=>{
+  const first=await make({material:undefined}),lent=first.material
+  let gone=0
+  lent.addEventListener('dispose',()=>gone++)
+  const second=await make({material:lent})
+  second.dispose();assert.equal(gone,0)
+  first.dispose();assert.equal(gone,1)
+})

@@ -122,10 +122,11 @@ export async function createPackIce({renderer,sea,material,seed=6138,extent=[300
   const floes=plan.floes.map(f=>floeSolid(f,{thickness,noise,wind:breeze,detail:packInside(f.x,f.z,rim)<size*1.6?1.5:1}))
   if(!floes.length)throw RangeError('Pack ice extent holds no floe')
   // Nothing is claimed before the plan holds: a refused call leaves no trace.
-  if(!material){
+  const own=!material
+  if(own){
     const {createIceMaterial}=await import('./solid.js')
     material=await createIceMaterial({renderer,seed,leak:.75,frost:.08})
-  }else material.userData.keep=true
+  }
   packEdge.set(rim.x,rim.y,rim.z,rim.w)
   const object=new Group(),flats=new Scene(),random=mulberry32(seed^0xB10C)
   object.name='Pack ice'
@@ -516,7 +517,7 @@ export async function createPackIce({renderer,sea,material,seed=6138,extent=[300
     disposed=true;object.removeFromParent()
     plates.dispose();outlines.dispose();dots.dispose();dots.geometry.dispose();chart.dispose()
     for(const set of [pads,brash,rubble,raised])for(const {mesh} of set.sets){mesh.geometry.dispose();mesh.dispose()}
-    if(!material.userData.keep)material.dispose()
+    if(own)material.dispose()
     packEdge.set(0,-1,1e6,0);packRect.set(0,0,0,0)
   }
   return {object,material,floes,landmarks,update,query,heightAt,dispose,

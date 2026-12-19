@@ -87,7 +87,7 @@ export function createWaterSheet({columns, rows, sample, deform, profile, overtu
     rear(new ShaderMaterial({uniforms:refs,vertexShader:gridVertex,fragmentShader,toneMapped:false}))
   }
   let last, disposed=false, accelerated, original
-  const warm=async(renderer,camera)=>{await accelerated?.warm(renderer,camera)}
+  const warm=async(renderer,camera)=>{if(!disposed)await accelerated?.warm(renderer,camera)}
   function update(seconds,native,renderer,camera,hdr=true) {
     if (disposed) throw new Error('Sheet disposed')
     if (!Number.isFinite(seconds)) throw new RangeError('Invalid time')

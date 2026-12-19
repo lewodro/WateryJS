@@ -110,3 +110,11 @@ test('a sea burst runs outward, keeps true slopes and leaves calm water',()=>{
   assert.equal(front(200),0);undo();assert.equal(front(6),0)
   for(const bad of [{height:-1},{length:0},{speed:0},{at:NaN}])assert.throws(()=>b.add(bad),RangeError)
 })
+test('a glacier refused for its events takes its material with it',async()=>{
+  const {MeshStandardMaterial}=await import('three'),old=MeshStandardMaterial.prototype.dispose
+  let gone=0
+  MeshStandardMaterial.prototype.dispose=function(){gone++;old.call(this)}
+  try{await assert.rejects(createGlacier({...small,events:[{at:9,where:0},{at:3,where:20}]}),RangeError)}
+  finally{delete MeshStandardMaterial.prototype.dispose}
+  assert.ok(gone>0)
+})

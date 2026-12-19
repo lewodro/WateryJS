@@ -387,7 +387,6 @@ export async function createGlacier({renderer,material,seed=6138,width=720,heigh
   function simple(on){calving.simple(on);for(const s of sections)if(!s.level)s.mesh.geometry=s.lods[on?1:0].geometry}
   /** Break a piece off: `at` in seconds, `where` in metres along the front, size 0..1. */
   const calve=(at,options)=>calving.add(at,options)
-  for(const e of events??[])calve(e.at,e)
   function dispose(){
     if(disposed)return
     disposed=true;group.removeFromParent();calving.dispose();cove.dispose()
@@ -395,6 +394,8 @@ export async function createGlacier({renderer,material,seed=6138,width=720,heigh
     for(const f of fields)f.mesh.dispose()
     if(own)material.dispose()
   }
+  try{for(const e of events??[])calve(e.at,e)}
+  catch(error){dispose();throw error}
   return {object:group,material,front,bergs:floats,update,calve,simple,dispose,
     get events(){return calving.events},
     get stats(){return {triangles,sections:sections.map(s=>s.level),bergs:floats.length,brash:pieces.length,time,freeze:frozen}}}
