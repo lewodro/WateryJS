@@ -320,6 +320,8 @@ export function createSurfSplash(zone, { width = 13, stations = 92, rate = 120, 
     s.ready = true
   }
   // Jets gather in fingers along the crest. The pattern is fixed per wave.
+  // They lean towards the stations where the surface swells up as well.
+  const struck = zone.clump ?? (() => .5)
   const finger = (x, id) => {
     const a = Math.sin(x * 5.3 + id * 12.9) + Math.sin(x * 11.7 - id * 7.3 + 2) * .7 + Math.sin(x * 2.1 + id * 4.1) * .9
     return sat(.48 + .3 * a)
@@ -331,7 +333,7 @@ export function createSurfSplash(zone, { width = 13, stations = 92, rate = 120, 
       if (age < .34 && old.energy > .03) {
         const h = old.height, lift = -old.vy, jet = finger(old.x, old.id)
         const pulse = ramp(-.01, .03, age) * (1 - ramp(.07, .34, age))
-        let n = amount * s.taper * pitch * dt * pulse * (.25 + 1.5 * jet) * 2700 * Math.min(1.4, old.energy)
+        let n = amount * s.taper * pitch * dt * pulse * (.25 + 1.5 * jet) * (.5 + struck(old.x, old.id)) * 2700 * Math.min(1.4, old.energy)
         for (n += rnd(); n >= 1; n--) {
           const r = rnd(), spread = rnd() - .5, power = (.45 + .85 * jet) * (1 - 1.4 * age)
           const x = old.x + (rnd() - .5) * pitch * 2.4, z = old.z + age * old.vz * .8 + (rnd() - .4) * .16 * h

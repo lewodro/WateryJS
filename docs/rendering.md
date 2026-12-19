@@ -143,7 +143,7 @@ await surf.prepareRunout(renderer)
 water.set({ sheet: surf, sheetOnly: true, wetSand: true })
 ```
 
-The crest travels toward +Z. `shore` sets its shoreline and `level` its gauge. `surf.crest(x,t)` supplies the launch phase for spray. For incident sea energy use `createCoastalForcing({spectrum, boundaryZ})` and pass the result as `forcing`. The breaker is a local profile. Its overhang, underside, entrainment and foam share the impact phase with the shallow-water boundary.
+The crest travels toward +Z. `shore` sets its shoreline and `level` its gauge. `surf.crest(x,t)` supplies the launch phase for spray. For incident sea energy use `createCoastalForcing({spectrum, boundaryZ})` and pass the result as `forcing`. The breaker is a local profile. Where the lip lands it dents the trough and lifts a second, lower swell just shoreward, which rolls on as an uneven foam front. Its overhang, underside, entrainment and foam share the impact phase with the shallow-water boundary.
 
 With `runout: true`, `createWater({renderer, sheet: surf})` prepares the solver on creation. Before attaching a new sheet with `set`, await `prepareRunout(renderer, signal)` as above. Early synchronous texture use selects CPU on the automatic path. The GPU path is renderer-specific. An unsupported renderer can use `runout: {backend: 'cpu'}`. Use `await surf.runout.measureReach()` for an occasional front measurement. A synchronous probe inside the active film, or reading `surf.stats.landward`, can build a CPU simulation on demand. A host sampling that edge continuously can choose the CPU path at startup.
 

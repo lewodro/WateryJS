@@ -20,6 +20,7 @@ fn sheetVertex(uv0:vec2f,clock:vec4f,control: texture_2d<f32>,rail: texture_2d<f
   let t:f32=clock.x;
   let h:f32=max(.02,a.z);
   let v:f32=f32(id.y)/(clock.z-1.);
+  let hit:vec4f=LOAD(control,i,7);
   let outer:f32=max(.0,(.193-v)/.193);
   let base:f32=a.y+${lit(length)}*(-.765+(v-.193)*1.24)-136.*outer*outer*outer;
   let span:vec4f=LOAD(control,i,6);
@@ -53,6 +54,7 @@ fn sheetVertex(uv0:vec2f,clock:vec4f,control: texture_2d<f32>,rail: texture_2d<f
   var y:f32=l.w*envelope*clamp(-rel*.34,.0,1.)*(.186*cos(theta)+.063*cos(2.*theta+.53)+shortWave);
   var z:f32=s;
   var foam:f32=.0;
+  var film:f32=.0;
   if(abs(scale)<3.6 && b.x>.0){
     let w:f32=b.y*b.y;
     let drop:f32=p.z*${lit(contactDrop-.001)}*b.z*b.z*(1.-smoothstep(.24,.365,b.w));
@@ -74,21 +76,30 @@ fn sheetVertex(uv0:vec2f,clock:vec4f,control: texture_2d<f32>,rail: texture_2d<f
     let crown:f32=(.96*swept+.57*young+.17*p.w+.26*p.z)*d.x*d.y*coverage;
     let shear:f32=crown*(.025*pore+.038*tail)*h*(1.-c.x)*(1.-p.z*b.z);
     y=y+shear;
+    film=p.z*b.y;
     let rim:f32=p.z*p.z*b.y*d.x*(.48+.38*tail+.28*pore);
-    foam=clamp(crown+rim+(c.x+c.y)*p.w*.8*b.x,.0,1.);
+    let worn:f32=mix(1.,smoothstep(.38,.94,coverage),hit.y);
+    foam=clamp(crown+rim+(c.x*worn+c.y)*p.w*.8*b.x,.0,1.);
   }
+  var torn:f32=1.;
   if(rel> -6.){
     let xz:f32=surfNoise(vec2f(1.9*x-.17*t,1.31*z+.74*t),TEXARG(grain));
     let carried:f32=z-e.y;
-    let roller:f32=surfBell(carried/(.48+.45*e.x))*l.y;
+    let reach:f32=.35+.55*e.x;
+    let roller:f32=surfBell(carried/mix(reach,.74*reach,step(.0,carried)))*l.y;
+    let lump:f32=surfNoise(vec2f(2.43*x+hit.w,2.71*carried+1.83*e.x),TEXARG(grain));
+    let strand:f32=surfNoise(vec2f(3.71*x+.46*xz-hit.w,1.07*z-.31*e.x),TEXARG(grain));
+    let clot:f32=mix(1.,smoothstep(-.62,.34,lump+.4*strand),hit.y);
+    let raft:f32=mix(1.3,1.5*smoothstep(-.2,.5,strand+.36*lump),hit.y);
     let trail:f32=surfBell((carried+.46+.23*e.x)/(1.11+.53*e.x))*l.x;
     let retreat:f32=surfBell((z-a.y+.78+1.63*l.z)/1.22)*e.w;
     let wash:f32=e.z*smoothstep(-2.39,-.21,z-a.y);
     let wrack:f32=.041*xz+.019*surfNoise(vec2f(5.33*x,4.52*z+2.55*t),TEXARG(grain));
+    torn=1.-.8*hit.y*(1.-smoothstep(1.1,1.9,e.x))*(1.-smoothstep(-.75,.05,z-a.y))*(1.-smoothstep(-.46,.3,strand+.7*lump));
     let spume:f32=smoothstep(-.31,-.016,carried)*(1.-smoothstep(.0,.63,carried));
     let strip:f32=smoothstep(-.072,.09,z-a.y+.75)*smoothstep(.041,.136,wash);
-    y=y+wash*(1.+wrack*1.26)+roller*(.352+1.19*wrack+.086*spume)+retreat*(.056+.65*wrack);
-    foam=foam+roller*(1.46+.47*xz+.28*d.z)+trail*(.51+.51*xz+.21*d.z)+retreat*(.24+.49*xz)+strip*(.17+.42*d.w+.29*xz);
+    y=y+wash*(1.+wrack*1.26)+roller*(.35+.115*lump+1.19*wrack+.086*spume)+retreat*(.056+.65*wrack)-hit.x*(1.-.2*film)*surfBell((carried+hit.z)/(.2+.21*a.z));
+    foam=foam+roller*(1.46+.47*xz+.28*d.z)*clot+trail*(.51+.51*xz+.21*d.z)*raft+retreat*(.24+.49*xz)+strip*(.17+.42*d.w+.29*xz);
   }
   ${runout?`
   let area:vec4f=${area};
@@ -98,7 +109,7 @@ fn sheetVertex(uv0:vec2f,clock:vec4f,control: texture_2d<f32>,rail: texture_2d<f
     let flowUV:vec2f=vec2f(st.x,(st.y*${lit(runout.sim.nz)}+1.)/${lit(2*(runout.sim.nz+2))});
     let fluid:vec4f=SAMPLE(runout,flowUV,.0);
     y=mix(y,fluid.r,coverage);
-    foam=mix(clamp(foam,.0,1.),min(1.,fluid.g*.84),coverage);
+    foam=mix(clamp(foam,.0,1.),min(1.,fluid.g*.84)*torn,coverage);
   }`:''}
   // Keep the label continuous when the strip compresses at impact.
   // At maximum collapse the surviving film follows the roller.
@@ -118,8 +129,8 @@ fn surfNoise(p:vec2f,TEX(tex))->f32{
 
 export function createSurfGrid(native,zone,lines,states,rows,stats,width,runout) {
   const columns=lines.length
-  const p=new Float32Array(columns*28)
-  const control=table(p,columns,7),rail=table(zone.grid.rail,zone.grid.resolution+1,2)
+  const p=new Float32Array(columns*32)
+  const control=table(p,columns,8),rail=table(zone.grid.rail,zone.grid.resolution+1,2)
   const code=gridShader(zone.grid,zone.length,zone.shore,zone.level,zone.speed,runout)
   const q=4*columns
   const sample={}
@@ -136,6 +147,8 @@ export function createSurfGrid(native,zone,lines,states,rows,stats,width,runout)
       p[k]=a.hitAge;p[k+1]=a.roller;p[k+2]=a.uprush;p[k+3]=a.back;k+=q
       p[k]=a.residual;p[k+1]=a.rollerStrength;p[k+2]=a.run;p[k+3]=a.carrier
       p[k+q]=a.crush;p[k+q+1]=a.focus;p[k+q+2]=a.extent;p[k+q+3]=a.fringe
+      k+=2*q
+      p[k]=a.dent;p[k+1]=a.tear;p[k+2]=a.ahead;p[k+3]=a.salt
       if(Math.abs(line.x)>.26*width)continue
       if(a.hitAge<.23)power+=a.old.energy*(1-a.hitAge/.23)
       // Independent CPU witnesses at the lip, inside the tube and at the

@@ -65,7 +65,9 @@ export function surfStudy(scene,water,{site,spray}){
       if(!clip||name!=='ride')return false
       const f=Math.max(0,Math.min(clip.end-clip.start,t-clip.start))/.3625
       const e=f*f*(3-2*f)
-      const x=-1.24+1.35*f, y=.216+.03*e, z=-3.527+1.408*f+.358*f*f
+      // The lip sinks into the trough as it lands. Duck back under the roof.
+      const q=Math.max(0,Math.min(1,(f-.45)/.42)), duck=q*q*(3-2*q)
+      const x=-1.24+1.35*f, y=.216+.03*e-.05*duck, z=-3.527+1.408*f+.358*f*f-.16*duck
       camera.position.set(x,y,z)
       camera.fov=camera.aspect<.86?84:66
       camera.updateProjectionMatrix()

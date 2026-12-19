@@ -49,7 +49,7 @@ export function surfBoundary(zone,{edge=zone.shore-1.42,warm=0}={}){
       const front=pulse(u/.96)
       const trough=pulse((u-.92)/2.88)/3
       h+=.284*hit.height*(front-trough)
-      foam+=(.38+.35*hit.energy)*ramp(0,.15,hit.height)*pulse(u/1.26)
+      foam+=(.38+.35*hit.energy)*ramp(0,.15,hit.height)*pulse(u/1.26)*(zone.froth?.(x,now-hit.arrives,id)??1)
     }
     memory.x=x;memory.t=t;memory.elevation=h;memory.foam=sat(foam)
     return memory
