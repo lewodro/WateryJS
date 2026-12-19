@@ -6,9 +6,13 @@ export function runThrough(work){
   for(;;){const step=work.next();if(step.done)return step.value}
 }
 export async function runSliced(work){
+  // A browser adds about four milliseconds to every pause. Steps share one.
+  let since=performance.now()
   for(;;){
     const step=work.next()
     if(step.done)return step.value
-    if(!globalThis.document?.hidden)await new Promise(next=>setTimeout(next))
+    if(globalThis.document?.hidden||performance.now()-since<7)continue
+    await new Promise(next=>setTimeout(next))
+    since=performance.now()
   }
 }

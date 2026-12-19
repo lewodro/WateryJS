@@ -5,6 +5,8 @@ import {createGlacier} from 'wateryjs/ice'
 import {createFront} from '../src/ice/front.js'
 import {box,clip,measure,split} from '../src/ice/convex.js'
 import {berg} from '../src/ice/glacier.js'
+import {RELIEF,reliefData} from '../src/ice/relief.js'
+import {runThrough} from '../src/ice/slices.js'
 import {encodeHalf} from '../src/offshore/fields.js'
 import {burstAt,createBursts} from '../src/offshore/burst.js'
 import {Vector4} from 'three'
@@ -91,7 +93,7 @@ test('cold closes the cove from the wall outwards and is reversible',async()=>{
   g.update(1,{freeze:0});assert.deepEqual(state(g),open)
   for(const freeze of [-.1,1.1,NaN])assert.throws(()=>g.update(1,{freeze}),RangeError)
   assert.throws(()=>g.update(NaN),RangeError)
-  await assert.rejects(createGlacier({bergs:-1}),RangeError);await assert.rejects(createGlacier({detail:9}),RangeError);await assert.rejects(createGlacier({sea:{}}),TypeError);await assert.rejects(createGlacier({sunlit:1}),TypeError)
+  await assert.rejects(createGlacier({bergs:-1}),RangeError);await assert.rejects(createGlacier({detail:9}),RangeError);await assert.rejects(createGlacier({sea:{}}),TypeError)
   g.dispose()
 })
 test('the sea upload packs the same half floats as three.js',()=>{
@@ -118,4 +120,14 @@ test('a glacier refused for its events takes its material with it',async()=>{
   try{await assert.rejects(createGlacier({...small,events:[{at:9,where:0},{at:3,where:20}]}),RangeError)}
   finally{delete MeshStandardMaterial.prototype.dispose}
   assert.ok(gone>0)
+})
+test('the tile of broken ice repeats without a seam and depends on its seed',()=>{
+  const a=runThrough(reliefData(7)),b=runThrough(reliefData(7)),c=runThrough(reliefData(8)),N=RELIEF
+  assert.equal(a.length,N*N*4)
+  assert.deepEqual(a,b)
+  assert.notDeepEqual(a,c)
+  // The step across the border is no larger than steps inside the tile.
+  const jump=x=>{let s=0;for(let y=0;y<N;y++)s+=Math.abs(a[4*(y*N+x)+2]-a[4*(y*N+(x+1)%N)+2]);return s/N}
+  const inside=Array.from({length:N-1},(_,x)=>jump(x))
+  assert.ok(jump(N-1)<=Math.max(...inside))
 })

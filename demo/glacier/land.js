@@ -1,10 +1,12 @@
 // Dark mountains around the cove, with snow on every ledge that can hold it.
-// The mesh is coarse. Colour and relief sit in two maps of the same height.
-import {BufferAttribute,BufferGeometry,DataTexture,LinearFilter,LinearMipmapLinearFilter,Mesh,MeshStandardMaterial,ObjectSpaceNormalMap,
-  RGBAFormat,SRGBColorSpace,Vector2} from 'three'
+// The mesh is coarse. Slope, snow and the tone of the rock sit in two maps of
+// the same height; rock.js breaks them up per pixel.
+import {BufferAttribute,BufferGeometry,DataTexture,LinearFilter,LinearMipmapLinearFilter,Mesh,RGBAFormat,SRGBColorSpace} from 'three'
 import {noise,smooth,mix,sat} from '../seed.js'
+import {createRelief} from '../../src/ice/relief.js'
+import {createRock} from './rock.js'
 
-export function createLand(front,{seed=1,cells=[960,800],skip=4}={}){
+export async function createLand(front,{gpu,seed=1,cells=[960,800],skip=3}={}){
   const {width,depth}=front,[cx,cz]=cells
   const X=i=>{const u=i/cx*2-1,a=Math.abs(u);return Math.sign(u)*(a*width*1.05+a**4*3600)}
   const Z=j=>{const u=j/cz;return 900-u*1300-u**2.8*(depth*2+900)}
@@ -25,13 +27,13 @@ export function createLand(front,{seed=1,cells=[960,800],skip=4}={}){
     return y+s*.75*(smooth(.45,.8,f)-f)
   }
   const height=(x,z)=>{
-    const d=Math.max(0,-z),v=front.valley(z<0?z:0),side=x<v.x?-1:1
+    const d=Math.max(0,-z),v=front.valley(z<0?z:0),axis=smooth(-90,90,x-v.x)
     // The cove opens towards the viewer, the valley closes behind the ice.
     const shore=v.half-10+(z>0?.62*z:0)+30*(noise(x/90+seed,z/70)-.5)
-    const out=side*(x-v.x)-shore,end=smooth(-depth*.85,-depth*2.2,z)
-    const rim=d?smooth(0,90,d)*(front.surface(v.x+side*v.half,z)-14):0
+    const out=Math.abs(x-v.x)-shore,end=smooth(-depth*.85,-depth*2.2,z)
+    const rim=d?smooth(0,90,d)*(mix(front.surface(v.x-v.half,z),front.surface(v.x+v.half,z),axis)-14):0
     const rise=Math.max(smooth(-14,430,out),end)
-    const tall=(side<0?1050:820)*(1-.42*smooth(150,900,z))+380*end
+    const tall=mix(1050,820,axis)*(1-.42*smooth(150,900,z))+380*end
     const y=rim-26+32*smooth(-30,12,out)+(rise>0?rise*(60+tall*peak(x,z)):0)+sat(out/60)*(out>0?crag(x,z):0)
     return out<0?mix(y,-40+(d?rim-30:0),smooth(0,-60,out)*(1-end)):y
   }
@@ -42,15 +44,15 @@ export function createLand(front,{seed=1,cells=[960,800],skip=4}={}){
   for(let j=0,o=0;j<h;j++)for(let i=0;i<w;i++,o++){
     const l=Math.max(0,i-1),r=Math.min(cx,i+1),a=Math.max(0,j-1),b=Math.min(cz,j+1)
     const x=xs[i],y=map[o],z=zs[j],sx=(map[o-i+r]-map[o-i+l])/(xs[r]-xs[l]),sz=(map[b*w+i]-map[a*w+i])/(zs[b]-zs[a])
-    const s=1/Math.hypot(sx,1,sz),f=noise(x/13,z/13),g=noise(x/46+3,z/46)
+    const s=1/Math.hypot(sx,1,sz),g=noise(x/46+3,z/46)
     // Where the ground lies hollow the wind leaves more snow.
     const L=Math.max(0,i-5),R=Math.min(cx,i+5),A=Math.max(0,j-5),B=Math.min(cz,j+5)
     const hollow=((map[o-i+L]+map[o-i+R]+map[A*w+i]+map[B*w+i])/4-y)/(xs[R]-xs[L]+zs[A]-zs[B])
-    const snow=smooth(.70,.79,s+.05*(f-.5)+.09*(g-.5)+Math.max(-.22,Math.min(.22,hollow*2.6))+.07*smooth(80,600,y))*smooth(14,90,y+60*(g-.5))
+    const snow=.5+.5*((s-.70)*1.9+.12*(g-.5)+Math.max(-.3,Math.min(.3,hollow*3))+.16*smooth(80,600,y)-.9*(1-smooth(6,60,y+50*(g-.5))))
     const bed=.5+noise(y/9+x/130+z/170,x/260),warm=noise(y/31+x/210,z/300)
-    for(let k=0;k<3;k++)colour[4*o+k]=encode(mix(([.030,.036,.052][k]+[.016,.012,.010][k]*warm)*(.45+.75*bed)*(.75+.5*f),[.70,.79,.90][k],snow))
+    for(let k=0;k<3;k++)colour[4*o+k]=encode(([.040,.046,.060][k]+[.022,.016,.012][k]*warm)*(.55+.6*bed))
     colour[4*o+3]=255
-    relief[4*o]=byte(.5-.5*sx*s);relief[4*o+1]=byte(.5+.5*s);relief[4*o+2]=byte(.5-.5*sz*s);relief[4*o+3]=255
+    relief[4*o]=byte(.5-.5*sx*s);relief[4*o+1]=byte(.5+.5*s);relief[4*o+2]=byte(.5-.5*sz*s);relief[4*o+3]=byte(snow)
   }
   const texture=(data,space)=>{
     const t=new DataTexture(data,w,h,RGBAFormat)
@@ -67,9 +69,8 @@ export function createLand(front,{seed=1,cells=[960,800],skip=4}={}){
   for(let i=0;i<index.length;i+=3){const t=index[i+1];index[i+1]=index[i+2];index[i+2]=t}
   const g=new BufferGeometry()
   g.setAttribute('position',new BufferAttribute(p,3));g.setAttribute('uv',new BufferAttribute(uv,2));g.setIndex(index);g.computeVertexNormals()
-  const material=new MeshStandardMaterial({map:texture(colour,SRGBColorSpace),normalMap:texture(relief),normalMapType:ObjectSpaceNormalMap,
-    normalScale:new Vector2(1,1),roughness:.93,metalness:0})
+  const maps=[await createRelief(seed+71,{splits:0}),texture(colour,SRGBColorSpace),texture(relief)],material=await createRock({gpu,tile:maps[0],tone:maps[1],relief:maps[2]})
   const mesh=new Mesh(g,material)
   mesh.name='Mountains';mesh.castShadow=mesh.receiveShadow=true
-  return {mesh,height,dispose(){g.dispose();material.map.dispose();material.normalMap.dispose();material.dispose()}}
+  return {mesh,height,dispose(){g.dispose();for(const m of maps)m.dispose();material.dispose()}}
 }
