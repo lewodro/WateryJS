@@ -37,6 +37,12 @@ function unpack(dusk) {
         if(b>.45*Math.max(r,g))color.set([r*1.12,g*.94,b*1.06],3*i)
         else if(r<.3)color.set(rim.has(spot(i))?[l*.95,l*1.4,l*.7]:[l*.04,l*1.75,l*.72],3*i)
       }
+    }else{
+      // Real leaves are olive rather than emerald: lend the green some red.
+      for(let k=0;k<3*n;k+=3){
+        const [r,v,b]=color.subarray(k,k+3)
+        if(v>r&&v>b)color.set([r+.4*(v-r),v*.9,b*.7],k)
+      }
     }
     g.setAttribute('position',new BufferAttribute(position,3))
     g.setAttribute('normal',new BufferAttribute(normal,3))

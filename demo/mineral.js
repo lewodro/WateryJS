@@ -80,10 +80,10 @@ export function mineral(gravel = false, neutral = false) {
     const dx = height[y * n + ((x - 1) & mask)] - height[y * n + ((x + 1) & mask)]
     const dy = height[((y - 1) & mask) * n + x] - height[((y + 1) & mask) * n + x]
     const z = gravel ? 0.77 : 0.45, inv = 127 / Math.sqrt(dx * dx + dy * dy + z * z)
-    if (neutral) {
+    if (neutral || gravel) {
       // Retain mineral value and grain, keep the spectral cast in the water.
       const grey=.25*colour[k]+.62*colour[k+1]+.13*colour[k+2]
-      const tint=gravel?.16:.09
+      const tint=!neutral?.6:gravel?.16:.09
       for(let c=k;c<k+3;c++)colour[c]=grey+(colour[c]-grey)*tint
     }
     normal[k] = 128 + dx * inv

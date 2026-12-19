@@ -81,9 +81,9 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
   sun.shadow.normalBias = 0.004
   sun.shadow.autoUpdate = false
   sun.shadow.needsUpdate = true
-  scene.fog = new FogExp2(lake ? 0x8e5796 : rain ? 0x86a9b4 : 0xb2d8b0, lake ? 0.021 : rain ? 0.06 : 0.034)
+  scene.fog = new FogExp2(lake ? 0x8e5796 : rain ? 0x86a9b4 : 0xb9ccd4, lake ? 0.021 : rain ? 0.06 : 0.034)
   if(neutral&&!lake)scene.fog.color.setHex(rain ? 0x8aa6b6 : 0xa6c6dc)
-  scene.add(sun, new HemisphereLight(lake ? 0x9a84ea : rain ? 0xa9cbe4 : neutral ? 0xaccbf0 : 0xa8d4ff, lake ? 0x6f5272 : neutral ? 0x9a8670 : 0x7c8e4a, rain ? 1.75 : lake ? 1.5 : 1.04))
+  scene.add(sun, new HemisphereLight(lake ? 0x9a84ea : rain ? 0xa9cbe4 : neutral ? 0xaccbf0 : 0xa8d4ff, lake ? 0x6f5272 : neutral ? 0x9a8670 : 0x8c8064, rain ? 1.75 : lake ? 1.5 : 1.04))
   if(lake){
     // A broad pink return from the open water keeps the near bank readable
     // against the sun and draws a warm rim on leaves and stones.
@@ -160,7 +160,7 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
       } else if(neutral){
         const l = (.85 - .32 * b) * v + .036+(falls?.095*Math.exp(-((z+1.6)**2)/.21):0)
         tint.push(l, l * .992, l * .97)
-      } else tint.push(v * (0.81 - 0.61 * b), v * (0.7 - 0.48 * b), v * (0.48 - 0.4 * b))
+      } else tint.push(v * (0.9 - 0.67 * b), v * (0.67 - 0.48 * b), v * (0.66 - 0.55 * b))
     }
     // The study's two grids share one plain chart.
     if (!study) uv.copyArray(unfold(position, 225, 289, 1.42))
