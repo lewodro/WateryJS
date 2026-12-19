@@ -206,10 +206,11 @@ export function stoneHead({field,bank,obstacles=[],strength=1,depthAt=null}={}){
 
 // The cushion breathes: three slow beats at incommensurate places. Whole
 // cycles per 100 s, the period of the shader clock. Same as waRestAt.
-export function headBreath(x,z,seconds){
+// `depth` scales the swing; `head.breath` (default 1) sets it for a page.
+export function headBreath(x,z,seconds,depth=1){
   const t=seconds%100
-  return 1+.17*Math.sin(2.07345115*t+9.1*x-6.3*z)+.13*Math.sin(1.31946891*t-5.2*x-11.7*z)+
-    .08*Math.sin(3.20442451*t+17.3*x+4.9*z)
+  return 1+depth*(.17*Math.sin(2.07345115*t+9.1*x-6.3*z)+.13*Math.sin(1.31946891*t-5.2*x-11.7*z)+
+    .08*Math.sin(3.20442451*t+17.3*x+4.9*z))
 }
 
 // CPU twin of waRestAt().x in metres at unit flow.
@@ -220,7 +221,7 @@ export function sampleHead(head,x,z,seconds){
   if(!(edge>0))return 0
   const i=clamp(Math.floor(u),0,w-2),j=clamp(Math.floor(v),0,h-2),a=clamp(u-i),b=clamp(v-j),k=4*(i+w*j)
   const q=(1-b)*((1-a)*data[k]+a*data[k+4])+b*((1-a)*data[k+4*w]+a*data[k+4*w+4])
-  return (q-128)/127*head.peak*smooth(edge/.022)*headBreath(x,z,seconds)
+  return (q-128)/127*head.peak*smooth(edge/.022)*headBreath(x,z,seconds,head.breath??1)
 }
 
 // Only a fixed bank on the same grid can share its texture with the head.

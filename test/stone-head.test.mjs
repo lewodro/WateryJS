@@ -54,6 +54,9 @@ test('The baked page is deterministic, matches the bank grid and the analytic he
   assert.ok(Math.abs(mean - exact) < .12 * exact)
   assert.notEqual(sampleHead(head, 0, -.4, 1), sampleHead(head, 0, -.4, 2))
   assert.ok(Math.abs(sampleHead(head, 0, -.4, 3) - sampleHead(head, 0, -.4, 103)) < 1e-9)
+  // `breath` scales the swing around the same mean level.
+  assert.equal(sampleHead({ ...head, breath: 1 }, 0, -.4, 2), sampleHead(head, 0, -.4, 2))
+  assert.equal(sampleHead({ ...head, breath: 0 }, 0, -.4, 1), sampleHead({ ...head, breath: 0 }, 0, -.4, 2))
   const surface = stoneCurrent({ field, bank, obstacles })
   assert.equal(headFor(surface, bank), surface.head)
   assert.equal(headFor(surface, { ...bank, width: 2 }), null)

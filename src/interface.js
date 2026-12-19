@@ -64,7 +64,7 @@ vec4 waRestAt(vec2 p){
   if(cover<=.0)return vec4(.0,.0,.0,1.);
   vec4 q=read_waBank(waBankPage(uv,1.),0.);
   float t=waClock.x;
-  float breath=1.+.17*sin(2.07345115*t+9.1*p.x-6.3*p.y)+.13*sin(1.31946891*t-5.2*p.x-11.7*p.y)+.08*sin(3.20442451*t+17.3*p.x+4.9*p.y);
+  float breath=1.+waRest.w*(.17*sin(2.07345115*t+9.1*p.x-6.3*p.y)+.13*sin(1.31946891*t-5.2*p.x-11.7*p.y)+.08*sin(3.20442451*t+17.3*p.x+4.9*p.y));
   vec3 lift=(q.xyz*255.-vec3(128.))*(breath/127.)*waRest.yzz;
   return mix(vec4(.0,.0,.0,1.),vec4(lift,q.w),cover);
 }

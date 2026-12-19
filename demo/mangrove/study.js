@@ -5,6 +5,7 @@ import { createBedSurvey, createWater } from '../../src/index.js'
 import { createSite, area } from './site.js'
 import { createFlotsam } from './flotsam.js'
 import { createFoam } from './foam.js'
+import { createLevel } from './level.js'
 
 const views={
   edge:[-3.2,1.42,3.2,-.75,-.12,-.6],
@@ -13,6 +14,7 @@ const views={
 }
 // The solver, the foam it carries and the weather look back this far.
 const memory=5
+const waves=1.9
 
 export async function build({r,scene,camera,params,seed,inputs}){
   const site=createSite(scene,seed)
@@ -21,14 +23,17 @@ export async function build({r,scene,camera,params,seed,inputs}){
   const survey=createBedSurvey(r,{...area,width:768,height:768,type:float?HalfFloatType:UnsignedByteType}).capture(scene)
   const water=await createWater({renderer:r,seed,detail:true,backend:params.get('bake')??'auto',
     field:site.field,bank:site.bank,weatherField:site.weather,survey,
-    dynamics:float?small?320:448:0,lightField:float?small?256:384:0,mirror:small?.25:.46,crossing:.105,
-    sun:site.sun,sunlight:[1,.93,.79],horizon:[.41,.5,.54],zenith:[.1,.21,.36],
-    density:2.5,tint:[.062,.068,.036],haze:.006,caustics:.7,directShare:.7,
-    waves:1.9,surfaceSpeed:.62,causticSpeed:.24,shoreFoam:.22,runup:.4,sediment:.4,
+    dynamics:float?small?320:448:0,lightField:float?small?256:384:0,mirror:small?.16:.22,crossing:.105,
+    // Rays that leave the mirrored picture end under the canopy, not in an
+    // open sky. A bright tone here cuts hard white flakes into the water.
+    sun:site.sun,sunlight:[1,.93,.79],horizon:[.115,.165,.17],zenith:[.06,.11,.14],
+    density:2.1,tint:[.112,.106,.056],haze:.006,caustics:.7,directShare:.7,
+    waves,surfaceSpeed:.62,causticSpeed:.24,shoreFoam:.22,runup:.4,sediment:.4,
     debug:params.get('debug')??'final'})
-  const flotsam=createFlotsam({water,site,seed})
+  const level=createLevel({water,site,waves})
+  const flotsam=createFlotsam({level,water,site,seed})
   scene.add(flotsam.object)
-  const foam=createFoam({water,site,seed,wood:site.wood})
+  const foam=createFoam({level,water,site,seed,wood:site.wood})
   camera.fov=46
   camera.updateProjectionMatrix()
   const aim=new Vector3(),arm=new Vector3(),sph=new Spherical()
@@ -56,6 +61,7 @@ export async function build({r,scene,camera,params,seed,inputs}){
   function draw(t,dt,view){
     settle(t)
     place(view)
+    level.begin(t)
     flotsam.update(t)
     water.render(scene,camera,t)
     foam.update(t)

@@ -9,7 +9,7 @@ const rate=8,seconds=72
 // Fallen leaves, twigs and the long seedlings of the red mangrove. Some ride
 // the tide on paths traced once, the others hang in the slack water before
 // a root. Both are functions of time, so a seek needs no replay.
-export function createFlotsam({water,site,seed}){
+export function createFlotsam({level,water,site,seed}){
   const rand=random(seed^0x51ab),distance=bankDistance(site.bank),v={},pieces=[]
   const steps=rate*seconds
   for(let n=0;n<26;n++){
@@ -31,7 +31,7 @@ export function createFlotsam({water,site,seed}){
     if(end>rate*6)pieces.push({line,end,phase:rand()*end})
   }
   const still=site.sections.filter(s=>s.radius>.02&&s.x>-.8)
-  for(let n=0;n<44;n++){
+  for(let n=0;n<22;n++){
     // Two or three pieces share a root, the next roots stay clean.
     const s=still[Math.floor(rand()**1.3*still.length)],count=1+Math.floor(3*rand())
     sampleCurrent(site.field,s.x-.2,s.z-.07,v)
@@ -74,9 +74,9 @@ export function createFlotsam({water,site,seed}){
         x=o.x+.004*w;z=o.z+.004*Math.sin(.9*t+3*o.beat)
         yaw=o.hold+.07*w
       }
-      const h=water.heightAt(x,z,t),b=.04
+      const h=water.heightAt(x,z,t),b=.05
       // Pieces at a root lean on it. Only the riders follow the slope.
-      const sx=o.line?(water.heightAt(x+b,z,t)-h)/b:0,sz=o.line?(water.heightAt(x,z+b,t)-h)/b:0
+      const sx=o.line?(level.at(x+b,z)-level.at(x-b,z))/(2*b):0,sz=o.line?(level.at(x,z+b)-level.at(x,z-b))/(2*b):0
       p.set(x,h+(o.pod?0:.002),z)
       q.setFromEuler(e.set(sz,0,-sx)).multiply(turnY(yaw))
       const l=Math.max(1e-4,o.length*size)
