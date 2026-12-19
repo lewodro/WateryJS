@@ -1,3 +1,4 @@
+import { surfaceVariant } from './surface-variant.js'
 import { interfaceBody, sunInputs, sunWaves } from './interface.js'
 import { immersion } from './immersion.js'
 import { airInputs } from './entrainment.js'
@@ -46,7 +47,7 @@ const read=(name,kind)=>{
   if(kind==='depth')return 'float read_'+name+'(vec2 q){return textureLod('+name+',q,0.).x;}'
   return 'vec4 read_'+name+'(vec2 q,float level){return textureLod('+name+',q,level);}'
 }
-const makeBody=(medium=null)=>/*glsl*/`
+export const waterBody=/*glsl*/`
 ${coreFunctions}
 
 float waDistance(vec2 q){
@@ -1269,7 +1270,9 @@ vec3 waShadeView(vec2 uv,float mode){
     pixel=waSection.z*waClip.w/max(.01,waLens.y);
     wet=1.-smoothstep(-pixel*.87,pixel*.87,gap);
   }
-  ${medium===null?'':medium?'if(wet<=.5)discard;':'if(wet>.5)discard;'}
+  // surfaceVariant() turns these into one side of the water line.
+  if(wet<-7.){discard;return vec3(.0);}
+  float side=wet;
   if(mode==11.)return vec3(.025+.02*wet,.07+.72*wet,.13+.75*wet);
   vec2 lensUV=uv;
   if(waPort.x>.0&&abs(gap)<.00128){
@@ -1280,7 +1283,7 @@ vec3 waShadeView(vec2 uv,float mode){
     lensUV=clamp(uv+vertical*(bend/(waPort.x*max(.36,dot(vertical,vertical)))),vec2(.0),vec2(1.));
     crossing=waInterfaceDepth(lensUV);
   }
-  vec3 colour=waComposite(lensUV,${medium===null?'wet':medium?'1.':'0.'},crossing,mode);
+  vec3 colour=waComposite(lensUV,side,crossing,mode);
   if(waMistBox.w>.001&&wet<.5&&mode==.0&&waChart.z>.0)
     colour=waMistLight(colour,waEye.xyz,sight,lensUV);
   // Narrow refracting lip at the glass. Its support is in sensor metres,
@@ -1318,16 +1321,13 @@ vec3 waShade(vec2 uv){
 }
 `
 
-export const waterBody=makeBody()
 export const vertexShader='varying vec2 waCoord; void main(){waCoord=uv;gl_Position=vec4(position.xy,0.,1.);}'
-// ANGLE inlines both sides of waComposite. Keep its two optical paths
-// separate on WebGL. WebGPU compiles the original single pass.
-export const cameraFragment=(medium=null)=>[
+export const cameraFragment=(medium=null,off=[])=>[
   'varying vec2 waCoord;',
   ...Object.entries(inputs).map(([name,type])=>'uniform '+type+' '+name+';'),
   ...Object.entries(images).map(([name,kind])=>'uniform highp sampler2D'+(kind==='array'?'Array':'')+' '+name+';'),
   ...Object.entries(images).map(([name,kind])=>read(name,kind)),
-  medium===null?waterBody:makeBody(medium),
+  surfaceVariant(waterBody,medium,off),
   'void main(){gl_FragColor=vec4(waShade(waCoord),1.);',
   '#include <tonemapping_fragment>',
   '#include <colorspace_fragment>',

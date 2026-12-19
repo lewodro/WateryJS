@@ -158,6 +158,7 @@ async function start() {
     if (water) {
       lab?.dispose()
       lab = null
+      warming = !fixed
       water.set(landscape.settings)
       water.clear()
       spray.dispose()
@@ -176,6 +177,7 @@ async function start() {
     plants.title=neutral?'Show vegetation':'Hide vegetation'
     if(water)await splashes()
     sound?.set(soundMix())
+    if(water)await warm()
     return true
   }
   await choose(names.includes(params.get('scene')) ? params.get('scene') : 'creek')
@@ -315,10 +317,19 @@ async function start() {
   }
   // The notice stays up, and the page responsive, until the shader is ready.
   let warming = !fixed
+  async function warm() {
+    if (fixed) return
+    warming = true
+    const note = setTimeout(()=>{status.textContent='Preparing water…';status.hidden=false},150)
+    try { await draw(seconds,false,true) }
+    finally { clearTimeout(note); warming = false }
+    status.hidden = true
+    refresh()
+  }
   const step = 1000 / (params.get('fps') === '30' ? 30 : 60)
   function update(now) {
     request = undefined
-    if (document.hidden) return
+    if (document.hidden || warming) return
     const dt = now - (last ?? now)
     if (last == null || dt >= step-0.6) {
       const clip=lab?.clip
@@ -444,11 +455,7 @@ async function start() {
   document.addEventListener('visibilitychange',()=>{last = undefined; mute(); schedule()})
   window.addEventListener('resize',resize)
   resize()
-  if (warming) {
-    await draw(seconds,false,true)
-    warming = false
-    refresh()
-  }
+  await warm()
   label()
   status.hidden = true
   if (fixed) {

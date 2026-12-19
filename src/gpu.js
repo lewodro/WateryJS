@@ -1,6 +1,7 @@
 import { DoubleSide, NodeMaterial } from 'three/webgpu'
 import { attribute, varying, vertexIndex, ivec2, positionLocal, positionView, sampler, texture, uniform, uv, vec4, wgslFn } from 'three/tsl'
 import { images, inputs } from './pass.js'
+import { surfaceVariant } from './surface-variant.js'
 import { wakeInputs, wakeImages } from './wake-field.js'
 import { stepInputs, stepImages } from './dynamics.js'
 import { interfaceImages, interfaceInputs } from './interface.js'
@@ -9,7 +10,7 @@ import { driftInputs } from './foam-drift.js'
 import { fieldInputs, fieldImages } from './contact.js'
 import source, { shedding, particle, pigment, sunlight, simulation, deformation, boundary, contact as touching } from './surface-wgsl.js'
 
-export const createPass = refs => create(refs,inputs,images,source,'surface')
+export const createPass = (refs,medium,off) => create(refs,inputs,images,surfaceVariant(source,medium,off),'surface')
 export const createInterfacePass = refs => create(refs,interfaceInputs,interfaceImages,boundary,'interface')
 export const createLightPass = refs => create(refs,lightInputs,lightImages,sunlight,'sun rays')
 export const createWakePass = refs => create(refs,wakeInputs,wakeImages,shedding,'vortex shedding')
