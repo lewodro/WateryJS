@@ -33,8 +33,10 @@ function poolBody(local,start,lanes,width){
   let d:f32=z-o.x;
   let rel:f32=z-o.w;
   if(id.x!=2*i){return vec4f(.78+.12*clamp(rel*.63,.0,1.),1.,.0,.0);}
-  let lowWave:f32=plungeNoise(vec2f(2.53*x+.45*r.z+.46*t,3.4*z-3.13*t),grain);
-  let boil:f32=plungeNoise(vec2f(x*5.62+lowWave*.51,z*6.83-6.64*t+.53*r.z),grain);
+  // Deep inside a bank. No visible triangle uses this vertex.
+  if(r.y<.0){return vec4f(x,clock.w,z,.0);}
+  let lowWave:f32=plungeNoise(vec2f(1.45*x+.45*r.z+.28*t,1.75*z-1.62*t),grain);
+  let boil:f32=plungeNoise(vec2f(x*3.2+lowWave*.51+.53*r.z,z*3.1-3.*t),grain);
   let run:f32=max(.0,rel);
   let tau:f32=min(3.,run*(1.15+.35*run));
   let span:f32=clock.y*.5-1.;
@@ -43,13 +45,12 @@ function poolBody(local,start,lanes,width){
   let fresh:f32=plungeRecall(lane,lead,span,control);
   let stock:f32=plungeRecall(lane,min(${lit(ages-1.001)},lead+tau*${lit(1/step)}),span,control);
   let born:f32=t-tau;
-  let tear:f32=plungeNoise(vec2f(7.*x+.6*r.z,4.3*born),grain);
-  let shred:f32=plungeNoise(vec2f(15.*x,9.7*born+3.),grain);
+  let tear:f32=plungeNoise(vec2f(4.6*x+.6*r.z,2.6*born),grain);
+  let shred:f32=plungeNoise(vec2f(9.*x,5.1*born+3.),grain);
   let crest:f32=plungeBell((d-.15-.07*lowWave-.07*r.z)*4.6)*sqrt(o.y);
   // Bubble trail resurfacing downstream of the older impact line.
   let trail:f32=smoothstep(.0,.28,rel)*exp(-1.72*max(.0,rel-.29))*o.z;
   let sheet:f32=plungeBell(d*7.26)*o.y;
-  let chop:f32=plungeNoise(vec2f(12.4*x+boil,11.3*z-8.3*t),grain);
   var lift:f32=.0;
   var spume:f32=.0;
   for(var e:i32=0;e<${3*lanes};e=e+1){
@@ -69,7 +70,7 @@ function poolBody(local,start,lanes,width){
       if(q>-2.7){lift=lift+hit.w*.036*smoothstep(.03,.2,hit.z)*fade*fade*plungeBell(q)*cos(2.1*q);}
     }
   }
-  let rise:f32=crest*(.014+.074*fresh+.036*boil+.03*lowWave+.03*chop)-(.012+.045*fresh)*sheet+
+  let rise:f32=crest*(.014+.078*fresh+.042*boil+.048*lowWave)-(.012+.045*fresh)*sheet+
     trail*(.04*lowWave+.019*boil+.05*(stock-.5))+lift;
   let h:f32=r.y*(.011*lowWave+.008*boil+.008*r.w+rise/(1.+5.*max(.0,rise)));
   let weight:f32=${local?'1.-smoothstep(.34,.5,max(abs(v-.5),abs(f32(i)/(clock.y*.5-1.)-.5)))':'1.'};
@@ -77,8 +78,8 @@ function poolBody(local,start,lanes,width){
   let raft:f32=smoothstep(hold,hold+.34,.82*stock+.27*tear+.24*shred)*
     smoothstep(-.07,.1,d)*exp(-.5*tau)*(1.-smoothstep(2.1,3.,tau))*(.6+.16*boil);
   let body:f32=max(sheet*(.34+.6*fresh),crest*(.22+.74*fresh));
-  let froth:f32=smoothstep(.13,.74,body+(.27*shred+.12*boil+.16*chop)*smoothstep(.02,.2,body))*sqrt(o.y);
-  return vec4f(x,clock.w+h*weight,z,weight*clamp(max(froth,raft)+.22*min(froth,raft)+.4*spume*(1.+.5*chop),.0,1.));`
+  let froth:f32=smoothstep(.13,.74,body+(.32*shred+.16*boil)*smoothstep(.02,.2,body))*sqrt(o.y);
+  return vec4f(x,clock.w+h*weight,z,weight*clamp(max(froth,raft)+.22*min(froth,raft)+.4*spume*(1.+.5*boil),.0,1.));`
 }
 
 // Approach rows then the ballistic curtain, released at t-age.

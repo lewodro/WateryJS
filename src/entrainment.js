@@ -30,7 +30,7 @@ export function createEntrainment(centre,width,level,station){
       top=Math.max(top,h);peak=Math.max(peak,mist[k+3])
     }
     bounds[0]=min;bounds[1]=max;bounds[2]=span[2]-bottom*1.21;bounds[3]=pitch*1.73
-    mistBounds[0]=lo;mistBounds[1]=hi;mistBounds[2]=span[2]+1.36*top;mistBounds[3]=peak
+    mistBounds[0]=lo;mistBounds[1]=hi;mistBounds[2]=span[2]+1.1*top;mistBounds[3]=peak
     span[3]=strength
     last=t
   }
@@ -55,8 +55,8 @@ float waAirIntegral(float u){
 }
 vec2 waAirJet(vec3 eye,vec3 ray,float path,float station,vec4 jet,float above){
   if(jet.w<.0001)return vec2(.0);
-  vec3 size=vec3(waPlumeBox.w*mix(1.,.73,above),jet.z,jet.y);
-  vec3 centre=vec3(waPlume.x+station*waPlume.y,waPlume.z+mix(-.21,.36,above)*jet.z,jet.x);
+  vec3 size=vec3(waPlumeBox.w*mix(1.,1.24,above),jet.z,jet.y);
+  vec3 centre=vec3(waPlume.x+station*waPlume.y,waPlume.z+mix(-.21,.1,above)*jet.z,jet.x);
   vec3 a=(eye-centre)/size;
   vec3 d=ray/size;
   float dd=dot(d,d);
@@ -74,6 +74,8 @@ vec2 waAirJet(vec3 eye,vec3 ray,float path,float station,vec4 jet,float above){
 }
 // Airborne droplets occupy a different volume from the bubbles below
 // the impact. Clip to the first opaque or water surface along this ray.
+// Sum the smooth volumes first, then bend their sum with one slow, blurred
+// pattern. Fine noise per station reads as a printed cloud on dark walls.
 vec3 waMistLight(vec3 rgb,vec3 eye,vec3 sight,vec2 uv){
   vec3 ray=normalize(sight);
   float d=read_waSheetDepth(uv);
@@ -84,38 +86,36 @@ vec3 waMistLight(vec3 rgb,vec3 eye,vec3 sight,vec2 uv){
   if(min(eye.z,end.z)>waMistBox.y||max(eye.z,end.z)<waMistBox.x||
       min(eye.y,end.y)>waMistBox.z||max(eye.y,end.y)<waPlume.z)return rgb;
   if(ray.y<-.00001)reach=min(reach,(waPlume.z-eye.y)/ray.y);
-  float mass=.0;
-  float sheen=.0;
-  float clock=waChart.y;
+  vec2 air=vec2(.0);
   for(int j=0;j<int(waInside.z);j++){
     vec4 jet=waMist0;
     ${Array.from({length:airCount-1},(_,i)=>'if(j=='+(i+1)+')jet=waMist'+(i+1)+';').join('\n    ')}
-    float weight=waAirJet(eye,ray,reach,float(j),jet,1.).x;
-    if(weight>.0001){
-      // A surface's silhouette can split the path. Do not drag a noise
-      // sample between disjoint puffs or along the clipped water depth.
-      vec3 centre=vec3(waPlume.x+float(j)*waPlume.y,waPlume.z+.36*jet.z,jet.x);
-      float t=max(.17,length(centre-eye));
-      vec3 p=eye+ray*t;
-      float lod=max(.0,log2(max(.001,t*waClip.w*137./waLens.y)));
-      vec3 drift=vec3(.09,.54,.32);
-      vec3 q=p-drift*clock;
-      float a=read_waNoise(q.xy*1.35,lod).a;
-      float b=read_waNoise(q.zy*1.93,lod+.4).a;
-      vec3 chart=q+vec3(.076*(a-.5),.084*(b-.5),.071*(a-b));
-      float foam=read_waNoise(chart.xz*3.13,lod+1.12).a;
-      float veil=read_waNoise(vec2(chart.x-.51*chart.z,chart.y+.26*chart.z)*6.63,lod+2.4).a;
-      float fine=read_waNoise(vec2(chart.z+.24*chart.y,chart.y-.51*chart.x)*11.19,lod+3.1).a;
-      float stock=max(.0,.49+1.15*(a-.5)+1.2*(b-.5)+.78*(foam-.5)+.76*(veil-.5)+.43*(fine-.5));
-      mass+=weight*stock;
-      sheen+=weight*stock*veil;
-    }
+    air+=waAirJet(eye,ray,reach,float(j),jet,1.);
   }
-  if(mass<.0001)return rgb;
-  float opacity=.86*(1.-exp(-mass*waChart.z));
+  float mass=air.x*waChart.z;
+  if(mass<.0004)return rgb;
+  float t=air.y/air.x;
+  vec3 p=eye+ray*t;
+  // Wisps slide outwards from the middle of the fall and lean, so the two
+  // sides never mirror each other. They are long along their own path.
+  vec2 away=vec2(p.x-waPlume.x-3.5*waPlume.y,p.z-.5*(waMistBox.x+waMistBox.y));
+  float outward=sqrt(dot(away,away)+.3);
+  float rise=p.y-waPlume.z;
+  float clock=waChart.y;
+  float lod=max(3.1,log2(max(.001,t*waClip.w*256./waLens.y)));
+  float broad=read_waNoise(vec2(.31*outward-.052*clock,.47*rise+.19*away.x-.11*away.y-.021*clock),lod).a;
+  float wisp=read_waNoise(vec2(.52*outward-.13*clock,1.25*rise-.34*away.x+.23*away.y+.16*broad-.047*clock),lod).a;
+  // Thin out upwards long before the volume ends, higher under some wisps.
+  float tall=rise/max(.01,waMistBox.z-waPlume.z);
+  // A lens inside the cloud must not fog over.
+  mass*=(1.-smoothstep(.04,.6+.7*broad,tall))*smoothstep(.2,1.9,t);
+  // The core stays closed. Only the thin margin opens into single wisps.
+  float core=1.-exp(-1.6*mass);
+  float open=smoothstep(.34,.76,.45*broad+.55*wisp);
+  float opacity=.47*(1.-exp(-mass*mix(.12+1.7*open,.72+.5*open,core)));
   float back=pow(max(.0,dot(ray,waSun.xyz)),4.);
-  vec3 light=waSky.rgb*(.43+.32*sheen/mass)+waLight.rgb*(.39+.51*back)*min(1.2,waSun.w);
-  return mix(rgb,light,opacity);
+  vec3 light=waSky.rgb*.47+waLight.rgb*(.16+.4*back)*min(1.2,waSun.w);
+  return mix(rgb,mix(light,waTone.rgb*1.2+waSky.rgb*.36,.42),opacity);
 }
 vec3 waAerated(vec3 rgb,vec3 eye,vec3 ray,float path,float pixel){
   if(waPlume.w<.001||path<.001||waVolume.w<=.0)return rgb;
@@ -148,11 +148,18 @@ vec3 waAerated(vec3 rgb,vec3 eye,vec3 ray,float path,float pixel){
   vec2 chart=q+vec2(.27,.18)*(warp-.5);
   float core=read_waNoise(chart*1.13+vec2(-.02,.36)*waClock.x,lod+.41).a;
   float g=read_waNoise(chart*4.8-vec2(.0,.68)*waClock.x,lod+1.15).a;
-  float flecks=read_waNoise(chart*17.4-vec2(.1,2.4)*waClock.x,lod+1.62).a;
+  // Single bright bubbles suit the thin surf. In the dense boil under a fall
+  // they only flicker.
+  float flecks=.5;
+  float pale=.8;
+  if(waChart.x>1.5){
+    pale=1.;
+    flecks=read_waNoise(chart*17.4-vec2(.1,2.4)*waClock.x,lod+1.62).a;
+  }
   float opacity=1.-exp(-air.x*max(.1,.53+1.91*(core-.5)+.74*g+.41*(flecks-.5))*waVolume.w);
   float depth=max(.0,waPlume.z-p.y);
   vec3 illumination=waSky.rgb*(.24+.29*waSun.w)*exp(-depth*1.44);
-  vec3 glow=mix(waTone.rgb,illumination,.74+.25*g)+waSky.rgb*.42*smoothstep(.64,.84,flecks);
+  vec3 glow=mix(waTone.rgb,illumination,(.74+.25*g)*pale)+waSky.rgb*.42*smoothstep(.64,.84,flecks);
   vec3 loss=exp(-waExtinction()*t);
   return mix(rgb,glow*loss+waTone.rgb*(vec3(1.)-loss)*.81,opacity);
 }

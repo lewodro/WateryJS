@@ -1088,7 +1088,29 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   if(waChart.x>.5&&masked>.5)white=aeration;
   if(waDrift.x>.0||waDrift.z>.5)white=history.z*smoothstep(.35,.91,history.z);
   float foam=0.;
-  if(white>.003&&curl<.5){
+  if(white>.003&&poolFilm>.5){
+    // Broken water below a fall. Two long patterns travel downstream at
+    // different speeds, so masses part, close and tear without a loop.
+    // White belongs to the torn edge, the body behind it is shaded.
+    float run=waChart.y;
+    vec2 slow=vec2(.66*p.x,.25*(p.y-.62*run))+.006*ripple.xy;
+    vec2 quick=vec2(1.7*p.x+.17*p.y,.56*(p.y-.86*run));
+    float slab=read_waNoise(slow,lod+.6).a;
+    float tatter=read_waNoise(quick+.21*vec2(slab-.5),lod+1.5).a;
+    float relief=slab-read_waNoise(slow+vec2(.035,-.014)*sign(waSun.x+.001),lod+1.).a;
+    float stock=.58*slab+.42*tatter;
+    float cut=mix(.64,.32,smoothstep(.0,.6,white));
+    float cover=smoothstep(cut-.05,cut+.08,stock);
+    float edge=cover*(1.-smoothstep(cut+.02,cut+.16,stock));
+    float churn=smoothstep(.02,.5,white);
+    vec3 recess=waTone.rgb*1.1+waSky.rgb*(.02+.08*slab);
+    lit=mix(lit,recess,churn*.8);
+    float shade=clamp(.1+.55*dot(normal,waSun.xyz)+3.4*relief+1.1*(tatter-.5)-1.3*max(.0,stock-cut-.1),.0,1.);
+    vec3 body=waSky.rgb*(.09+.27*shade)+waTone.rgb*.42+waLight.xyz*(.17*shade*direct);
+    vec3 rim=waSky.rgb*.4+waLight.xyz*(.07+.43*direct);
+    foam=waChart.z*churn*cover*(.8+.2*edge)*smoothstep(.0,.026,raw);
+    lit=mix(lit,mix(body,rim,edge*smoothstep(.3,.75,tatter)),foam);
+  }else if(white>.003&&curl<.5){
     // Three drifting samples whose weights keep a constant sum and energy.
     // With two, both are stretched halfway through every change and the
     // thresholds below turn that into a pulse of the whole tongue. Each
@@ -1120,9 +1142,6 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     foam*=waChart.z;
     vec3 milky=waSky.rgb*(.13+.21*bubbles+.13*falling)+waLight.xyz*(.09+.62*direct);
     if(waChart.x>.5&&waChart.x<1.5){
-      float churn=poolFilm*white;
-      lit=mix(lit,waTone.rgb*1.38+waSky.rgb*(.072+.21*clump),churn*.78);
-      foam=max(foam,waChart.z*churn*smoothstep(.29,.64,.41*bubbles+.38*clump+.29*white));
       milky=mix(milky,waSky.rgb*(.24+.29*veilNoise)+waLight.xyz*(.12+.35*atomized),falling);
       milky*=.66+.23*bubbles+.19*strands;
     }
