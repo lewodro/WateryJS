@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://maxliebscher.github.io/WateryJS/WateryJS-Launch.mp4"><picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/launch.jpg">
-    <img src="docs/media/launch.webp" width="100%" alt="A skiff passes at sunset. Its wake gives way to rapids, a curling breaker, cracking ice and a dive beneath lily pads.">
+    <img src="docs/media/launch.webp" width="100%" alt="A skiff crosses a cove. Rapids, a curling breaker, a workboat bow, a waterfall, cracking ice and surf on a beach follow. The loop ends on a pink lake.">
   </picture></a>
 </p>
 
