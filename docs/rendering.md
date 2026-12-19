@@ -1,4 +1,4 @@
-# Rendering and host contract · 0.7.0
+# Rendering and host contract · 0.8.0
 
 ## Choosing a surface
 
@@ -233,7 +233,7 @@ A 512-pixel air probe uses six atlas tiles, about 22 MiB with HDR colour, mipmap
 
 ### Splashes
 
-`createSplash({renderer, source, sun, diffuse, ambient, level})` draws torn sheets, drop clusters and mist. Attach it with `await water.setSplash(splash)`, on either `createWater()` or `createSwashWater()`. The water pass draws it after its own surface and fades it against the opaque scene and the folded sheet. Call `water.setSplash(null)` before `splash.dispose()`.
+`await createSplash({renderer, source, sun, diffuse, ambient, level})` draws torn sheets, drop clusters and mist. Attach it with `await water.setSplash(splash)`, on either `createWater()` or `createSwashWater()`. The water pass draws it after its own surface and fades it against the opaque scene and the folded sheet. Call `water.setSplash(null)` before `splash.dispose()`.
 
 - `createSurfSplash(breaker.zone)` follows each plunging front: the splash-up at touchdown and the drops stripped from the lip. `wind` and `amount` scale them.
 - `createShoreSplash(createSwash({beach, waves, cell:.14, rate:60}))` runs a coarse CPU twin of the visible waves and throws water up where its surface jumps against rock. It works with the WebGPU solver without a readback.
