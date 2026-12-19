@@ -278,6 +278,11 @@ async function start() {
     if (rig.active && camera.view?.enabled && params.get('view')==='snell') {clearView();panel.update(mode)}
     if (auto && !rig.active) frame(t)
     const moving = rig.apply(performance.now())
+    // A low orbit over the lake's bank must not sink into the earth.
+    if(site.lake && !fixed && !rig.active){
+      const floor=site.bed(camera.position.x,camera.position.z)+.3
+      if(camera.position.y<floor){camera.position.y=floor;camera.lookAt(orbit.target)}
+    }
     if(sound && audible){
       camera.updateMatrixWorld()
       const m=camera.matrixWorld.elements

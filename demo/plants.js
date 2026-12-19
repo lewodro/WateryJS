@@ -11,7 +11,7 @@ export async function preparePlants() {
   if (!response.ok) throw Error('Could not load the bank plants')
   packed = await response.arrayBuffer()
 }
-function unpack() {
+function unpack(dusk) {
   const data = new DataView(packed)
   const result = {}
   let offset = 0
@@ -22,6 +22,22 @@ function unpack() {
     const position=Float32Array.from(new Int16Array(packed,offset,n*3),v=>v/16000)
     const normal=Float32Array.from(new Int8Array(packed,offset+6*n,3*n),v=>v/127)
     const color=Float32Array.from(new Uint8Array(packed,offset+9*n,3*n),v=>(v/255)**2)
+    if(dusk&&(name==='whiteWaterLily'||name==='waterCrowfoot')){
+      // The evening key is orange already: keep the leaf green, blush the
+      // petals, and let only the free edge of a leaf catch the warm light.
+      const faces=new Uint16Array(packed,offset+12*n,count),edges=new Map()
+      const spot=i=>position[3*i]+','+position[3*i+1]+','+position[3*i+2]
+      for(let k=0;k<count;k++){
+        const a=spot(faces[k]),b=spot(faces[k%3===2?k-2:k+1]),id=a<b?a+'/'+b:b+'/'+a
+        edges.set(id,edges.has(id)?null:[a,b])
+      }
+      const rim=new Set([...edges.values()].flatMap(e=>e??[]))
+      for(let i=0;i<n;i++){
+        const [r,g,b]=color.subarray(3*i,3*i+3),l=.34*r+.66*g
+        if(b>.45*Math.max(r,g))color.set([r*1.12,g*.94,b*1.06],3*i)
+        else if(r<.3)color.set(rim.has(spot(i))?[l*.95,l*1.4,l*.7]:[l*.04,l*1.75,l*.72],3*i)
+      }
+    }
     g.setAttribute('position',new BufferAttribute(position,3))
     g.setAttribute('normal',new BufferAttribute(normal,3))
     g.setAttribute('color',new BufferAttribute(color,3))
@@ -34,7 +50,7 @@ function unpack() {
 }
 
 export function aquaticPlants(scene,{seed,lake,center,bed,light,shelf,clear}) {
-  const rng=random(seed+751), types=unpack(), transform=new Object3D()
+  const rng=random(seed+751), types=unpack(lake), transform=new Object3D()
   const spots=Object.fromEntries(Object.keys(types).map(name=>[name,[]]))
   const pigment=new Color(),floaters=[]
   function plant(name,x,y,z,size) {
@@ -70,10 +86,26 @@ export function aquaticPlants(scene,{seed,lake,center,bed,light,shelf,clear}) {
       plant(kind,x,y-0.025,z,size)
     }
   }
+  // Both far ends of the lake have green banks too. Fewer, larger plants:
+  // from mid-lake they only need to break the edge of the earth.
+  if(lake)for(const side of [-1,1]) for(let i=0;i<56;i++){
+    const z=i<34?-6.8-(i+rng())*.235:4.8+(i-34+rng())*.42, mid=center(z)
+    let d=1.2
+    while(d<9 && bed(mid+d*side,z)<-.02)d+=.05
+    if(d>=9)continue
+    for(const [kind,offset,scale] of [['sedge',.05,1.3],['butterbur',.95,1.15]]){
+      if(rng()<.3)continue
+      const x=mid+side*(d+offset+.5*rng())
+      if(!clear?.(x,z))plant(kind,x,bed(x,z)-.03,z,scale*(.7+.6*rng()))
+    }
+  }
   const material=new MeshStandardMaterial({vertexColors:true,side:DoubleSide,roughness:0.77})
+  // Seen against the sun a glossy pad turns wholly orange.
+  const matt=new MeshStandardMaterial({vertexColors:true,side:DoubleSide,roughness:1})
   for(const [name,instances] of Object.entries(spots)) {
     if(!instances.length)continue
-    const m=new InstancedMesh(types[name],material,instances.length)
+    const pads=lake&&(name==='whiteWaterLily'||name==='waterCrowfoot')
+    const m=new InstancedMesh(types[name],pads?matt:material,instances.length)
     m.name=name
     if(name==='whiteWaterLily'||name==='waterCrowfoot')floaters.push(m)
     for(const [i,[x,y,z,s,a]] of instances.entries()) {
@@ -82,8 +114,10 @@ export function aquaticPlants(scene,{seed,lake,center,bed,light,shelf,clear}) {
       transform.scale.setScalar(s)
       transform.updateMatrix()
       m.setMatrixAt(i,transform.matrix)
+      // The far banks stay one quiet dark mass below the wood.
+      const far=lake&&(z<-6.8||z>4.4)
       const l=(0.55+0.57*light(x,z))*(lake?1.31:1.01)
-      m.setColorAt(i,pigment.setRGB(l*1.03,l,l*0.9))
+      m.setColorAt(i,far?pigment.setRGB(l*.55,l*.53,l*.56):pigment.setRGB(l*1.03,l,l*0.9))
     }
     m.castShadow=m.receiveShadow=true
     scene.add(m)

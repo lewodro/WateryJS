@@ -22,7 +22,7 @@
   <a href="LICENSE">MIT</a>
 </p>
 
-**[Dive beneath the lilies](https://maxliebscher.github.io/WateryJS/?scene=lake&view=snell&env=original)** and follow the light up from the gravel. The whole sky fits inside a rippling circle. Beyond its edge, the underside of the lake reflects the bed. The dark shapes drifting across the light are the leaves you can see from above.
+**[Dive beneath the lilies](https://maxliebscher.github.io/WateryJS/?scene=lake&view=snell&env=original)** and follow the light up from the gravel. The whole pink and lilac evening sky fits inside a rippling circle. Beyond its edge, the underside of the lake reflects the bed. The dark shapes drifting across the light are the leaves you can see from above.
 
 **[Ride through the cove](https://maxliebscher.github.io/WateryJS/examples/lab.html)** at sunset. Drag to orbit the skiff, tap the water to send ripples through its wake, then press **D** to follow the propeller below the surface. The film opens in this WebGL 2 scene and cuts to the WebGPU studies. The music and camera moves were made for the trailer.
 

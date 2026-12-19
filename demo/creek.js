@@ -12,7 +12,7 @@ import * as hydrology from '../src/reach.js'
 import { currentMap, stoneCurrent, sampleCurrent, shoreField, shoreStages, basinChart } from '../src/index.js'
 import { stoneHead } from '../src/stone-head.js'
 import { mineral } from './mineral.js'
-import { horizon } from './horizon.js'
+import { eveningSun, farShore, horizon } from './horizon.js'
 import { random, ridge, smooth, turn } from './seed.js'
 
 // Small static occluders still have contact in the shade. Only one
@@ -68,9 +68,9 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
   const rain = mode === 'rain', lake = mode === 'lake', falls = mode === 'falls', fast = mode === 'rapids' || falls
   const study = bar && mode === 'creek'
   const rand = random(seed)
-  const { map } = horizon(scene, neutral ? 'slate' : lake ? 'evening' : rain ? 'rain' : 'pool', rain ? 0.82 : 1)
-  const direction = lake ? [-0.09,neutral ? .34 : .194,-0.97] : [-0.29, 0.79, -0.54]
-  const sun = new DirectionalLight(neutral ? 0xfff5e5 : lake ? 0xffb565 : 0xffefd2, rain ? 0.43 : lake ? 4.65 : 4.1)
+  const { map } = horizon(scene, lake ? 'evening' : neutral ? 'slate' : rain ? 'rain' : 'pool', rain ? 0.82 : 1)
+  const direction = lake ? eveningSun : [-0.29, 0.79, -0.54]
+  const sun = new DirectionalLight(lake ? 0xff9c7c : neutral ? 0xfff5e5 : 0xffefd2, rain ? 0.43 : lake ? 4.65 : 4.1)
   sun.position.fromArray(direction).multiplyScalar(lake ? 26 : 13)
   sun.castShadow = !rain
   const extent = lake ? 12 : 6
@@ -80,9 +80,16 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
   sun.shadow.normalBias = 0.004
   sun.shadow.autoUpdate = false
   sun.shadow.needsUpdate = true
-  scene.fog = new FogExp2(lake ? 0xffc28d : rain ? 0x9db0b9 : 0xc3d4c8, lake ? 0.019 : rain ? 0.075 : 0.043)
-  if(neutral)scene.fog.color.setHex(rain ? 0x9eaab2 : 0xb5c3cb)
-  scene.add(sun, new HemisphereLight(neutral ? 0xcbd9e6 : lake ? 0xb9caff : 0xc8e4ff, neutral ? 0x92908c : 0x87875b, rain ? 1.44 : lake ? 1.12 : 1.04))
+  scene.fog = new FogExp2(lake ? 0x9a6a9c : rain ? 0x9db0b9 : 0xc3d4c8, lake ? 0.021 : rain ? 0.075 : 0.043)
+  if(neutral&&!lake)scene.fog.color.setHex(rain ? 0x9eaab2 : 0xb5c3cb)
+  scene.add(sun, new HemisphereLight(lake ? 0xa493e8 : neutral ? 0xcbd9e6 : 0xc8e4ff, lake ? 0x6f5a70 : neutral ? 0x92908c : 0x87875b, rain ? 1.44 : lake ? 1.5 : 1.04))
+  if(lake){
+    // A broad pink return from the open water keeps the near bank readable
+    // against the sun and draws a warm rim on leaves and stones.
+    const rim=new DirectionalLight(0xff8ea6,1.25)
+    rim.position.set(-9,2.6,-3.4)
+    scene.add(rim)
+  }
   const center = z => -0.56 * Math.sin(z * 0.91) + 0.95 * smooth(3,8,-z)
   const spill=falls?createSpillway({seed,centre:center(-1.62),flow:discharge}):null
   const shelf = z => falls ? 0.86 * (1-smooth(-1.78,-1.36,z)) : 0
@@ -92,7 +99,7 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
       smooth(1.05, 2.67, bend + 0.53 * ridge(x,z))
     const close = smooth(lake ? 14 : 11, lake ? 19 : 15,Math.abs(z))
     const surface=shelf(z) + (lake ? -0.78 : -0.46) + (lake ? 1.47 : 1.04) * b + 0.31 * ridge(x * 1.4, z * 1.4) +
-      close*1.6 + smooth(lake ? 6 : 3,12,bend)*ridge(x*0.23,z*0.18)*(lake ? 1.33 : 2.3)
+      close*(lake ? .1 : 1.6) + smooth(lake ? 6 : 3,12,bend)*ridge(x*0.23,z*0.18)*(lake ? 1.33 : 2.3)
     if(!spill||z < -3.1||z>1.3)return surface
     const d=z-spill.lipZ(x),section=spill.crest(x)
     const sill=section+.14*b-.23*smooth(.0,.73,-d)
@@ -143,7 +150,13 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
       const v = (0.12 + 0.79 * light(x,z)) * (0.32 + 0.62 * ridge(x*3,z*3)) *
         (study ? 0.86 : 0.5 + 0.5*smooth(0,0.11,Math.abs(h-0.014)))
       const b = smooth(-0.13, 0.31, h)
-      if(neutral){
+      if(lake){
+        // Away from the near banks the ground greens over, then darkens
+        // under the far wood. No bare earth wall at the end of the water.
+        const far=smooth(6.4,9.5,Math.hypot(x*.86,z)),wet=.5*v
+        const near=neutral?[v*(.85-.32*b),v*(.84-.32*b),v*(.83-.31*b)]:[v*(.78-.56*b),v*(.7-.46*b),v*(.52-.4*b)]
+        tint.push(near[0]+(wet*.20-near[0])*far,near[1]+(wet*.27-near[1])*far,near[2]+(wet*.24-near[2])*far)
+      } else if(neutral){
         const l = (.85 - .32 * b) * v + .036+(falls?.095*Math.exp(-((z+1.6)**2)/.21):0)
         tint.push(l, l * .992, l * .97)
       } else tint.push(v * (0.81 - 0.61 * b), v * (0.7 - 0.48 * b), v * (0.48 - 0.4 * b))
@@ -238,6 +251,7 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
   const open = clearing?.[mode] ?? null
   const clear = study ? (x, z) => { const s = x - center(z); return s > 0.3 && s < 2.3 && z > -1.5 && z < 1.55 } :
     open ? (x, z) => x > open.minX && x < open.maxX && z > open.minZ && z < open.maxZ : null
+  if (lake) farShore(scene,bed)
   if (!neutral) riparian(scene,{bed,light,center,lake,seed,clear})
   const floaters=neutral ? null : aquaticPlants(scene,{seed,lake,center,bed,light,shelf,clear})
   const reach = lake ? null : hydrology.bakeReach({
@@ -294,14 +308,14 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
   // as dead pixels. The torn crest carries the white water.
   return { bed, ground: patch ? null : floorAt, center, light, lake, seed, emitters, track:sheet?.track, floaters, settings: {
     bank, foamDrift:mode==='creek'?2150:0, scattering:lake?.61:1.04, shoreFoam:lake?1.04:1.10,runup:lake?1.2:.81,
-    wetSand: false, horizon:[0.82,1.07,1.23],
+    wetSand: false, horizon:lake ? [.74,.44,.68] : [0.82,1.07,1.23],
     sheet, sheetOnly: fast,
     environment: map, field, sun: direction, wind: lake ? 0.57 : mode==='rapids' ? .34 : fast ? 0.54 : rain ? 0.25 : 0.19,
     flow: fast ? 1.12 : lake ? 1 : 0.92, density: lake ? 1.15 : rain ? 1.52 : 0.82, caustics: rain ? 0 : lake ? 1.8 : mode==='rapids' ? .8 : 1.32,
-    tint: lake ? [0.012,0.081,0.077] : [0.005,0.079,0.068], haze: lake ? 0.006 : 0.006,
+    tint: lake ? [0.013,0.068,0.1] : [0.005,0.079,0.068], haze: lake ? 0.006 : 0.006,
     rain: rain ? 0.84 : 0, intensity: rain ? 0.04 : lake ? 3.2 : 1,
     // Estimated share of direct sun in the opaque radiance of open ground.
     directShare: rain ? 0.1 : lake ? 0.55 : 0.75,
-    sunlight: neutral ? [1,.944,.865] : lake ? [1,0.47,0.14] : [1,0.93,0.78]
+    sunlight: lake ? [1,.46,.27] : neutral ? [1,.944,.865] : [1,0.93,0.78]
   } }
 }
