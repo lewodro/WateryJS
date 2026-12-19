@@ -48,7 +48,11 @@ export function connectedFilm(nx, nz) {
   }
 }
 
-const wetDepth = 6e-4
+const wetDepth = 6e-4, filmDepth = 1e-4
+// Share of the wetting left after one memory step. The sand darkens as a
+// cell fills, not at once.
+export const wetting = .8
+const carry = (a, b, before, after) => before <= filmDepth ? b : after <= filmDepth ? a : .5 * (a + b)
 
 const F64 = m => new Float64Array(m), F32 = m => new Float32Array(m)
 const maxReplay = 16384
@@ -378,7 +382,25 @@ export function swashFromDomain(domain) {
       const fr = j * N1
       for (let i = 0; i < nx; i++) {
         const k = j * nx + i, a0 = k * 2
-        const uc = .5 * (u[fr + i] + u[fr + i + 1]), wc = .5 * (w[k] + w[k + nx])
+        // The closed face towards dry sand must not halve the speed of a
+        // front. Otherwise the edge overruns its own foam.
+        const uc = carry(u[fr + i], u[fr + i + 1], i ? h[k - 1] : 1, i + 1 < nx ? h[k + 1] : 1)
+        const wc = carry(w[k], w[k + nx], j ? h[k - nx] : 1, j + 1 < nz ? h[k + nx] : 1)
+        // Dry sand borrows the material of the sheet beside it, so a newly
+        // wetted cell continues the pattern. Nothing shows it before.
+        if (h[k] <= filmDepth) {
+          const e = i + 1 < nx ? h[k + 1] : 0, o = i ? h[k - 1] : 0, n1 = j + 1 < nz ? h[k + nx] : 0, s1 = j ? h[k - nx] : 0
+          const sum = e + o + n1 + s1
+          if (sum > filmDepth) {
+            for (let c = 0; c < 2; c++) {
+              const from = A => ((e ? e * A[a0 + 2 + c] : 0) + (o ? o * A[a0 - 2 + c] : 0) +
+                (n1 ? n1 * A[a0 + 2 * nx + c] : 0) + (s1 ? s1 * A[a0 - 2 * nx + c] : 0)) / sum
+              DN[a0 + c] = resetA ? 0 : from(D)
+              BN[a0 + c] = resetB ? 0 : from(B)
+            }
+            continue
+          }
+        }
         // A stranded patch stops in place. Reset only the invisible
         // chart at its scheduled zero weight, never both on drying.
         const px = Math.max(0, Math.min(nx - 1, i - uc * k0))
@@ -400,7 +422,7 @@ export function swashFromDomain(domain) {
   function memory(span) {
     for (let k = 0; k < n; k++) {
       if (h[k] > wetDepth) {
-        age[k] = 0; wet[k] = 1; sheen[k] = 1
+        age[k] = 0; wet[k] = 1 - (1 - wet[k]) * wetting; sheen[k] = 1
         const top = b[k] + h[k]
         if (top > crest[k]) crest[k] = top
       } else {

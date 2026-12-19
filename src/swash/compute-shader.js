@@ -1,4 +1,5 @@
 import { lit } from '../offshore/dialect.js'
+import { wetting } from './solver.js'
 
 // WGSL counterpart of solver.js: one fixed step split into four passes
 // (momentum → limitFlux → continuity → evolve), plus pack after a batch.
@@ -37,6 +38,7 @@ const DECAY_DRY: f32 = ${f(Math.exp(-dt / strandLife))};
 const CHART_SPAN: f32 = ${f(dt * chartStride)};
 const CHART_K: f32 = ${f(dt * chartStride * inv)};
 const MEMORY_SPAN: f32 = ${f(2 * dt)};
+const WETTING: f32 = ${f(wetting)};
 const LEVEL: f32 = ${f(level)};
 
 struct Cell {
@@ -240,9 +242,48 @@ fn carried(k: u32) -> f32 {
   return previous[k].flow.w * mid[k].w;
 }
 
+// Depth of a neighbour; the grid edge counts as given.
+fn depthAt(i: u32, j: u32, outside: f32) -> f32 {
+  if (i >= NX || j >= NZ) { return outside; }
+  return mid[j * NX + i].x;
+}
+
+// The closed face towards dry sand must not halve the speed of a front.
+fn carry(a: f32, b: f32, before: f32, after: f32) -> f32 {
+  if (before <= DRY) { return b; }
+  if (after <= DRY) { return a; }
+  return 0.5 * (a + b);
+}
+
+fn chartAt(i: u32, j: u32) -> vec4f {
+  if (i >= NX || j >= NZ) { return vec4f(0.0); }
+  return previous[j * NX + i].chart;
+}
+
+fn resetCharts(value: vec4f) -> vec4f {
+  var p = value;
+  let tick = stepInfo.x;
+  let period = stepInfo.z;
+  if (tick % period == 0u) { p.x = 0.0; p.y = 0.0; }
+  if ((tick + period / 2u) % period == 0u) { p.z = 0.0; p.w = 0.0; }
+  return p;
+}
+
 // Semi-Lagrangian step of both material charts; a chart resets to zero on
 // its own phase of the period so stretching stays bounded.
-fn advectCharts(i: u32, j: u32, uc: f32, wc: f32) -> vec4f {
+fn advectCharts(i: u32, j: u32, l: f32, r: f32, d: f32, t: f32) -> vec4f {
+  // Dry sand borrows the material of the sheet beside it, so a newly
+  // wetted cell continues the pattern. Nothing shows it before.
+  if (mid[j * NX + i].x <= DRY) {
+    let side = vec4f(depthAt(i + 1u, j, 0.0), depthAt(i - 1u, j, 0.0), depthAt(i, j + 1u, 0.0), depthAt(i, j - 1u, 0.0));
+    let sum = side.x + side.y + side.z + side.w;
+    if (sum > DRY) {
+      return resetCharts((chartAt(i + 1u, j) * side.x + chartAt(i - 1u, j) * side.y
+        + chartAt(i, j + 1u) * side.z + chartAt(i, j - 1u) * side.w) / sum);
+    }
+  }
+  let uc = carry(l, r, depthAt(i - 1u, j, 1.0), depthAt(i + 1u, j, 1.0));
+  let wc = carry(d, t, depthAt(i, j - 1u, 1.0), depthAt(i, j + 1u, 1.0));
   let px = clamp(f32(i) - uc * CHART_K, 0.0, f32(NX - 1u));
   let pz = clamp(f32(j) - wc * CHART_K, 0.0, f32(NZ - 1u));
   let a = min(NX - 2u, u32(floor(px)));
@@ -252,19 +293,14 @@ fn advectCharts(i: u32, j: u32, uc: f32, wc: f32) -> vec4f {
   let q = c * NX + a;
   let dx = uc * CHART_SPAN;
   let dz = wc * CHART_SPAN;
-  var p = previous[q].chart * ((1.0 - fx) * (1.0 - fz)) + previous[q + 1u].chart * (fx * (1.0 - fz))
-    + previous[q + NX].chart * ((1.0 - fx) * fz) + previous[q + NX + 1u].chart * (fx * fz) - vec4f(dx, dz, dx, dz);
-  let tick = stepInfo.x;
-  let period = stepInfo.z;
-  if (tick % period == 0u) { p.x = 0.0; p.y = 0.0; }
-  if ((tick + period / 2u) % period == 0u) { p.z = 0.0; p.w = 0.0; }
-  return p;
+  return resetCharts(previous[q].chart * ((1.0 - fx) * (1.0 - fz)) + previous[q + 1u].chart * (fx * (1.0 - fz))
+    + previous[q + NX].chart * ((1.0 - fx) * fz) + previous[q + NX + 1u].chart * (fx * fz) - vec4f(dx, dz, dx, dz));
 }
 
 // Wet/dry memory: wetness, sheen, crest (relative to level) and dry age.
 fn remember(k: u32, h: f32, film: vec4f) -> vec4f {
   let bed = terrain[k].x;
-  if (h > WET) { return vec4f(1.0, 1.0, max(film.z, bed + h), 0.0); }
+  if (h > WET) { return vec4f(1.0 - (1.0 - film.x) * WETTING, 1.0, max(film.z, bed + h), 0.0); }
   let age = film.w + MEMORY_SPAN;
   let dry = drying[k];
   var sheen = 0.0;
@@ -313,7 +349,7 @@ fn evolve(@builtin(global_invocation_id) id: vec3u) {
   next -= DT * 0.06 * next * next;
   let tick = stepInfo.x;
   var chart = old.chart;
-  if (tick % STRIDE == 0u) { chart = advectCharts(i, j, 0.5 * (l + r), 0.5 * (d + t)); }
+  if (tick % STRIDE == 0u) { chart = advectCharts(i, j, l, r, d, t); }
   var film = old.film;
   if (tick % 2u == 0u) { film = remember(k, h, old.film); }
   nextState[k] = Cell(vec4f(h, l, d, clamp(next, 0.0, 1.9)), film, chart);
