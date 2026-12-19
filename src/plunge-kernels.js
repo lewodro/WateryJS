@@ -47,7 +47,12 @@ function poolBody(local,start,lanes,width){
   let born:f32=t-tau;
   let tear:f32=plungeNoise(vec2f(4.6*x+.6*r.z,2.6*born),grain);
   let shred:f32=plungeNoise(vec2f(9.*x,5.1*born+3.),grain);
-  let crest:f32=plungeBell((d-.15-.07*lowWave-.07*r.z)*4.6)*sqrt(o.y);
+  // Three unequal boils, tabulated per column beside the running step.
+  let heap:f32=LOAD(control,i,${ages/4+1}).y;
+  // Around the landing line the pool is all air, thinner between the boils.
+  // It stands proud of a still surface that may share this place.
+  let collar:f32=plungeBell((d-.05-.12*heap)*(6.4-1.6*heap))*smoothstep(.01,.2,o.y)*(.5+.5*heap);
+  let crest:f32=plungeBell((d-.07-.16*heap-.07*lowWave-.07*r.z)*4.6)*sqrt(o.y);
   // Bubble trail resurfacing downstream of the older impact line.
   let trail:f32=smoothstep(.0,.28,rel)*exp(-1.72*max(.0,rel-.29))*o.z;
   let sheet:f32=plungeBell(d*7.26)*o.y;
@@ -70,16 +75,16 @@ function poolBody(local,start,lanes,width){
       if(q>-2.7){lift=lift+hit.w*.036*smoothstep(.03,.2,hit.z)*fade*fade*plungeBell(q)*cos(2.1*q);}
     }
   }
-  let rise:f32=crest*(.014+.078*fresh+.042*boil+.048*lowWave)-(.012+.045*fresh)*sheet+
-    trail*(.04*lowWave+.019*boil+.05*(stock-.5))+lift;
+  let rise:f32=crest*(.1+.9*heap)*(.014+.078*fresh+.042*boil+.048*lowWave)-(.012+.045*fresh)*sheet+.075*collar+
+    trail*(.04*lowWave+.019*boil+.05*(stock-.5))+.7*lift;
   let h:f32=r.y*(.011*lowWave+.008*boil+.008*r.w+rise/(1.+5.*max(.0,rise)));
   let weight:f32=${local?'1.-smoothstep(.34,.5,max(abs(v-.5),abs(f32(i)/(clock.y*.5-1.)-.5)))':'1.'};
   let hold:f32=.05+.24*tau;
   let raft:f32=smoothstep(hold,hold+.34,.82*stock+.27*tear+.24*shred)*
     smoothstep(-.07,.1,d)*exp(-.5*tau)*(1.-smoothstep(2.1,3.,tau))*(.6+.16*boil);
-  let body:f32=max(sheet*(.34+.6*fresh),crest*(.22+.74*fresh));
+  let body:f32=max(sheet*(.34+.6*fresh),crest*(.22+.74*fresh)*(.45+.55*heap));
   let froth:f32=smoothstep(.13,.74,body+(.32*shred+.16*boil)*smoothstep(.02,.2,body))*sqrt(o.y);
-  return vec4f(x,clock.w+h*weight,z,weight*clamp(max(froth,raft)+.22*min(froth,raft)+.4*spume*(1.+.5*boil),.0,1.));`
+  return vec4f(x,clock.w+h*weight,z,weight*clamp(max(collar,max(froth,raft))+.22*min(froth,raft)+.4*spume*(1.+.5*boil),.0,1.));`
 }
 
 // Approach rows then the ballistic curtain, released at t-age.

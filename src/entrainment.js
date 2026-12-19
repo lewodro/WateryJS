@@ -90,7 +90,13 @@ vec3 waMistLight(vec3 rgb,vec3 eye,vec3 sight,vec2 uv){
   for(int j=0;j<int(waInside.z);j++){
     vec4 jet=waMist0;
     ${Array.from({length:airCount-1},(_,i)=>'if(j=='+(i+1)+')jet=waMist'+(i+1)+';').join('\n    ')}
-    air+=waAirJet(eye,ray,reach,float(j),jet,1.);
+    // Two unequal wisps leave a fall past its ends, one twice as far.
+    float at=float(j);
+    if(waChart.x<1.5){
+      if(j==0)at-=1.9;
+      if(j==${airCount-1})at+=.95;
+    }
+    air+=waAirJet(eye,ray,reach,at,jet,1.);
   }
   float mass=air.x*waChart.z;
   if(mass<.0004)return rgb;
@@ -151,7 +157,7 @@ vec3 waAerated(vec3 rgb,vec3 eye,vec3 ray,float path,float pixel){
   // Single bright bubbles suit the thin surf. In the dense boil under a fall
   // they only flicker.
   float flecks=.5;
-  float pale=.8;
+  float pale=.55;
   if(waChart.x>1.5){
     pale=1.;
     flecks=read_waNoise(chart*17.4-vec2(.1,2.4)*waClock.x,lod+1.62).a;
