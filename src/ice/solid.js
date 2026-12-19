@@ -44,6 +44,7 @@ function* carve(seed){
   const air=new Float32Array(count)
   yield
   for(let i=0;i<420;i++){
+    if(i%84===83)yield
     const cx=rand()*N,cy=rand()*N,cz=rand()*N,r=.7+1.5*rand()**4,e=Math.ceil(r+1)
     for(let z=-e;z<=e;z++)for(let y=-e;y<=e;y++)for(let x=-e;x<=e;x++){
       const px=Math.floor(cx)+x,py=Math.floor(cy)+y,pz=Math.floor(cz)+z
