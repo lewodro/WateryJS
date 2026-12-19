@@ -206,7 +206,7 @@ The ice adapter detects a descending crossing against a breakable edge fragment.
 
 ### Solid ice and icicles
 
-`createIceMaterial` shades any closed mesh as ice. It is an opaque, lit three.js material: it writes depth, takes shadows and fog, and a water pass sees it as plain geometry. Thickness drives the colour from pale to deep blue. Cracks and air sit inside the body and shift with the view. `tint` is the colour left after `depth` metres and `scale` sizes the pattern. Optional per-vertex data comes in a vec4 attribute `ice`: thickness in metres (above zero), crack whiteness, snow and wetness. Live values are in `material.userData.uniforms`. `clarity` darkens the middle of thin, clear pieces and `ribs` adds growth rings along the local Y axis, `stretch` draws the inner pattern out along it.
+`createIceMaterial` shades any closed mesh as ice. It is an opaque, lit three.js material: it writes depth, takes shadows and fog, and a water pass sees it as plain geometry. Thickness drives the colour from pale to deep blue. Cracks and air sit inside the body and shift with the view. `tint` is the colour left after `depth` metres and `scale` sizes the pattern. Optional per-vertex data comes in a vec4 attribute `ice`: thickness in metres (above zero), crack whiteness, snow and wetness. Live values are in `material.userData.uniforms`. `clarity` darkens the middle of thin, clear pieces and `ribs` adds growth rings along the local Y axis, `stretch` draws the inner pattern out along it. `wind: [x, z]` works snow into ridges, ripples and crust along that direction, and `beds` (0 to 1) lays the layers and flutes of old glacier ice over steep faces.
 
 ```js
 import { createIceMaterial, createIcicles } from 'wateryjs/ice'

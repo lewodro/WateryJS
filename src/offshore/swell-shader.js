@@ -232,7 +232,15 @@ fn oceanPixel(pos:vec3f,labelXZ:vec2f,side:f32,${args(keys.shade)},TEX(tiles),TE
   ${when('var','let')} subsurface:vec3f=underwater*(.72+.28*light.w);
   ${when(`let along:f32=dot(clipW,vec4f(pos,1.));
   let straight:vec2f=seaPane(pos,clipX,clipY,clipW,pane);
-  var bent:vec2f=straight+vec2f(normal.x,normal.z*pane.z)*vec2f(.10,-.10)*min(1.,9./dist);
+  // How far a wavelet shifts what lies behind it grows with the water between:
+  // a shallow shoulder hardly moves, a deep keel sways.
+  let first:f32=seaBehindDepth(straight,pane,behindZ)-along;
+  let sight:f32=clamp(first*dist/max(.01,along),0.,16.);
+  let into:vec3f=normalize(mix(ray,refract(ray,normal,.75),.38));
+  var bent:vec2f=seaPane(pos+into*sight,clipX,clipY,clipW,pane);
+  // Nothing is known beyond the picture, so the shift fades towards its border.
+  let inset:vec2f=min(straight,vec2f(1.)-straight);
+  bent=clamp(mix(straight,bent,smoothstep(0.,.3,min(inset.x,inset.y))),vec2f(.001),vec2f(.999));
   var deep:f32=seaBehindDepth(bent,pane,behindZ)-along;
   if(deep<0.){bent=straight;deep=seaBehindDepth(bent,pane,behindZ)-along;}
   if(deep>0. && deep<160.){

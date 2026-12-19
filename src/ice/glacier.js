@@ -134,8 +134,8 @@ function settle(g,density){
   }
   for(let i=0;i<p.length;i+=3){
     const s=sums.get(key(i)),l=s&&Math.hypot(...s)
-    // Above, only a real break keeps its edge.
-    if(l&&(p[i+1]<-.15||s[0]*g.normal[i]+s[1]*g.normal[i+1]+s[2]*g.normal[i+2]>.78*l))for(let k=0;k<3;k++)g.normal[i+k]=s[k]/l
+    // Above, only a real break keeps its edge. Crown and keel are worn round.
+    if(l&&(p[i+1]<-.15||s[0]*g.normal[i]+s[1]*g.normal[i+1]+s[2]*g.normal[i+2]>.5*l))for(let k=0;k<3;k++)g.normal[i+k]=s[k]/l
   }
 }
 
@@ -201,7 +201,7 @@ export function berg({seed,length=20,blue=.5,step=1.2,density=.89}){
   const g=createMesher(shape,(p,q,n,face)=>{
     const h=q[1]/m,raw=face.kind===faces.fresh?1:face.kind===faces.crack?.7:0,r=noise(p[0]/m/3,p[1]/m/3,p[2]/m/3+seed%7)
     const under=1-ramp(-1.2,1.4,h),band=ramp(.6,.72,noise(p[0]/m/11,p[1]/m/2.4+p[0]/m/9,p[2]/m/11))
-    const deep=Math.max(raw*.9,under,band*.8,blue>.8?.75:0)
+    const deep=Math.max(raw*.9,under*(.5+.5*ramp(.25,.7,r)),band*.8,blue>.8?.75:0)
     v[0]=mix(.16+.2*r,1.15+.8*r,deep);v[1]=mix(.68,.07,deep)
     v[2]=h>.9?ramp(.5,.86,n[1]+.25*(r-.5))*(h-3.1-(p[0]*Math.cos(6.283*j(67))+p[2]*Math.sin(6.283*j(67)))/m*.24>.4?1:.35):0
     v[3]=Math.max(1-ramp(.2,1.6,h),.4*raw)
@@ -229,7 +229,7 @@ export async function createGlacier({renderer,material,seed=6138,width=720,heigh
   if(sea&&typeof sea.heightAt!=='function')throw TypeError('Expected a sea with heightAt')
   const front=createFront({seed,width,height,depth,waterline}),light=skyline(front),{size,rows,columns}=front
   const own=!material
-  material??=await createIceMaterial({renderer,seed,scale:4.6*size,depth:1.05,thickness:.6,frost:.26,bubbles:.4,cracks:.42,leak:.35,beds:1,
+  material??=await createIceMaterial({renderer,seed,scale:4.6*size,depth:1.05,thickness:.6,frost:.26,bubbles:.4,cracks:.42,leak:.35,beds:1,wind:[.5,.2],
     tint:[.085,.56,.80]})
   material.vertexColors=true
   const group=new Group();group.name='Glacier'
@@ -291,7 +291,7 @@ export async function createGlacier({renderer,material,seed=6138,width=720,heigh
     const j=k=>hash01(seed+311,tries,k),length=size*(i<2?30-7*i:7+13*j(1)**2)
     const x=(i<2?(i?.17:-.16)+.1*(j(2)-.5):j(2)-.5)*width*.8,z=front.line(x)+length+size*(i<2?62+40*j(3):26+170*j(3)**1.3)
     if(floats.some(f=>Math.hypot(f.x-x,f.z-z)<(f.length+length)*.9))continue
-    const b=berg({seed:seed+i*101,length,blue:i===1?.95:.25+.4*j(4),step:Math.max(.6,length/(i<2?20:13))/detail})
+    const b=berg({seed:seed+i*101,length,blue:i===1?.95:.25+.4*j(4),step:Math.max(i<2?.4:.6,length/(i<2?36:13))/detail})
     floats.push({...b,x,z,yaw:6.283*j(5),phase:6.283*j(6),mesh:mesh(b.geometry,'Iceberg')})
     i++
   }
