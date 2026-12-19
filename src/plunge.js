@@ -1,6 +1,7 @@
 // Spillway in metres. +Z is downstream. Each streamline has an actual
 // crest elevation and an exit station. Travel time is also the material
 // coordinate on the free sheet, so detail accelerates with the water.
+import {runThrough} from './ice/slices.js'
 import { DataTexture, FloatType, RedFormat } from 'three'
 import { createWaterSheet } from './sheet.js'
 import { sheetGrid, table as gridTable } from './sheet-grid.js'
@@ -145,10 +146,11 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
   // At freeze 0 none of this exists and every path below is the liquid one.
   let freeze=0,cold=null
   const alive=i=>running(cold.foot[i],freeze)
-  function chill(){
+  function* chill(){
     const field=frostField(spill,bed,center),sheet=new Float32Array(columns*rows),lid=new Float32Array(columns*poolRows)
     const span=rows-1-headRows,foot=new Float32Array(columns)
     for(let i=0;i<columns;i++){
+      if(i%16===0)yield
       const x=lips[i].x,room=field.launch(x).room
       for(let j=0;j<rows;j++){
         const k=4*(j*columns+i)
@@ -156,9 +158,10 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
       }
       foot[i]=sheet[(rows-1)*columns+i]
     }
-    for(let k=0;k<lid.length;k++)lid[k]=field.pool(rest[4*k],stations[Math.floor(k/columns)])
+    for(let k=0;k<lid.length;k++){if(k%2000===0)yield;lid[k]=field.pool(rest[4*k],stations[Math.floor(k/columns)])}
     return {field,sheet,lid,foot,maps:[null,null]}
   }
+  const chilled=()=>cold??=runThrough(chill())
   const single=(data,h)=>{
     const t=new DataTexture(data,columns,h,RedFormat,FloatType)
     t.needsUpdate=true
@@ -225,7 +228,7 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     return sheetGrid(native,{name:'fall',columns,rows,prepare,noise:noise.lattice,raw:true,
       control:gridTable(data,columns,2),rail:gridTable(approach,columns,headRows),
       code:plungeKernel({local,headRows,width,level,stage:spill.stage,flow:spill.analyticFlow}),
-      frost:{map:()=>freeze>0?cold.maps[0]??=single(cold.sheet,rows):null,
+      frost:{frozen:()=>freeze>0,table:()=>chilled().maps[0]??=single(cold.sheet,rows),
         code:()=>plungeKernel({local,headRows,width,level,stage:spill.stage,flow:spill.analyticFlow,frost:true})}})
   }
   // Evaluate the same vertex for the CPU mesh and for isolated hit tests.
@@ -391,7 +394,7 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     return sheetGrid(native,{name:'plunge pool',columns,rows:poolRows,noise:noise.lattice,raw:true,
       control:gridTable(pool,columns,controlRows),rail:gridTable(rest,columns,poolRows),
       code:plungeKernel({pool:true,start,local,lanes,width}),
-      frost:{map:()=>freeze>0?cold.maps[1]??=single(cold.lid,poolRows):null,
+      frost:{frozen:()=>freeze>0,table:()=>chilled().maps[1]??=single(cold.lid,poolRows),
         code:()=>plungeKernel({pool:true,start,local,lanes,width,frost:true})},
       prepare(t,clock){preparePool(t);clock.w=tail(t)}})
   }
@@ -697,16 +700,20 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     if(!(value>=0&&value<=1))throw RangeError('Expected a freeze level from 0 to 1')
     if(value===freeze)return
     freeze=value
-    if(value>0)cold??=chill()
+    if(value>0)chilled()
     last=undefined;track.epoch++
     fall.refresh();basin.refresh();plume.refresh();queries.reset()
   }
   return {scene:fall.scene,geometry:fall.geometry,chart:1,spill,local,lips,land,emitters,track,plume,...queries,bed,center,setFreeze,
     get freeze(){return freeze},
     /** Threshold of a column on its way down, f = 0 at the lip to 1 at the pool. */
-    frostAt(i,f){return (cold??=chill()).field.fall(lips[i].x,f)},
-    get frost(){return (cold??=chill()).field},
+    frostAt(i,f){return chilled().field.fall(lips[i].x,f)},
+    get frost(){return chilled().field},
+    /** Generator that builds the frost tables in short steps. Optional. */
+    *prepareFrost(){if(!cold){const made=yield* chill();cold??=made}},
     get strength(){return strength},get stats(){return diagnostics()},
+    /** Compile the frozen water ahead of the first frost, once frames are drawn. Optional. */
+    async compileFrost(renderer,camera){await fall.warm(renderer,camera);await basin.warm(renderer,camera)},
     update(t,native,renderer,camera){fall.update(t,native,renderer,camera);basin.update(t,native,renderer,camera)},
     dispose(){fall.dispose();basin.dispose();for(const m of cold?.maps??[])m?.dispose()}}
 }

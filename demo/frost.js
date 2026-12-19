@@ -14,21 +14,29 @@ const opening = 4.3
 /** Towards the low sun, from the side and a little behind the fall. */
 export const frostSun = [.912, .407, -.05]
 
-export async function frostStudy(scene, water, { renderer, site, params, ...context }) {
+export async function frostStudy(scene, water, { renderer, camera, site, params, ...context }) {
   const sheet = site.settings.sheet, still = params.get('freeze')
   const fixed = still === null ? null : clamp(Number(still) || 0)
   const speed = params.has('speed') ? Math.max(0, Number(params.get('speed')) || 0) : null
   const begin = performance.now()
   // Stills wait for the ice. The film needs it only after ten seconds.
-  let ice = null, built = 0, gone = false, warm = false
-  const ready = createCascadeIce({ renderer, cascade: sheet, seed: 6138 }).then(made => {
+  let ice = null, built = 0, gone = false, warm = false, frames = 0, running
+  const runs = new Promise(done => { running = done })
+  const film = fixed === null && !params.has('frame')
+  const ready = createCascadeIce({ renderer, cascade: sheet, seed: 6138 }).then(async made => {
+    if (film) {
+      // Everything the frost needs is compiled while the first drops hang.
+      await runs
+      if (!gone) await water.compile(made.object, scene, camera)
+      if (!gone) await sheet.compileFrost(renderer, camera)
+    }
     if (gone) return made.dispose()
     ice = made; built = performance.now() - begin
     scene.add(ice.object)
-    // Compile now, while time stands, not at the first frost.
-    warm = fixed === null && !params.has('frame')
+    // Upload now, while time stands, not at the first frost.
+    warm = film
   })
-  if (fixed !== null || params.has('frame')) await ready
+  if (!film) await ready
   else ready.catch(console.error)
   const suns = [], dusted = []
   scene.traverse(o => {
@@ -71,7 +79,7 @@ export async function frostStudy(scene, water, { renderer, site, params, ...cont
     lip: t => { eye.set(-1.0, 1.32, -.5 + .06 * Math.sin(.3 * t)); look.set(.6, .66, -1.7) }
   }
   const from = new T.Vector3(), aim = new T.Vector3()
-  function film(t) {
+  function fly(t) {
     // From the hanging drops out for the frost, close in on the frozen foot.
     const keys = [[poses.front, 0], [poses.arc, 1 - ease(8.4, 12.5, t)], [poses.foot, ease(18.5, 23.5, t) * (1 - ease(27, 31.5, t))]]
     from.set(0, 0, 0); aim.set(0, 0, 0)
@@ -84,7 +92,7 @@ export async function frostStudy(scene, water, { renderer, site, params, ...cont
     pose(view, t, camera, target) {
       if (params.get('view') === null && fixed !== null) poses.front(t)
       else if (poses[view]) poses[view](t)
-      else if (!view || view === 'film') film(t)
+      else if (!view || view === 'film') fly(t)
       else return false
       if (camera.aspect < .85) eye.y += .14
       if (camera.fov !== 46) { camera.fov = 46; camera.updateProjectionMatrix() }
@@ -92,6 +100,7 @@ export async function frostStudy(scene, water, { renderer, site, params, ...cont
       return true
     },
     update(t) {
+      if (++frames === 2) running()
       const freeze = warm ? .011 : at(t), thaw = fixed === null ? ease(beats.melt[0] - .6, beats.melt[0] + .8, t) : 0
       if (ice?.set({ freeze, wet: thaw, seconds: time(t) })) {
         renderer.shadowMap.needsUpdate = true

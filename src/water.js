@@ -26,6 +26,7 @@ import { createInterface } from './interface.js'
 import { checkAttachments } from './attachments.js'
 import { createWaterMirror } from './mirror.js'
 import { createDepthResolve } from './depth-resolve.js'
+import { compileAhead, compileShadow } from './compile.js'
 import { contactLimit, contactRate, createContactField, createContacts, wetTexture } from './contact.js'
 import { extinction, lightBend, packShades, reflectance, sunEntry, sunFocus, sunOpen } from './transit.js'
 
@@ -771,7 +772,10 @@ export async function createWater({
     splash=null
     if(!next)return
     const object=next.object??await next.prepare(opaque.depthTexture)
-    if(disposed)return
+    // Either side may have been disposed in the meantime.
+    if(disposed||!object)return
+    await compileAhead(renderer,object,camera2d,screen)
+    if(disposed||next.object!==object)return
     screen.add(object)
     splash=next
   }
@@ -1234,6 +1238,23 @@ export async function createWater({
       try { pass(scene, camera, opaque, seconds, output) }
       finally { warming = null }
       await job.ready
+    },
+    /**
+     * Compile an object of the host before it joins the scene. Frames may go on
+     * meanwhile. Add it to `scene` when the promise resolves and it appears
+     * without a hitch, in the picture, the mirror and the shadow maps.
+     */
+    async compile(object, scene, camera) {
+      alive()
+      if (!object?.isObject3D || !scene?.isObject3D) throw new TypeError('Expected a Three.js object and scene')
+      await compileAhead(renderer, object, camera, scene, target)
+      if (gpu && samples && !disposed && cfg.mirror) {
+        // The mirror has no samples, which makes it another pipeline.
+        const plain = new RenderTarget(1, 1, { type: target.texture.type })
+        await compileAhead(renderer, object, camera, scene, plain)
+        plain.dispose()
+      }
+      if (!disposed) await compileShadow(renderer, object, scene)
     },
     compose(camera, source, seconds, output = null) {
       pass(null, camera, source, seconds, output)
