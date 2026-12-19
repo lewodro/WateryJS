@@ -1,9 +1,10 @@
 import {Color,CustomBlending,Data3DTexture,FrontSide,InstancedInterleavedBuffer,LinearFilter,OneFactor,OneMinusSrcAlphaFactor,MeshDepthMaterial,MeshDistanceMaterial,
   MeshStandardMaterial,RGBADepthPacking,RepeatWrapping,ShaderChunk,Vector3,Vector4} from 'three'
-import {shaderPair} from '../offshore/dialect.js'
+import {shaderPair,toGLSL} from '../offshore/dialect.js'
 import {randomStream} from './fracture.js'
 import {createRelief} from './relief.js'
 import {runSliced,runThrough} from './slices.js'
+import {seenSource,seenWGSL} from './view.js'
 
 // Ice for arbitrary solid meshes. The body stays opaque: depth, shadows and
 // the water pass see a plain surface. What looks translucent is a short walk
@@ -320,13 +321,15 @@ const finite=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi
  * `wind` [x, z] works the snow into ridges and crust along that direction of
  * the body. Its length, at most 1, is the strength. `crag` makes the body old,
  * broken glacier ice with a white skin: the width in metres of one tile of blocks.
+ * `within` takes a view from createIceView(): objects inside the ice show through.
  */
 export async function createIceMaterial({renderer,seed=6138,tint=[.1,.5,.8],snow=0,frost=.15,bubbles=.5,cracks=.5,
-  thickness=.35,depth=.35,scale=1,sky=1,leak=.5,ribs=0,ribSpacing=.01,clarity=0,stretch=1,wind=null,crag=0,side=FrontSide,deform=null,film=null}={}){
+  thickness=.35,depth=.35,scale=1,sky=1,leak=.5,ribs=0,ribSpacing=.01,clarity=0,stretch=1,wind=null,crag=0,within=null,side=FrontSide,deform=null,film=null}={}){
   if(!Number.isFinite(seed))throw RangeError('Invalid ice seed')
   if(![snow,frost,bubbles,cracks].every(v=>finite(v,0,1)))throw RangeError('Ice amounts run from 0 to 1')
   if(![thickness,depth,scale].every(v=>finite(v,1e-4,1e4))||!finite(sky,0,10)||!finite(leak,0,1)||!finite(ribs,0,1)||!finite(clarity,0,1)||!finite(ribSpacing,1e-4,1e3)||!finite(stretch,.05,20)||!finite(crag,0,1e4))throw RangeError('Invalid ice measure')
   if(wind&&!(wind.length===2&&wind.every(v=>finite(v,-1,1))))throw RangeError('Expected a wind over the snow')
+  if(within&&!within.uniforms?.seenWay)throw TypeError('Expected a view from createIceView()')
   const blow=Math.min(1,Math.hypot(...wind??[0,0]))
   const color=tint?.isColor||typeof tint==='string'||typeof tint==='number'?new Color(tint).toArray():tint
   if(!Array.isArray(color)||color.length!==3||!color.every(v=>finite(v,0,1)))throw RangeError('Expected an ice tint')
@@ -338,9 +341,9 @@ export async function createIceMaterial({renderer,seed=6138,tint=[.1,.5,.8],snow
     ribs:{value:new Vector4(ribs,ribSpacing,clarity,0)},
     crust:{value:blow?new Vector4(wind[0]/Math.hypot(...wind),wind[1]/Math.hypot(...wind),blow,crag):new Vector4(1,0,0,crag)},
     absorb:{value:new Vector3(...color.map(v=>-Math.log(Math.max(.002,v))/depth))},
-    field:{value:field},...(relief?{relief:{value:relief}}:null),...(film?{coat:{value:film}}:null),...deform?.uniforms
+    field:{value:field},...(relief?{relief:{value:relief}}:null),...(film?{coat:{value:film}}:null),...within?.uniforms,...deform?.uniforms
   }
-  const material=gpu?await nodes(u,deform,film,stretch):classic(u,deform,film,stretch)
+  const material=gpu?await nodes(u,deform,film,stretch,within):classic(u,deform,film,stretch)
   material.name='Solid ice';material.side=side
   if(film){
     // Premultiplied: a thin film darkens the stone and only adds its gloss.
@@ -407,8 +410,8 @@ function classic(u,deform,film,stretch){
   iceP+=fract(float(gl_InstanceID)*vec3(.618,.755,.57))*7.;
   #endif
   `+(deform?`iceD=iceMatter${args};`:'iceD=ice==vec4(0.,0.,0.,1.)?vec4(0.):ice;'))
-    shader.fragmentShader=link+(film?'uniform vec4 coat;':'')+'uniform vec4 amount,shape,ribs,crust;uniform vec3 absorb;uniform highp sampler3D field;\n'+(u.relief?'uniform sampler2D relief;\n':'')+shader.fragmentShader
-      .replace('#include <lights_physical_pars_fragment>','#include <lights_physical_pars_fragment>\n'+[read3.glsl,...(u.relief?order:base).map(k=>shaders[k].glsl)].join('\n')+`
+    shader.fragmentShader=link+(film?'uniform vec4 coat;':'')+'uniform vec4 amount,shape,ribs,crust;uniform vec3 absorb;uniform highp sampler3D field;\n'+(u.relief?'uniform sampler2D relief;\n':'')+(u.seenWay?'uniform vec4 seenLens,seenRange,seenWay;uniform sampler2D seenColor;uniform highp sampler2D seenDepth;\n':'')+shader.fragmentShader
+      .replace('#include <lights_physical_pars_fragment>','#include <lights_physical_pars_fragment>\n'+[read3.glsl,...(u.relief?order:base).map(k=>shaders[k].glsl)].join('\n')+(u.seenWay?toGLSL(seenSource):'')+`
 vec3 iceThrough,iceOpen;
 void iceDirect(const in IncidentLight light,const in vec3 at,const in vec3 n,const in vec3 v,const in vec3 c,const in PhysicalMaterial m,inout ReflectedLight sum){
   RE_Direct_Physical(light,at,n,v,c,m,sum);
@@ -417,7 +420,7 @@ void iceDirect(const in IncidentLight light,const in vec3 at,const in vec3 n,con
 #undef RE_Direct
 #define RE_Direct iceDirect
 `)
-      .replace('#include <normal_fragment_maps>',`
+      .replace('#include <normal_fragment_maps>',(u.seenWay?'\n  if(seenWay.y<-.5)discard;':'')+`
   vec3 iceXn=normalize(iceX),iceYn=normalize(iceY),iceZn=cross(iceXn,iceYn);
   vec3 iceV=normalize(vViewPosition),iceUp=(viewMatrix*vec4(0.,1.,0.,0.)).xyz;
   float iceFoot=max(length(dFdx(iceP)),length(dFdy(iceP)));
@@ -443,9 +446,12 @@ void iceDirect(const in IncidentLight light,const in vec3 at,const in vec3 n,con
       .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
   #ifndef USE_ENVMAP
   reflectedLight.indirectSpecular+=irradiance*RECIPROCAL_PI*shape.z*iceSheen(normal,iceV,iceUp,roughnessFactor);
-  #endif`)
+  #endif`+(u.seenWay?`
+  vec4 iceE=iceSeen(-vViewPosition,iceR,iceM,iceI,absorb,seenLens,seenRange,seenWay,seenColor,seenDepth);
+  reflectedLight.directDiffuse*=1.-iceE.a;
+  reflectedLight.indirectDiffuse=reflectedLight.indirectDiffuse*(1.-iceE.a)+iceE.rgb;`:''))
   }
-  const key='wateryjs-ice'+(film?'-film':'')+(u.relief?'-crag':'')+(stretch===1?'':'-'+stretch)+(deform?deformSource(deform):'')
+  const key='wateryjs-ice'+(film?'-film':'')+(u.relief?'-crag':'')+(u.seenWay?'-within':'')+(stretch===1?'':'-'+stretch)+(deform?deformSource(deform):'')
   material.customProgramCacheKey=()=>key
   if(deform){
     const shade=m=>{
@@ -474,10 +480,10 @@ function matrixRows(matrix,input,mat3){
   }
   return mat3(...axes.map(a=>a.xyz))
 }
-async function nodes(u,deform,film,stretch){
+async function nodes(u,deform,film,stretch,within){
   const t=await import('three/tsl'),{MeshStandardNodeMaterial,PhysicalLightingModel}=await import('three/webgpu')
-  const {Fn,attribute,buffer,drawIndex,instancedBufferAttribute,int,ivec2,textureLoad,textureSize,cameraViewMatrix,dFdx,dFdy,fract,float,instanceIndex,mat3,mix,modelViewMatrix,normalLocal,normalView,normalViewGeometry,
-    positionGeometry,positionLocal,positionViewDirection,normalGeometry,output,refract,roughness,sampler,smoothstep,texture,texture3D,transformNormalToView,uniform,varying,vec3,vec4,wgslFn}=t
+  const {Discard,Fn,attribute,buffer,drawIndex,instancedBufferAttribute,int,ivec2,textureLoad,textureSize,cameraViewMatrix,dFdx,dFdy,fract,float,instanceIndex,mat3,mix,modelViewMatrix,normalLocal,normalView,normalViewGeometry,
+    positionGeometry,positionLocal,positionView,positionViewDirection,normalGeometry,output,refract,roughness,sampler,smoothstep,texture,texture3D,transformNormalToView,uniform,varying,vec3,vec4,wgslFn}=t
   const helper=wgslFn(read3.wgsl)
   const call=Object.fromEntries((u.relief?order:base).map(k=>[k,wgslFn(shaders[k].wgsl,needs[k]?[helper]:[])]))
   const [amount,shape,ribs,crust,absorb]=['amount','shape','ribs','crust','absorb'].map(k=>uniform(u[k].value))
@@ -533,6 +539,12 @@ async function nodes(u,deform,film,stretch){
   const R=refract(V.negate(),mix(N0,normal,.45).normalize(),.763)
   const inner=call.inside(D,mask,P,vec3(R.dot(X),R.dot(Y),R.dot(Z)),R.dot(up),foot,amount,shape,...tex)
   const pooled=coat?coat.y:float(1),glow=call.glow(mask,inner,absorb,ribs,normal.dot(V)).mul(pooled).mul(crag?mix(.35,1.9,D.y):1)
+  let seen=null
+  if(within){
+    const color=texture(u.seenColor.value),deep=texture(u.seenDepth.value),[gap,aim,main]=seenWGSL
+    within.link(color,deep)
+    seen=wgslFn(main,[wgslFn(gap),wgslFn(aim)])(positionView,R,mask,inner,absorb,...['seenLens','seenRange','seenWay'].map(k=>uniform(u[k].value)),color,sampler(color),deep)
+  }
   class IceLight extends PhysicalLightingModel{
     direct(input,builder){
       super.direct(input,builder)
@@ -542,6 +554,11 @@ async function nodes(u,deform,film,stretch){
     }
     indirect(builder){
       super.indirect(builder)
+      if(seen){
+        const {directDiffuse,indirectDiffuse}=builder.context.reflectedLight,kept=seen.toVar()
+        directDiffuse.mulAssign(kept.a.oneMinus())
+        indirectDiffuse.assign(indirectDiffuse.mul(kept.a.oneMinus()).add(kept.rgb))
+      }
       if(builder.environmentNode||builder.material.envNode||builder.material.envMap)return
       const {irradiance,reflectedLight}=builder.context
       reflectedLight.indirectSpecular.addAssign(irradiance.mul(shape.z,call.sheen(normalView,V,up,roughness),1/Math.PI))
@@ -553,7 +570,7 @@ async function nodes(u,deform,film,stretch){
   }
   const material=new IceNodeMaterial()
   if(deform)material.positionNode=place
-  material.normalNode=normal
+  material.normalNode=within?Fn(()=>{Discard(uniform(u.seenWay.value).y.lessThan(-.5));return normal})():normal
   const body=call.body(D,mask,inner,pack,absorb,ribs,normal.dot(V)),rough=call.rough(mask,inner,pack,foot)
   material.colorNode=(crag?call.cragBody(body,D,mask,crag):body).mul(pooled)
   if(coat){material.opacityNode=coat.w;material.outputNode=vec4(output.rgb.mul(coat.x),output.a)}

@@ -45,6 +45,7 @@ export { createSea, createOcean, createOpenSea, createOceanSpectrum, createHullD
 export { createSpillway, createCascade } from './plunge.js'
 export { createDropletCloud } from './droplets.js'
 export { createCascadeIce } from './ice/cascade.js'
+export { createIceView } from './ice/view.js'
 
 export { createAirProbe } from './air-probe.js'
 

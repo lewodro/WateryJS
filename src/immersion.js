@@ -313,6 +313,8 @@ vec3 waDive(vec3 eye,vec3 view,float distanceToBed,vec3 opaque,float exitDistanc
       }else if(waChart.x<1.5&&data.w<.65){
         entrained=max(.0,(data.z-.37)/.63)*waChart.z;
         float travel=(data.w-.15)/.62;
+        float late=max(.0,travel-.5);
+        travel=min(travel,.5)+late/max(.01,1.-late/.3);
         chute=smoothstep(-.02,.08,travel);
         vec2 st=vec2(p.x,travel-waChart.y);
         float footprint=path*pixel/max(.12,abs(dot(surfaceN,view)));

@@ -138,7 +138,8 @@ function fallBody(local,headRows,level,width,frost){
   // Signed wet margin: negative where the fragmenting jet has torn open.
   if(id.x!=2*i){
     let chord:f32=max(depth*u/vz,.004*drip);
-    return vec4f(.15+.62*age,${cut('max(min(min(headroom-.003,thick-.0019*f*f),.05*(cover-.22)),.05*(drip-.22))')},chord,min(py,up+.032)-chord-(${L}));
+    let late:f32=max(.0,age-.5);
+    return vec4f(.15+.62*(min(age,.5)+late/(1.+late/.3)),${cut('max(min(min(headroom-.003,thick-.0019*f*f),.05*(cover-.22)),.05*(drip-.22))')},chord,min(py,up+.032)-chord-(${L}));
   }
   let air:f32=clamp((.14+.26*f+.34*f*f+.39*churn+.18*fine+.13*(1.-smoothstep(.01,.048,thick)))*smoothstep(.02,.36,f),.0,1.);
   return vec4f(x+age*vx+f*.007*fine,min(py,up+.032),a.y+age*vz+.013*f*fine,.37*cover+.63*air*smoothstep(.68,1.,cover));`

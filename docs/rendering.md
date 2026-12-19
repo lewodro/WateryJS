@@ -168,7 +168,7 @@ The crest travels toward +Z. `shore` sets its shoreline and `level` its gauge. `
 
 With `runout: true`, `createWater({renderer, sheet: surf})` prepares the solver on creation. Before attaching a new sheet with `set`, await `prepareRunout(renderer, signal)` as above. Early synchronous texture use selects CPU on the automatic path. The GPU path is renderer-specific. An unsupported renderer can use `runout: {backend: 'cpu'}`. Use `await surf.runout.measureReach()` for an occasional front measurement. A synchronous probe inside the active film, or reading `surf.stats.landward`, can build a CPU simulation on demand. A host sampling that edge continuously can choose the CPU path at startup.
 
-`createCascade({spill, bed})` draws a waterfall and its receiving pool. The pool answers the water that lands. Strong strands raise boils and send out rings, and their foam drifts downstream in patches. All of it is a function of the landing history, so a seek reproduces the same picture. The free jet has a lower surface from section discharge and speed. For a suspended channel use `local: true` and `inletFloor` in metres. Link the same spillway to its feeding reach. The reach supplies the flow and floor in the overlap. In the overhang the receiving bed and the underside of the channel remain distinct. A custom discharge history can require CPU evaluation of the falling surface. Use the sampling API for live geometry. The GPU grid retains a rest mesh on the CPU.
+`createCascade({spill, bed})` draws a waterfall and its receiving pool. The pool answers the water that lands. Strong strands raise boils and send out rings, and their foam drifts downstream in patches. All of it is a function of the landing history, so a seek reproduces the same picture. The free jet has a lower surface from section discharge and speed. For a suspended channel use `local: true` and `inletFloor` in metres. Link the same spillway to its feeding reach. The reach supplies the flow and floor in the overlap. In the overhang the receiving bed and the underside of the channel remain distinct. A custom discharge history can require CPU evaluation of the falling surface. The fall may be 20 m high. Use the sampling API for live geometry. The GPU grid retains a rest mesh on the CPU.
 
 ### Water queries and contact
 
@@ -223,6 +223,22 @@ cliff.add(row.object)
 row.set({ freeze, seconds: t }) // the same values always give the same picture
 row.dispose()
 ```
+
+#### Things inside the ice
+
+`createIceView({sight, scale})` lets an ice material show opaque objects that stand inside it. Pass the view as `within` to `createIceMaterial` or `createCascadeIce`, and call `capture` before every picture with the same camera. It draws the host scene once more without that ice. The material then bends the picture, tints it by the way through the ice and blurs it with depth and cloud. Snow, frost and cracks cover it. `sight` is the way in metres after which a third is left, and can be changed at any time. `clarity: 1` with low `cracks` and `frost` shows the most. One view serves any number of ice materials. Without `within` nothing changes and nothing is drawn twice.
+
+```js
+import { createIceMaterial, createIceView } from 'wateryjs/ice'
+
+const view = createIceView({ sight: .5 })
+const material = await createIceMaterial({ renderer, clarity: 1, within: view })
+// Each picture:
+view.capture(renderer, scene, camera)
+renderer.render(scene, camera)
+```
+
+The picture depends only on the scene and the camera. Ice behind ice of the same view is left out. With `shadowMap.autoUpdate` the shadows are drawn twice, so refresh them by hand where the cost matters.
 
 ### Glacier front
 
