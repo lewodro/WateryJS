@@ -239,13 +239,23 @@ export function createContactField({
   // RGBA8: R/G a 16-bit linear height (filtering commutes with the split),
   // B foam, A entrained air. Edges fade to zero in the shader.
   // `ahead` (s) carries the height on from the last step at its own rate.
+  // A caller may lay height, foam and air over the film for the picture
+  // only; the simulated state never sees them.
+  let over = null
+  function overlay() {
+    if (!over) {
+      const lift = new Float32Array(count), extraFoam = new Float32Array(count), extraAir = new Float32Array(count)
+      over = { lift, foam: extraFoam, air: extraAir, clear() { lift.fill(0); extraFoam.fill(0); extraAir.fill(0) } }
+    }
+    return over
+  }
   function pack(bytes, ahead = 0) {
     for (let k = 0, o = 0; k < count; k++, o += 4) {
-      const e = (Math.min(1, Math.max(0, (h[k] + v[k] * ahead) / range * 0.5 + 0.5)) * 65535 + 0.5) | 0
+      const e = (Math.min(1, Math.max(0, (h[k] + v[k] * ahead + (over ? over.lift[k] : 0)) / range * 0.5 + 0.5)) * 65535 + 0.5) | 0
       bytes[o] = e >> 8
       bytes[o + 1] = e & 255
-      bytes[o + 2] = Math.min(255, foam[k] * 160 + 0.5)
-      bytes[o + 3] = Math.min(255, air[k] * 160 + 0.5)
+      bytes[o + 2] = Math.min(255, (foam[k] + (over ? over.foam[k] : 0)) * 160 + 0.5)
+      bytes[o + 3] = Math.min(255, (air[k] + (over ? over.air[k] : 0)) * 160 + 0.5)
     }
     return bytes
   }
@@ -299,6 +309,7 @@ export function createContactField({
       out[2] = 1 / (columns * cell); out[3] = 1 / (rows * cell)
       return out
     },
+    overlay, touch() { revision++ },
     locate, setSolid, splat, line, advance, sample, pack, totals, reset, checkpoint
   }
 }

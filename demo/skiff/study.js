@@ -72,19 +72,22 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
     const p = sim.pose(launch,launchPose)
     if (!p || p.speed < 3.4) return null
     const fx = -Math.sin(p.heading), fz = -Math.cos(p.heading), rx = Math.cos(p.heading), rz = -Math.sin(p.heading)
-    const sl = (source.x ? hull.half*.33 : -hull.half-.39) - hull.centre
+    const sl = hull.half*.33 - hull.centre
     const side = source.x * (hull.breadth(sl + hull.centre) + .115)
     out.x = p.x + fx * sl + rx * side
     out.z = p.z + fz * sl + rz * side
-    out.y = waves.heightAt(out.x,out.z,launch) + (source.x?.038:.021)
-    const spraySpeed = p.speed*(source.x?.22:-.23)
+    out.y = waves.heightAt(out.x,out.z,launch) + .038
+    const spraySpeed = p.speed*.22
     out.vx = fx*spraySpeed + rx*side*1.45
     out.vz = fz*spraySpeed + rz*side*1.45
     return out
   }
   track.cacheLaunch=true
-  const spray = createWaterSpray({ seed, budget: 330, track,
-    emitters: [-1,1,0].map(x=>({x,z:0,radius:x?.055:.115,speed:x?1.83:1.04,size:x?.0065:.008})) })
+  // A few thrown ribbons. The motor needs none: its water is one pale tongue
+  // in the surface pass.
+  const spray = createWaterSpray({ seed, budget: 64, track, families: true, pause: .3, blend: true,
+    emitters: [-1,1].map(x=>({x,z:0,radius:.055,speed:1.83,size:.009})) })
+  const buffer = new T.Vector2()
   scene.add(spray.object)
 
   const water = await createSkiffWater({ renderer: r, waves, hull, wake, land: landSamples(), optics, sky, mirror: 0.5 })
@@ -105,12 +108,12 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
     light.target.position.set(b.x, 0, b.z - 4)
     light.position.copy(light.target.position).addScaledVector(sun, 120)
     light.target.updateMatrixWorld()
-    spray.update(t)
     Object.assign(pointer, { yaw: inputs.yaw || 0, pitch: inputs.pitch || 0, zoom: inputs.zoom || 1 })
     rig.place(camera, view, pointer, camera.aspect, shown.rig)
     dome.position.copy(camera.position)
+    spray.update(t, camera, r.getDrawingBufferSize(buffer).height)
     water.boat(boat.frame, Math.hypot(c.u, c.v))
-    water.render(scene, camera, t)
+    water.render(scene, camera, t, spray.object)
   }
   function reset() { voyage.reset(); spray.clear(); helm.state.keysAfter = Infinity }
   function dispose() {

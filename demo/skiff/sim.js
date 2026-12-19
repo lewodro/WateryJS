@@ -57,7 +57,7 @@ export function createSimulation({ seed = 6138 } = {}) {
   const hull = createHullForm()
   const waves = createWaves({ seed, wind: [-0.26, 0.966], slope: 0.107, count: 26, gust: .32,
     shelter: { origin: [0, 15], axis: [0, -1], from: -6, to: 42, calm: .53 } })
-  const wake = createWake({ seed })
+  const wake = createWake({ seed, calm: true })
   const route = createRoute()
   const rig = createRig({ ground })
   const helm = createHelm(route)

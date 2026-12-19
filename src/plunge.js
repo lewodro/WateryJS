@@ -246,6 +246,7 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     }
     return Number(f>.65&&remaining<=0&&src.head>.005)
   }
+  const tops=new Float64Array(columns),stocks=new Float64Array(columns)
   const fall=createWaterSheet({columns,rows,sample(u,v,s,i){
     s.x=lips[i%columns].x;s.z=lips[i%columns].z;s.y=spill.stage
   },profile:{type:2,freeFrom:headRows,accelerate:fast&&spill.analyticFlow?freeGrid:null,advance(data,t){
@@ -253,10 +254,11 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     const receiver=tail(t)
     let holes=0
     for(let i=0;i<columns;i++){
-      const duration=land[i].age
-      const y0=Math.min(head(t)+.032,release(lips[i],t,src).start), wet=src.head
-      for(let j=0;j<rows;j++)holes+=writeFall(i,j,t,data,(j*columns+i)*8,duration,y0,wet,false,receiver)
+      tops[i]=Math.min(head(t)+.032,release(lips[i],t,src).start);stocks[i]=src.head
     }
+    // Row by row, the order in which the texture lies in memory.
+    for(let j=0,k=0;j<rows;j++)for(let i=0;i<columns;i++,k+=8)
+      holes+=writeFall(i,j,t,data,k,land[i].age,tops[i],stocks[i],false,receiver)
     stats.holes=holes
   }}})
   // A local, aperiodic hydraulic jump. Smooth pressure laterally at the
@@ -291,14 +293,24 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     }
     return slot*columns
   }
+  const boils=[{place:-.3,reach:.17,power:1},{place:.07,reach:.1,power:.62},{place:.35,reach:.13,power:.84}]
   function remember(t,pool){
-    const now=Math.floor(t/step)
-    rowT=undefined
+    const newest=Math.floor(t/step)
+    rowT=now=undefined
     for(let n=0;n<ages;n++){
-      const from=arrival(now-n),to=4*columns*(1+(n>>2))+(n&3)
+      const from=arrival(newest-n),to=4*columns*(1+(n>>2))+(n&3)
       for(let i=0;i<columns;i++)pool[to+4*i]=arrivals[from+i]
     }
-    pool[eventRow-4*columns]=t/step-now
+    pool[eventRow-4*columns]=t/step-newest
+    // Three unequal boils share the landing line. Each swells and sinks on
+    // its own slow clock, so the foot never stands as one even wall.
+    for(const [n,b] of boils.entries())b.now=b.power*(.72+.4*noise(.83*t+31*n,11*n+3))
+    for(let i=0;i<columns;i++){
+      const u=i/(columns-1)-.5
+      let gap=1
+      for(const b of boils)gap*=1-Math.min(1,b.now*bell((u*1.34-b.place)/b.reach))
+      pool[eventRow-4*columns+4*i+1]=1-gap
+    }
     // Single packets stand out of the sheet: one per lane and second, at a
     // scattered place and time, as strong as the strand that lands there.
     const turn=Math.floor(t)
@@ -337,18 +349,30 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
       code:plungeKernel({pool:true,start,local,lanes,width}),
       prepare(t,clock){preparePool(t);clock.w=tail(t)}})
   }
+  // The newest arrivals at the age of this frame, the same for every row.
+  const fresh=new Float32Array(columns+2)
+  let now
+  function current(pool,t){
+    if(now===t&&freshOf===pool)return
+    const k=1-pool[eventRow-4*columns],n=Math.floor(k),v=k-n
+    const a=4*columns*(1+(n>>2))+(n&3),b=4*columns*(1+(n+1>>2))+(n+1&3)
+    for(let i=0;i<columns;i++)fresh[i+1]=mix(pool[a+4*i],pool[b+4*i],v)
+    now=t;freshOf=pool
+  }
   // Arrivals at a fractional lane and age, zero beyond the fall's edges.
-  function recall(pool,col,k){
-    const i=Math.floor(col),n=Math.floor(k),u=col-i,v=k-n
+  function recall(pool,i,u,k){
+    if(i<-1||i>=columns)return 0
+    const n=Math.floor(k),v=k-n
     const a=4*(columns*(1+(n>>2))+i)+(n&3),b=4*(columns*(1+(n+1>>2))+i)+(n+1&3)
-    const l=i<0||i>=columns?0:mix(pool[a],pool[b],v),r=i<-1||i>=columns-1?0:mix(pool[a+4],pool[b+4],v)
+    const l=i<0?0:mix(pool[a],pool[b],v),r=i>=columns-1?0:mix(pool[a+4],pool[b+4],v)
     return mix(l,r,u)
   }
-  const burst=[0,0],near=new Float64Array(24*lanes)
-  let found=0,rowZ,rowT,rowOf
+  const burst=[0,0],near=new Float64Array(24*lanes),tall=new Float64Array(columns),spume=new Float64Array(columns)
+  let found=0,rowZ,rowT,rowOf,freshOf
   // Grid rows share one z. Keep the few packets in reach and everything
   // that depends on age alone.
   function reachable(pool,z,t){
+    if(z===rowZ&&t===rowT&&pool===rowOf)return
     rowZ=z;rowT=t;rowOf=pool;found=0
     for(let e=0,k=eventRow;e<3*lanes;e++,k+=4){
       const power=pool[k+3],age=pool[k+2],dz=z-pool[k+1]
@@ -363,51 +387,105 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
       found+=8
     }
   }
+  // The ring's section, tabulated. Both callers read the same table.
+  const rings=384,ring=Float64Array.from({length:rings+2},(_,i)=>{
+    const q=5.4*i/rings-2.7
+    return bell(q)*Math.cos(2.1*q)
+  })
   // A packet punches a dent, the rebound lifts a boil and a short train of
   // rings runs out over the pool while the current carries it downstream.
-  function packets(pool,x,z,t){
-    if(z!==rowZ||t!==rowT||pool!==rowOf)reachable(pool,z,t)
+  function packet(k,x){
+    const dx=x-near[k],rr=dx*dx+near[k+1]
     let h=0,foam=0
-    for(let k=0;k<found;k+=8){
-      const dx=x-near[k],rr=dx*dx+near[k+1]
-      if(rr>near[k+2])continue
+    if(rr<=near[k+2]){
       const q=(Math.sqrt(rr)-near[k+3])*near[k+4]
-      if(rr<.25){h+=near[k+5]*Math.exp(-54.76*rr);foam+=near[k+6]*Math.exp(-37.21*rr)}
-      if(q>-2.7)h+=near[k+7]*Math.exp(-q*q)*Math.cos(2.1*q)
+      if(rr<.25){h=near[k+5]*Math.exp(-54.76*rr);foam=near[k+6]*Math.exp(-37.21*rr)}
+      if(q>-2.7){
+        const s=(q+2.7)*(rings/5.4),n=Math.min(rings,s|0)
+        h+=near[k+7]*mix(ring[n],ring[n+1],s-n)
+      }
     }
     burst[0]=h;burst[1]=foam
   }
+  // A point asks every packet in reach. A whole row lets each packet visit
+  // only the columns it covers.
+  function packets(x,i){
+    tall[i]=spume[i]=0
+    for(let k=0;k<found;k+=8){packet(k,x);tall[i]+=burst[0];spume[i]+=burst[1]}
+  }
+  function packetRow(j){
+    tall.fill(0);spume.fill(0)
+    const l=4*j*columns,x0=rest[l],pitch=(rest[l+4*(columns-1)]-x0)/(columns-1)
+    for(let k=0;k<found;k+=8){
+      const half=Math.sqrt(Math.max(0,near[k+2]-near[k+1]))
+      const last=Math.min(columns-1,Math.ceil((near[k]+half-x0)/pitch))
+      for(let i=Math.max(0,Math.floor((near[k]-half-x0)/pitch));i<=last;i++){
+        packet(k,rest[l+4*i]);tall[i]+=burst[0];spume[i]+=burst[1]
+      }
+    }
+  }
+  // Along a grid row the two broad waves only move sideways through their
+  // lattice. Blend its two lines once per row, not once per vertex.
+  function wave(){
+    const line=noise.lattice&&new Float64Array(257)
+    let at
+    return {row(y){
+      at=y
+      if(!line)return
+      const f=Math.floor(y),w=y-f,v=w*w*(3-2*w),l=(f&255)*256,h=(f+1&255)*256
+      for(let p=0;p<256;p++)line[p]=mix(noise.lattice[l+p],noise.lattice[h+p],v)
+      line[256]=line[0]
+    },sample(x){
+      if(!line)return noise(x,at)
+      const i=Math.floor(x),p=i&255,f=x-i
+      return mix(line[p],line[p+1],f*f*(3-2*f))
+    }}
+  }
+  const swell=wave(),roll=wave()
   function writePool(i,j,t,data,k,receiver,pool,probe){
     const z=stations[j]
     const l=(j*columns+i)*4,o=i*4,x=rest[l],wet=rest[l+1],warp=rest[l+2]
     const d=z-pool[o], m=pool[o+1], rel=z-pool[o+3], run=Math.max(0,rel)
-    const large=noise(2.53*x+.45*warp+.46*t,3.4*z-3.13*t)
-    const boil=noise(x*5.62+large*.51,z*6.83-6.64*t+.53*warp)
+    if(wet<0){
+      data[k]=x;data[k+1]=receiver;data[k+2]=z;data[k+3]=0
+      data[k+4]=.78+.12*sat(rel*.63);data[k+5]=1
+      if(probe){data[k+6]=data[k+7]=data[k+8]=0;data[k+9]=-1}
+      return
+    }
+    const sx=1.45*x+.45*warp+.28*t,large=probe?noise(sx,1.75*z-1.62*t):swell.sample(sx)
+    const bx=x*3.2+large*.51+.53*warp,boil=probe?noise(bx,z*3.1-3*t):roll.sample(bx)
     // Time since this water landed. It leaves the jet fast, then slows, so
     // each remembered strand stretches into a patch that travels with it.
     const tau=Math.min(3,run*(1.15+.35*run)),frac=pool[eventRow-4*columns]
     const lane=(((i/(columns-1)-.5)*1.34+(.1*warp+.05*large)*ramp(0,.9,run)/width)/(1+.1*run)+.5)*(columns-1)
-    const fresh=recall(pool,lane,1-frac),stock=recall(pool,lane,Math.min(ages-1.001,1-frac+tau/step))
-    const born=t-tau,tear=tau<3?noise(7*x+.6*warp,4.3*born):0,shred=d<.8||tau<3?noise(15*x,9.7*born+3):0
-    const crest=bell((d-.15-.07*large-.07*warp)*4.6)*Math.sqrt(m)
-    const trail=ramp(.0,.28,rel)*Math.exp(-1.72*Math.max(0,rel-.29))*pool[o+2]
-    const sheet=bell(d*7.26)*m
-    const chop=noise(12.4*x+boil,11.3*z-8.3*t)
-    packets(pool,x,z,t)
-    const rise=crest*(.014+.074*fresh+.036*boil+.03*large+.03*chop)-(.012+.045*fresh)*sheet+
-      trail*(.04*large+.019*boil+.05*(stock-.5))+burst[0]
+    const from=Math.floor(lane),part=lane-from
+    const fresh0=from<-1||from>=columns?0:mix(fresh[from+1],fresh[from+2],part)
+    const stock=recall(pool,from,part,Math.min(ages-1.001,1-frac+tau/step))
+    // Both bells are far below a micrometre past these distances.
+    const heap=pool[eventRow-4*columns+o+1]
+    const collar=d<1.1?bell((d-.05-.12*heap)*(6.4-1.6*heap))*ramp(.01,.2,m)*(.5+.5*heap):0
+    const crest=d<1.2?bell((d-.07-.16*heap-.07*large-.07*warp)*4.6)*Math.sqrt(m):0
+    const trail=rel<=0?0:ramp(.0,.28,rel)*Math.exp(-1.72*Math.max(0,rel-.29))*pool[o+2]
+    const sheet=d<.6?bell(d*7.26)*m:0
+    if(probe){current(pool,t);reachable(pool,z,t);packets(x,i)}
+    const rise=crest*(.1+.9*heap)*(.014+.078*fresh0+.042*boil+.048*large)-(.012+.045*fresh0)*sheet+.075*collar+
+      trail*(.04*large+.019*boil+.05*(stock-.5))+.7*tall[i]
     // Water this full of air collapses before it can stand up as a peak.
     const h=wet*(.011*large+.008*boil+.008*rest[l+3]+rise/(1+5*Math.max(0,rise)))
     const weight=local?1-ramp(.34,.5,Math.max(Math.abs(j/(poolRows-1)-.5),Math.abs(i/(columns-1)-.5))):1
     data[k]=x;data[k+1]=receiver+h*weight;data[k+2]=z
     // The raft thins with age from its weak strands inwards. What is left
     // are ragged islands around the strongest arrivals.
-    const hold=.05+.24*tau,raft=ramp(hold,hold+.34,.82*stock+.27*tear+.24*shred)*
-      ramp(-.07,.1,d)*Math.exp(-.5*tau)*ramp(3,2.1,tau)*(.6+.16*boil)
+    const hold=.05+.24*tau
+    // Tearing costs two lookups. Ask only where foam can exist at all.
+    const body=Math.max(sheet*(.34+.6*fresh0),crest*(.22+.74*fresh0)*(.45+.55*heap))
+    const floats=d>-.07&&tau<3&&.82*stock+.51>hold,born=t-tau
+    const tear=floats?noise(4.6*x+.6*warp,2.6*born):0,shred=floats||body>.02?noise(9*x,5.1*born+3):0
+    const raft=floats?ramp(hold,hold+.34,.82*stock+.27*tear+.24*shred)*
+      ramp(-.07,.1,d)*Math.exp(-.5*tau)*ramp(3,2.1,tau)*(.6+.16*boil):0
     // Strands set how white the foot is, the fine grain where its edge tears.
-    const body=Math.max(sheet*(.34+.6*fresh),crest*(.22+.74*fresh))
-    const froth=ramp(.13,.74,body+(.27*shred+.12*boil+.16*chop)*ramp(.02,.2,body))*Math.sqrt(m)
-    data[k+3]=weight*sat(Math.max(froth,raft)+.22*Math.min(froth,raft)+.4*burst[1]*(1+.5*chop))
+    const froth=body<.001?0:ramp(.13,.74,body+(.32*shred+.16*boil)*ramp(.02,.2,body))*Math.sqrt(m)
+    data[k+3]=weight*sat(Math.max(collar,froth,raft)+.22*Math.min(froth,raft)+.4*spume[i]*(1+.5*boil))
     data[k+4]=.78+.12*sat(rel*.63);data[k+5]=1
     if(probe){
       // Downwash under the jet, rising bubbles downstream. Velocities
@@ -429,10 +507,25 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
   },profile:{type:2,accelerate:fast?jumpGrid:null,advance(data,t){
     preparePool(t)
     const receiver=tail(t)
-    for(let j=0;j<poolRows;j++)for(let i=0;i<columns;i++){
-      writePool(i,j,t,data,(j*columns+i)*8,receiver,pool,false)
+    current(pool,t)
+    for(let j=0;j<poolRows;j++){
+      reachable(pool,stations[j],t)
+      packetRow(j)
+      swell.row(1.75*stations[j]-1.62*t);roll.row(stations[j]*3.1-3*t)
+      for(let i=0;i<columns;i++)writePool(i,j,t,data,(j*columns+i)*8,receiver,pool,false)
     }
   }}})
+  // Under a fixed tailwater the banks hide every triangle whose corners all
+  // lie inside the ground. Flag vertices that only serve such triangles, so
+  // the mesh, the kernel and the point queries skip them alike.
+  const buried=[]
+  if(fixed)for(let j=0;j<poolRows;j++)for(let i=0;i<columns;i++){
+    let wet=0
+    for(let b=Math.max(0,j-1);b<=Math.min(poolRows-1,j+1);b++)
+      for(let a=Math.max(0,i-1);a<=Math.min(columns-1,i+1);a++)wet+=rest[4*(b*columns+a)+1]
+    if(wet===0)buried.push(4*(j*columns+i)+1)
+  }
+  for(const k of buried)rest[k]=-1
   fall.scene.add(basin.scene.children[0])
   // A physics query may seek independently from the renderer. Preserve the
   // public landing records and the spray/audio clock even on random seeks.
@@ -462,10 +555,12 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     pool(i,j,t,data,k){writePool(i,j,t,data,k,receiver,controls,true)}
   })
   const probe={}
-  const emitters=lips.map((l,i)=>({x:i,z:l.z,radius:.057,speed:1.34+.4*noise(l.x*3.5,61),size:.0042}))
+  const emitters=lips.map((l,i)=>({x:i,z:l.z,radius:.057,speed:1.75+.5*noise(l.x*3.5,61),size:.0058}))
   for(let i=0;i<columns;i++)emitters.push({x:i,z:lips[i].z,radius:.024,fall:true,size:.0028})
+  // Fine spray leaves two places only, in short bursts .4 s apart.
+  const spouts=[-.27,.3],beat=1.3
   function track(source,t,out){
-    const l=lips[source.x]
+    let l=lips[source.x]
     if(source.fall){
       release(l,t,probe)
       if(probe.head<.014)return null
@@ -474,6 +569,10 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
       out.duration=probe.duration
       return out
     }
+    const side=source.x&1,phase=t/beat-.31*side,lull=phase-Math.floor(phase)
+    if(lull>.3)return null
+    const spot=(spouts[side]+.05*(source.x/columns-.5)+.5)*(columns-1)
+    l=lips[Math.round(spot)]
     const h=impact(l,t,probe)
     // Drops leave the pool in bursts, where and when a strand strikes. A
     // thin stream only flicks a few low ones.
@@ -500,9 +599,10 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     out.radius=.13+.072*speed+.09*stock
     out.density=5.1*stock
     out.front=out.z+.16*parcel.vz
-    out.spread=.19+.08*speed
-    out.lift=.08+.49*stock
-    out.mist=.82*stock
+    // A low, wide veil. Its stations overlap, so none shows its own outline.
+    out.spread=.27+.12*speed
+    out.lift=.12+.72*stock
+    out.mist=.95*stock
   })
   // The number of detached tips is a diagnostic only. On the GPU path
   // evaluate just the last third of each jet if a host requests it.

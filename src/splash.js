@@ -53,7 +53,8 @@ export function splashTexture(seed = 1, n = 256) {
       for (let i = Math.max(1, Math.floor(x - rx - 1)); i <= Math.min(n - 2, x + rx + 1); i++) {
         const d = Math.hypot((i - x) / rx, (j - y) / ry)
         const k = 4 * (j * n + i) + channel
-        out[k] = Math.max(out[k], weight * sat((1 - d) * Math.max(1, rx) * .8))
+        // A soft rim over some 40% of the radius. Crisp flecks flicker.
+        out[k] = Math.max(out[k], weight * sat((1 - d) * Math.min(1.5, Math.max(1, rx) * .8)))
       }
   }
   function scatter(channel, count, spread, small, large) {
@@ -63,7 +64,15 @@ export function splashTexture(seed = 1, n = 256) {
       disc(channel, n * (.5 + r * Math.cos(a)), n * (.5 + r * Math.sin(a)), size, size * (1 + .9 * rnd()), .5 + .5 * rnd())
     }
   }
-  scatter(0, 430, .47, .7, 4.4)
+  // Drops travel in families: short strings which thin out to the front.
+  for (let i = 0; i < 15; i++) {
+    const a = rnd() * Math.PI * 2, r = rnd() ** .7 * .3, lean = (rnd() - .5) * 2.6, reach = .1 + .2 * rnd(), count = 6 + Math.floor(rnd() * 7)
+    for (let j = 0; j < count; j++) {
+      const f = j / count, size = (1.2 + 4.2 * rnd() ** 2) * (1 - .6 * f)
+      disc(0, n * (.5 + r * Math.cos(a) + lean * reach * f + .03 * (rnd() - .5)), n * (.5 + r * Math.sin(a) + reach * (f - .5) * (1 - .25 * f)),
+        size, size * (1.1 + .8 * rnd()), .55 + .45 * rnd())
+    }
+  }
   scatter(3, 46, .45, .9, 5.6)
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const k = 4 * (j * n + i), x = 2 * (i + .5) / n - 1, y = 2 * (j + .5) / n - 1
@@ -260,7 +269,8 @@ export async function createSplash({ renderer, source, seed = 1, budget = 4096, 
       const u = age / life
       // Open within a few hundredths. Sheets tear, drops thin out.
       const open = sat(age * (kind === 2 ? 9 : 30)), close = 1 - u * u * u
-      const near = kind === 2 ? sat((depthZ - .3) / 1.5) : sat((depthZ - .3) / (4 * size + .5))
+      // A cluster close to the eye would show its drops as large flecks.
+      const near = kind === 2 ? sat((depthZ - .3) / 1.5) : sat((depthZ - .3) / (4 * size + .5)) * (1 - (kind === 1 ? ramp(.4, .9, ry) : ramp(.16, .4, ry)))
       const opacity = pool[k + 9] * open * close * near * gain[kind]
       if (opacity < .004) continue
       const o = 4 * n++, q = 1 / depthZ
@@ -319,45 +329,42 @@ export function createSurfSplash(zone, { width = 13, stations = 92, rate = 120, 
     zone.impact(s.line, id + 1, s.next)
     s.ready = true
   }
-  // Jets gather in fingers along the crest. The pattern is fixed per wave.
-  // They lean towards the stations where the surface swells up as well.
-  const struck = zone.clump ?? (() => .5)
-  const finger = (x, id) => {
-    const a = Math.sin(x * 5.3 + id * 12.9) + Math.sin(x * 11.7 - id * 7.3 + 2) * .7 + Math.sin(x * 2.1 + id * 4.1) * .9
-    return sat(.48 + .3 * a)
-  }
+  // All water of one impact leaves in the few plumes of the zone, bent by
+  // one wind. Every flight is short: the curtain opens again at once and
+  // shows the collapsing wave behind it.
+  const jet = {}
+  const plume = zone.plume ?? ((x, id, out) => { out.gain = sat(.4 + .6 * Math.sin(x * 2.1 + id * 4.1)) ** 2; out.side = 0; return out })
   function step(t, emit, rnd) {
     for (const s of lines) {
       hits(s, t)
       const { old, next } = s, age = t - old.time
-      if (age < .34 && old.energy > .03) {
-        const h = old.height, lift = -old.vy, jet = finger(old.x, old.id)
-        const pulse = ramp(-.01, .03, age) * (1 - ramp(.07, .34, age))
-        let n = amount * s.taper * pitch * dt * pulse * (.25 + 1.5 * jet) * (.5 + struck(old.x, old.id)) * 2700 * Math.min(1.4, old.energy)
+      if (age < .16 && old.energy > .03) {
+        const h = old.height, lift = -old.vy, { gain, side } = plume(old.x, old.id, jet)
+        const pulse = ramp(-.01, .02, age) * (1 - ramp(.05, .16, age))
+        let n = amount * s.taper * pitch * dt * pulse * (.03 + gain ** 1.5) * 3400 * Math.min(1.4, old.energy)
         for (n += rnd(); n >= 1; n--) {
-          const r = rnd(), spread = rnd() - .5, power = (.45 + .85 * jet) * (1 - 1.4 * age)
-          const x = old.x + (rnd() - .5) * pitch * 2.4, z = old.z + age * old.vz * .8 + (rnd() - .4) * .16 * h
-          const y = zone.level + h * (.04 + .2 * ramp(0, .12, age)) * (.5 + rnd())
-          const vy = lift * power * (.5 + .95 * rnd()), vz = old.vz * (.3 + .75 * rnd())
-          const vx = old.vx * .6 + spread * (.5 + lift * .35)
-          if (r < .3) emit(1, x, y, z, vx, vy, vz, h * (.09 + .13 * rnd()), .2 + .25 * rnd(), .85, .12)
-          else if (r < .74) emit(0, x, y, z, vx * 1.3, vy * 1.12, vz, h * (.07 + .13 * rnd()), .42 + .4 * rnd(), .95, .16)
-          else if (r < .86) emit(3, x, y, z, vx * 1.8, vy * 1.28, vz * 1.1, h * (.06 + .08 * rnd()), .5 + .4 * rnd(), 1, .1)
-          else emit(2, x, y, z, vx, vy * 1.1, vz * .9, h * (.15 + .16 * rnd()), .7 + .8 * rnd(), .34, .5)
+          const r = rnd(), power = (.22 + 1.5 * gain ** .7) * (1 - .3 * side * side) * (1 - 2.2 * age)
+          const x = old.x + (rnd() - .5) * pitch * 2, z = old.z + age * old.vz * .8 + (rnd() - .4) * .12 * h
+          const y = zone.level + h * (.04 + .16 * rnd())
+          const vy = lift * power * (.36 + .86 * rnd()), vz = old.vz * (.12 + .3 * rnd())
+          const vx = old.vx * .5 + vy * (.5 * wind + .42 * side) + (rnd() - .5) * .8
+          if (r < .56) emit(1, x, y, z, vx, vy, vz, h * (.18 + .24 * rnd()), .24 + .2 * rnd(), 1, .4)
+          else if (r < .86) emit(0, x, y, z, vx * 1.1, vy * 1.22, vz, h * (.11 + .12 * rnd()), .28 + .24 * rnd(), .9, .24)
+          else emit(2, x, y, z, vx, vy * 1.1, vz, h * (.24 + .24 * rnd()), .4 + .34 * rnd(), .26, .6)
         }
       }
       const before = t - next.time
-      if (before > -.62 && next.energy > .03) {
-        const h = next.height, rise = ramp(-.62, -.3, before), jet = finger(next.x * 1.7 + 3, next.id)
-        let n = amount * wind * s.taper * pitch * dt * rise * jet * jet * 330
+      if (before > -.45 && next.energy > .03) {
+        const h = next.height, { gain } = plume(next.x, next.id, jet)
+        let n = amount * wind * s.taper * pitch * dt * ramp(-.45, -.2, before) * gain * 80
         for (n += rnd(); n >= 1; n--) {
           // Follow the overturning tip: ahead of the crest and falling.
           const q = sat(1 + before / Math.max(.05, next.duration))
           const z = s.line.breakAt + s.line.speed * before + h * (.3 + (1.02 * s.line.plunge) * ramp(.1, 1, q)) * (.5 + .5 * rnd())
           const y = zone.level + h * (1 - .46 * q * q * rnd())
           const x = next.x + (rnd() - .5) * pitch * 2
-          if (rnd() < .55) emit(0, x, y, z, (rnd() - .5) * .5, .35 + .75 * rnd(), s.line.speed * (.35 + .4 * rnd()), h * (.05 + .08 * rnd()), .35 + .35 * rnd(), .8, .1)
-          else emit(2, x, y, z, (rnd() - .5) * .3, .3 + .4 * rnd(), s.line.speed * .2 - .5 * wind, h * (.09 + .11 * rnd()), .5 + .6 * rnd(), .2, .4)
+          if (rnd() < .45) emit(0, x, y, z, (rnd() - .3) * .5, .35 + .75 * rnd(), s.line.speed * (.35 + .4 * rnd()), h * (.07 + .08 * rnd()), .3 + .25 * rnd(), .7, .1)
+          else emit(2, x, y, z, .3 * rnd(), .3 + .4 * rnd(), s.line.speed * .2 - .5 * wind, h * (.12 + .12 * rnd()), .4 + .4 * rnd(), .15, .4)
         }
       }
     }

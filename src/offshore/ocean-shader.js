@@ -353,19 +353,23 @@ export function oceanShaders(sea, options = {}) {
   let along: f32 = dot(m, wd);
   let across: f32 = dot(m, vec2f(-wd.y, wd.x));
   let band: vec2f = vec2f(along,across);
-  let lodA: f32 = max(0.0, log2(foot * 256.0 / 8.5));
-  let lodB: f32 = max(0.0, log2(foot * 256.0 / 13.0));
-  let lodC: f32 = max(0.0, log2(foot * 256.0 / 3.2));
+  // Calm water reads its films from coarser levels: the fine veins go, the
+  // broad foam they sit in stays.
+  // Fresh foam at the hull keeps its torn edges.
+  let calm: f32 = clock.z * (1.0 - 0.8 * smoothstep(0.12, 0.5, fs.z));
+  let lodA: f32 = max(2.6 * calm, log2(foot * 256.0 / 8.5));
+  let lodB: f32 = max(2.0 * calm, log2(foot * 256.0 / 13.0));
+  let lodC: f32 = max(2.6 * calm, log2(foot * 256.0 / 3.2));
   let nB: vec4f = SAMPLE(foamTex, m/13.0+vec2f(0.37,0.71),lodB);
   let shear: vec2f = vec2f(0.58*m.x + 0.82*m.y,0.82*m.x-0.58*m.y);
   let longNoise: vec4f = SAMPLE(foamTex, shear/vec2f(58.0,24.0),max(0.0,log2(foot*10.67)));
-  let warp: vec2f = (nB.xy-vec2f(0.5))*0.49 + vec2f(longNoise.x-0.5,longNoise.y-0.5)*0.68;
+  let warp: vec2f = (nB.xy-vec2f(0.5))*0.49 + vec2f(longNoise.x-0.5,longNoise.y-0.5)*0.68*(1.0-0.5*calm);
   let nA: vec4f = SAMPLE(foamTex, (band+warp)/vec2f(39.0,6.35),lodA);
   let crestNoise: vec4f = SAMPLE(foamTex,(shear+warp*0.59)/vec2f(37.0,4.24),max(0.0,lodA+0.63));
   let nC: vec4f = SAMPLE(foamTex, (m+warp*0.25)/3.2+vec2f(0.11,0.53),lodC);
-  let rA: vec4f = SAMPLE(foamTex, (m-wd*t*0.67+warp*0.27)/7.6, max(0.0,log2(foot*256.0/7.6)));
+  let rA: vec4f = SAMPLE(foamTex, (m-wd*t*0.67+warp*0.27)/7.6, max(1.6*calm,log2(foot*256.0/7.6)));
   let rB: vec4f = SAMPLE(foamTex, vec2f(0.72*m.x+0.69*m.y,0.72*m.y-0.69*m.x)/2.75+vec2f(0.064,0.113)*t,lodC);
-  let shortH: vec2f = ((rA.xy-vec2f(0.5))*0.375+vec2f(0.72*rB.x-0.69*rB.y-0.015,0.69*rB.x+0.72*rB.y-0.705)*0.24)*S;
+  let shortH: vec2f = ((rA.xy-vec2f(0.5))*0.375+vec2f(0.72*rB.x-0.69*rB.y-0.015,0.69*rB.x+0.72*rB.y-0.705)*0.24)*S*(1.0-0.45*calm);
 
   hx = hx + fs.x + wk.x + bs.x + shortH.x;
   hz = hz + fs.y + wk.y + bs.y + shortH.y;
@@ -379,17 +383,17 @@ export function oceanShaders(sea, options = {}) {
 ${foamEnvelope}
   let streak: f32 = smoothstep(0.38,0.77,nA.z*0.78+nB.z*0.22);
   let fibres: f32 = 0.29*nC.z+0.14*nB.z+0.24*nA.z+0.28*crestNoise.z+0.05*nC.w;
-  let loose: f32 = 0.27*(1.0-smoothstep(0.0,0.07,foot))*(nC.w-0.43);
+  let loose: f32 = 0.27*(1.0-calm)*(1.0-smoothstep(0.0,0.07,foot))*(nC.w-0.43);
   let shred: f32 = smoothstep(0.32,0.77,crestNoise.z+0.27*(nB.z-0.5));
   let climb: f32 = smoothstep(0.055,0.38,1.0-det);
   let ribbon: f32 = clamp(crest*(0.22+0.36*shred+0.28*streak)+pinch*shred*0.25+resid*streak*0.46,0.0,1.0);
   let hullFilm: f32 = clamp(fs.z*(0.18+0.53*nB.z+0.31*shred)+wk.z*0.72,0.0,1.0);
   let bands: f32 = streak*smoothstep(0.06,0.57,pinch+resid)+shred*climb*longNoise.z;
   let cover: f32 = 1.0-(1.0-ribbon)*(1.0-hullFilm);
-  let soft: f32 = 0.112+smoothstep(0.03,0.42,foot)*0.19;
+  let soft: f32 = 0.112+smoothstep(0.03,0.42,foot)*0.19+0.09*calm;
   let threshold: f32 = 0.49-(1.82+0.75*hullFilm)*(fibres-0.47)-loose;
   let striae: f32 = smoothstep(0.45,0.76,nA.z+(nC.z-0.5)*0.19)*smoothstep(0.30,0.80,longNoise.z);
-  let foam: f32 = clamp(cover*(0.124+0.18*streak)+smoothstep(threshold-soft,threshold+soft,cover)*smoothstep(0.035,0.43,cover)*0.52+0.22*bands+0.16*striae,0.0,1.0);
+  let foam: f32 = clamp(cover*(0.124+0.18*streak)+smoothstep(threshold-soft,threshold+soft,cover)*smoothstep(0.035,0.43,cover)*0.52+(0.22*bands+0.16*striae)*(1.0-0.7*calm),0.0,1.0);
   let air: f32 = clamp(fs.w+wk.w*0.69+crest*0.44+resid*streak*0.24,0.0,1.45);
 
   // Illumination.
@@ -416,7 +420,7 @@ ${foamEnvelope}
   let clearance: f32 = length(vec2f(max(abs(lo.z)-seaHalfBreadth(lo.x,plan,plan2),0.0),max(0.0,abs(lo.x)-plan.x)));
   let contact: f32 = exp(-clearance*0.63);
   let hullLight: vec3f = skyAmb*mix(0.075,0.28,rA.z);
-  refl = mix(refl, hullLight, hitH*(0.67+0.30*contact));
+  refl = mix(refl, hullLight, hitH*(0.67+0.30*contact)*mix(1.0,exp(-clearance*0.05),calm));
   refl = mix(refl, skyAmb * 0.46, hitS * (1.0 - hitH)*0.82);
 
   // Sun lobe widened by the filtered slope variance and the overcast disc.

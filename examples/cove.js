@@ -42,9 +42,14 @@ float sunVisibility(vec3 p){
  vec3 sc=proj.xyz*.5+.5;
  if(sc.x<=0.||sc.x>=1.||sc.y<=0.||sc.y>=1.)return 1.;
  float light=0.;
- for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++)
-   light+=smoothstep(-.00085,.00085,textureLod(occlusion,sc.xy+vec2(float(a),float(b))*.00039,0.).r-sc.z+.00069);
- return mix(1.,light/9.,smoothstep(.0,.08,min(min(sc.x,1.-sc.x),min(sc.y,1.-sc.y))));
+ // Nine whole texels, the outer ones weighted by where p lies between them.
+ // Without the weights a low sun draws the texel grid as steps on the water.
+ vec2 at=sc.xy*3072.-.5,f=fract(at),base=(floor(at)+.5)/3072.;
+ for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++){
+   vec2 w=vec2(a<0?1.-f.x:a>0?f.x:1.,b<0?1.-f.y:b>0?f.y:1.);
+   light+=w.x*w.y*smoothstep(-.00085,.00085,textureLod(occlusion,base+vec2(float(a),float(b))/3072.,0.).r-sc.z+.00069);
+ }
+ return mix(1.,light/4.,smoothstep(.0,.08,min(min(sc.x,1.-sc.x),min(sc.y,1.-sc.y))));
 }
 float noiseAt(vec2 p){return texture2D(grain,(p+.5)/512.,-9.).r;}
 float fractal(vec2 p){return noiseAt(p)*.49+noiseAt(p*2.07)*.28+noiseAt(p*4.15)*.15+noiseAt(p*8.34)*.08;}
@@ -88,17 +93,25 @@ export function landscape(scene,uniforms,seed){
    vec3 norm=normalize(N+vec3(grainy-.5,0.,m-.5)*.51);
    float lit=sunVisibility(p);
    float lux=max(dot(norm,normalize(uSunDir+vec3(.18,.28,0.))),0.)*lit;
-   float sand=(1.-smoothstep(-2.,-.05,p.y))*smoothstep(.63,.98,norm.y);
+   float under=smoothstep(.02,-.3,p.y),down=max(0.,-p.y);
+   float sand=under*smoothstep(.5,.92,N.y+(grainy-.5)*.2);
    float moss=smoothstep(.15,2.4,p.y)*smoothstep(.16,.88,norm.y)*smoothstep(.31,.6,m);
    vec3 base=mix(vec3(.04,.04,.039),vec3(.24,.205,.157),m);
    base=mix(base,vec3(.13,.144,.05),moss);
    base*=.19+.93*grainy+.45*micro-.26*seam;
-   base=mix(base,vec3(.53,.415,.26)*(.41+.62*m+.29*micro),sand);
+   // Below the line the stone is warm and the sand lies in broad fields of
+   // ochre and olive weed. Their detail goes before their colour does.
+   float field=noiseAt(q*.21+m*.35)*.62+noiseAt(q*.46+7.)*.38,fine=1.-smoothstep(.5,2.4,down);
+   base=mix(base,mix(vec3(.2,.165,.115),base*vec3(1.35,1.16,.86),.3+.5*fine),under);
+   vec3 floorTone=mix(vec3(.5,.375,.205),vec3(.185,.195,.085),smoothstep(.44,.6,field));
+   base=mix(base,floorTone*mix(.86,.5+.5*m+.24*micro,fine*.8+.1),sand);
    base=mix(base,vec3(.73,.84,.91),glacier*smoothstep(.26,.66,p.y)*smoothstep(.52,.9,N.y+grainy*.19));
    base*=1.-.52*wet*(1.-smoothstep(.06,.43,p.y+.13*(m-.5)))*smoothstep(-.69,.0,p.y);
    float occl=.78+.22*smoothstep(-.4,.74,N.y);
-   vec3 c=base*(vec3(.18,.264,.344)*occl+lightTint*(2.14*lux+.081));
-   if(p.y<0.)c*=1.+caustic(q+uSunDir.xz*p.y*.41)*.87*(.34+.66*lit)*smoothstep(-.05,.34,-p.y);
+   // The bed sees the golden sky through the surface, not the blue zenith.
+   vec3 ambient=mix(vec3(.18,.264,.344),lightTint*.2+vec3(.12,.13,.1),under);
+   vec3 c=base*(ambient*occl+lightTint*(2.14*lux+.081));
+   if(p.y<0.)c*=1.+caustic(q+uSunDir.xz*p.y*.41)*lightTint*.72*(.3+.7*lit)*smoothstep(.0,.4,down)*exp(-.55*down);
    gl_FragColor=vec4(fogLight(c,p),1.);
   }`})
  function add(g){g.computeVertexNormals();g.deleteAttribute('uv');const m=new T.Mesh(g,stone);scene.add(m)}

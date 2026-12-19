@@ -1,10 +1,11 @@
 // Mangroves at flood tide: waves from open water lose their height between
 // the prop roots, the tide piles up before them and curls away behind.
-import { HalfFloatType, Spherical, UnsignedByteType, Vector3 } from 'three'
+import { Color, HalfFloatType, Spherical, UnsignedByteType, Vector3 } from 'three'
 import { createBedSurvey, createWater } from '../../src/index.js'
 import { createSite, area } from './site.js'
 import { createFlotsam } from './flotsam.js'
 import { createFoam } from './foam.js'
+import { createLevel } from './level.js'
 
 const views={
   edge:[-3.2,1.42,3.2,-.75,-.12,-.6],
@@ -13,22 +14,34 @@ const views={
 }
 // The solver, the foam it carries and the weather look back this far.
 const memory=5
+const waves=1.9
+// What a ray finds at the horizon: trunks in haze, or over the open side the
+// mirrored sky. A wrong tone draws flakes between the trees in one case and
+// dotted lines along distant crests in the other.
+const shade=[.165,.23,.235],sea=[.255,.345,.33]
 
 export async function build({r,scene,camera,params,seed,inputs}){
   const site=createSite(scene,seed)
+  // The reflected camera clips the dome at the water. Below that edge it would
+  // see black, and every distant crest would get a dark dotted rim.
+  scene.background=new Color(...sea)
   const small=innerWidth<700
   const float=r.isWebGPURenderer||r.extensions.has('EXT_color_buffer_float')
   const survey=createBedSurvey(r,{...area,width:768,height:768,type:float?HalfFloatType:UnsignedByteType}).capture(scene)
   const water=await createWater({renderer:r,seed,detail:true,backend:params.get('bake')??'auto',
     field:site.field,bank:site.bank,weatherField:site.weather,survey,
-    dynamics:float?small?320:448:0,lightField:float?small?256:384:0,mirror:small?.25:.46,crossing:.105,
-    sun:site.sun,sunlight:[1,.93,.79],horizon:[.41,.5,.54],zenith:[.1,.21,.36],
-    density:2.5,tint:[.062,.068,.036],haze:.006,caustics:.7,directShare:.7,
-    waves:1.9,surfaceSpeed:.62,causticSpeed:.24,shoreFoam:.22,runup:.4,sediment:.4,
+    dynamics:float?small?320:448:0,lightField:float?small?256:384:0,mirror:small?.16:.22,crossing:.105,
+    // Rays that leave the mirrored picture end here. Those off the back of a
+    // crest point at or below the horizon, see seaward(). The steep ones meet
+    // the canopy.
+    sun:site.sun,sunlight:[1,.93,.79],horizon:[...shade],zenith:[.045,.1,.13],
+    density:2.1,tint:[.112,.106,.056],haze:.006,caustics:1,directShare:.7,
+    waves,surfaceSpeed:.62,causticSpeed:.24,shoreFoam:.22,runup:.4,sediment:.4,
     debug:params.get('debug')??'final'})
-  const flotsam=createFlotsam({water,site,seed})
+  const level=createLevel({water,site,waves})
+  const flotsam=createFlotsam({level,water,site,seed})
   scene.add(flotsam.object)
-  const foam=createFoam({water,site,seed,wood:site.wood})
+  const foam=createFoam({level,water,site,seed,wood:site.wood})
   camera.fov=46
   camera.updateProjectionMatrix()
   const aim=new Vector3(),arm=new Vector3(),sph=new Spherical()
@@ -43,6 +56,15 @@ export async function build({r,scene,camera,params,seed,inputs}){
     // Stay dry, and below the leaves.
     camera.position.y=Math.min(2.75,Math.max(.17,camera.position.y))
     camera.lookAt(aim)
+    camera.updateMatrixWorld()
+    seaward()
+  }
+  let side=-1
+  function seaward(){
+    const s=Math.max(0,Math.min(1,camera.matrixWorld.elements[8]/.7)),share=s*s*(3-2*s)
+    if(share===side)return
+    side=share
+    water.set({horizon:shade.map((c,i)=>c+(sea[i]-c)*share)})
   }
   // A jump in time replays the last seconds, so the picture depends on the
   // time alone and not on the way there.
@@ -56,9 +78,10 @@ export async function build({r,scene,camera,params,seed,inputs}){
   function draw(t,dt,view){
     settle(t)
     place(view)
+    level.begin(t)
     flotsam.update(t)
     water.render(scene,camera,t)
-    foam.update(t)
+    foam.update(t,camera)
     foam.render(r,camera)
   }
   return {water,site,draw,

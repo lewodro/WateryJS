@@ -419,6 +419,7 @@ export async function createWater({
     u.waMap.value.w = run.flow
     u.waRest.value.y=head?head.peak*run.flow**2:0
     u.waRest.value.z=head?head.slope*run.flow**2:0
+    u.waRest.value.w=head?.breath??1
     u.waEnv.value = cfg.environment ?? images.sky
     u.waMotion.value.set(...cfg.current, cfg.wind, cfg.rain)
     u.waTone.value.set(...cfg.tint, cfg.density)

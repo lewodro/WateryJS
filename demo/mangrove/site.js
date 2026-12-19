@@ -2,7 +2,7 @@ import {
   Color, DirectionalLight, Euler, Float32BufferAttribute, FogExp2, HemisphereLight, InstancedMesh, Matrix4,
   Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, Vector2, Vector3, DoubleSide
 } from 'three'
-import { currentMap, sampleCurrent, shoreField, stoneCurrent, createThicket, createWaterWeather } from '../../src/index.js'
+import { currentMap, sampleCurrent, shoreField, stoneCurrent, stoneHead, createThicket, createWaterWeather } from '../../src/index.js'
 import { mineral } from '../mineral.js'
 import { horizon } from '../horizon.js'
 import { random, ridge, smooth, turn } from '../seed.js'
@@ -24,7 +24,7 @@ export function bed(x,z){
 }
 
 // Gaps in the canopy. The leaves are far more open than a wood's.
-function dapple(x,z){
+export function dapple(x,z){
   const shade=smooth(-1.3,.7,x+.4*Math.sin(1.7*z))
   return 1-shade*(1-smooth(.4,.6,ridge(x*1.5+7,z*1.5)+.35*(ridge(x*6,z*6)-.5)))*.86
 }
@@ -71,7 +71,9 @@ function foliage(trees,seed,material,{each,size}){
 
 export function createSite(scene,seed){
   const {map,sky}=horizon(scene,'open',1)
-  sky.material.color.setRGB(.41,.53,.62)
+  // Bits of bright sky between dark trunks read as foam. The reflected
+  // camera hangs below the water and sees a darker, cooler dome.
+  sky.onBeforeRender=(r,s,camera)=>camera.matrixWorld.elements[13]<0?sky.material.color.setRGB(.3,.41,.475):sky.material.color.setRGB(.41,.53,.62)
   const sun=[-.49,.64,-.59]
   const lamp=new DirectionalLight(0xffecca,4.7)
   lamp.position.fromArray(sun).multiplyScalar(14).add(new Vector3(1,0,-1))
@@ -87,7 +89,7 @@ export function createSite(scene,seed){
   scene.add(lamp,lamp.target,new HemisphereLight(0xcfe2ee,0x6d6a4c,.92))
   const grain=mineral(false,true)
   const ground=new MeshStandardMaterial({...grain,vertexColors:true,roughness:.93,normalScale:new Vector2(.35,.35)})
-  const bark=new MeshStandardMaterial({...grain,vertexColors:true,roughness:.84,normalScale:new Vector2(.8,.8)})
+  const bark=new MeshStandardMaterial({...grain,vertexColors:true,roughness:.84,normalScale:new Vector2(.22,.22)})
   const leaf=new MeshStandardMaterial({color:0xffffff,roughness:.46,side:DoubleSide})
   const trees=stand.map(([x,z],i)=>createTree({x,z,bed,seed:seed+31*i}))
   const far=fringe.map(([x,z],i)=>createTree({x,z,bed,seed:seed+977+17*i,near:false,height:3.3+.5*(i%3)}))
@@ -112,11 +114,18 @@ export function createSite(scene,seed){
     thicket.velocity(x,z,v)
     out.x=v.x;out.z=v.z
     out.depth=Math.max(0,-bed(x,z))
-    out.sun=dapple(x,z)
+    // This map also scales the glint. Full sun on smooth water between the
+    // roots is a white blot, so the surface keeps only a share of it.
+    out.sun=.08*dapple(x,z)
   }})
   // One centimetre per cell: a root needs two cells in its radius.
   const bank=shoreField({...area,width:760,height:686,bed,obstacles:inside,velocity:(x,z,o)=>sampleCurrent(base,x,z,o)})
-  const field=stoneCurrent({field:base,bank,obstacles:inside,shedding:true})
+  const field=stoneCurrent({field:base,bank,obstacles:inside,shedding:true,head:0})
+  // v²/2g at a root is a few millimetres on a few centimetres. Wider circles
+  // and a larger gain turn it into a shoulder one can see from a boat.
+  field.head=stoneHead({field:base,bank,obstacles:inside.map(({s,y,radius})=>({s,y,radius:2.5*radius+.015})),strength:1})
+  field.head.peak*=2.8;field.head.slope*=2.8
+  field.head.breath=2
   // Shelter acts on the energy, so the transmission enters squared.
   const weather=createWaterWeather({...wide,width:64,height:64,seed,depthAt:(x,z)=>-bed(x,z),
     roof:(x,z)=>1-thicket.transmission(x,z)**2,source:()=>breeze})
