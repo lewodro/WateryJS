@@ -24,18 +24,29 @@ export function noise(x,y,z){
   const l=p+(q-p)*v,m=r+(s-r)*v
   return l+(m-l)*w
 }
-// Flat chips: every cell of a jittered grid carries its own tilted plane, so
-// the surface breaks into facets instead of rolling like dough.
-function chips(x,y,salt){
+// Conchoidal breaks: hollow shells around jittered centres that meet in sharp
+// ridges. The lower envelope of bowls is closed, so a mesh can follow it.
+export function chips(x,y,salt){
+  const i=Math.floor(x),j=Math.floor(y)
+  let best=9
+  for(let n=-1;n<=1;n++)for(let m=-1;m<=1;m++){
+    const p=i+m,q=j+n,dx=x-p-lattice(p,q,salt),dy=y-q-lattice(q,p,salt+7)
+    best=Math.min(best,.85*lattice(p,q,salt+3)+dx*dx*1.5+dy*dy*1.1)
+  }
+  return best*.95-.5
+}
+
+// Slabs that lost a plate: each cell is a tilted plane with a step at its edge.
+export function plates(x,y,salt){
   const i=Math.floor(x),j=Math.floor(y)
   let best=9,next=9,a=0,b=0
   for(let n=-1;n<=1;n++)for(let m=-1;m<=1;m++){
-    const p=i+m,q=j+n,cx=p+lattice(p,q,salt),cy=q+lattice(q,p,salt+7),dx=x-cx,dy=y-cy,d=dx*dx+dy*dy
-    const h=lattice(p,q,salt+3)-.5+(lattice(p,q,salt+5)-.5)*dx*1.3+(lattice(p,q,salt+9)-.5)*dy*1.1
+    const p=i+m,q=j+n,dx=x-p-lattice(p,q,salt),dy=y-q-lattice(q,p,salt+7),d=dx*dx+dy*dy
+    const h=lattice(p,q,salt+3)-.5+(lattice(p,q,salt+5)-.5)*dx*1.7+(lattice(p,q,salt+9)-.5)*dy*1.9
     if(d<best){next=best;b=a;best=d;a=h}else if(d<next){next=d;b=h}
   }
   // A short bevel keeps the step within the mesh.
-  return mix(.5*(a+b),a,sat((Math.sqrt(next)-Math.sqrt(best))*7))
+  return mix(.5*(a+b),a,sat((Math.sqrt(next)-Math.sqrt(best))*9))
 }
 
 /** All rules of one glacier front as functions of place, and its towers. */
@@ -76,10 +87,10 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
   function shape(p,out,face){
     const [x,y,z]=p,top=face?.kind===faces.top?.35:1
     const inner=face&&face.kind===faces.crack?.55:1
-    const slab=chips(x/8.5+.13*y/8.5,y/15+z*.045,salt),flake=chips(x/2.9+.3*z/2.9,y/4.3+z*.1,salt+31)
+    const slab=plates(x/7.5+.02*y,y/11+z*.045,salt),flake=chips(x/3.1+.1*z,y/3.4+z*.1,salt+31)
     const broad=noise(x/13,y/21,z/13+s)-.5,fold=noise(x/4.2+s,y/9,z/4.2)-.5
-    const push=size*top*inner*(1.7*slab+.62*flake+1.5*broad+.7*fold)
-    const ledge=size*top*.28*(noise(x*.03,y*1.1+.12*x*.2,2.5)-.5)
+    const push=size*top*inner*(2.9*slab+1.5*flake+1.5*broad+.5*fold)
+    const ledge=size*top*.4*(noise(x*.03,y*1.1+.12*x*.2,2.5)-.5)
     out[0]=x+size*top*inner*(1.15*(noise(y/17,z/7,x/9+s)-.5)+.8*(chips(z/4.1+.2*x/4.1,y/7.5,salt+77)))
     out[1]=y+size*.8*(noise(x/5,z/5,s+3.5)-.5)*(face?.kind===faces.top?1.4:.5)
     out[2]=z+push+ledge-notch(x,y)
@@ -89,11 +100,11 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
   // in the trail of a medial moraine.
   const lane=(hash01(salt,5,90)-.5)*.5*width
   const dirt=(x,y,z)=>{
-    const h=y-waterline+5*noise(x/60,2.5,z/60)+.09*x*size+3*(noise(x/23,y/40,s)-.5)
+    const h=y-waterline+5*noise(x/60,2.5,z/60)+.09*x*size+4*(noise(x/17,y/30,s)-.5)
     let sum=0
     for(const [at,w,g] of [[.2,.8,.85],[.33,.4,.7],[.55,1.3,.95],[.61,.35,.8],[.8,.6,.7]]){
       const c=(h-at*height*1.05)/(w*size)
-      if(c*c<9)sum=Math.max(sum,g*Math.exp(-c*c)*ramp(.33,.55,noise(x/37+at*91,at*17,z/20)))
+      if(c*c<4)sum=Math.max(sum,g*Math.exp(-c*c*c*c)*ramp(.33,.55,noise(x/37+at*91,at*17,z/20)))
     }
     const m=(x-lane+6*(noise(y/14,3.5,s)-.5))/(7*size)
     return Math.min(1,sum+(m*m<9?.55*Math.exp(-m*m)*(.35+noise(x/1.7,y/6,z/2)):0))
@@ -182,10 +193,10 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
         }
       }
       // Broken corners.
-      const count=lead?4:r<3?2:1
+      const count=lead?7:r<3?3:1
       for(let q=0;q<count;q++){
         const t=2*Math.PI*k(20+q),n=unit(Math.cos(t),.25+1.1*k(30+q)*(q&1?1:-.35),Math.sin(t)+(lead?.35:0))
-        try_(n,support(s,n)-size*(.5+3*k(40+q)**1.6),k(50+q)<(lead?.24:.1)?faces.fresh:faces.chip)
+        try_(n,support(s,n)-size*(.4+3.4*k(40+q)**2),k(50+q)<(lead?.24:.1)?faces.fresh:faces.chip)
       }
       return s
     })

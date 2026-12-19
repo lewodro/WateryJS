@@ -4,7 +4,7 @@
 import {BufferAttribute,BufferGeometry,Group,InstancedMesh,Matrix4,Mesh,Quaternion,Vector3} from 'three'
 import {hash01} from '../offshore/random.js'
 import {bounds,box,clip,createMesher,measure,split,support,unit} from './convex.js'
-import {createFront,faces,noise,ramp,skyline} from './front.js'
+import {chips,createFront,faces,noise,ramp,skyline} from './front.js'
 import {createIceMaterial} from './solid.js'
 import {createCalving} from './calving.js'
 
@@ -34,7 +34,7 @@ function painter(front,light){
     const raw=face.kind===faces.fresh?1:0
     let thick,crack
     if(face.kind===faces.crack){thick=.5+1.5*(1-open);crack=.34*open}
-    else{thick=.14+.2*rough;crack=.6+.25*rough}
+    else{thick=.12+.2*rough;crack=.36+.2*rough}
     thick=mix(thick,1.25+.5*rough,band);crack=mix(crack,.06,band)
     // The foot is washed and wet, and the sea has taken the white off it.
     const foot=1-ramp(1*size,11*size,h+6*(rough-.5))
@@ -89,11 +89,16 @@ function iceField(front){
 
 // Floating ice. The body is cut first, then weighed, so its draught is right.
 export function berg({seed,length=20,blue=.5,step=1.2,density=.89}){
-  const j=k=>hash01(seed,k,7),a=length*.5,b=length*(.34+.14*j(1)),c=length*(.3+.16*j(2))
+  const j=k=>hash01(seed,k,7),a=length*.5,b=length*(.34+.14*j(1)),c=length*(.42+.16*j(2))
   let s=box(-a,-c,-b,a,c,b,faces.weathered)
-  for(let k=0;k<13;k++){
-    const t=2*Math.PI*j(10+k),e=-.6+1.35*j(30+k),n=unit(Math.cos(t)*Math.sqrt(1-Math.min(.9,e*e)),e,Math.sin(t)*Math.sqrt(1-Math.min(.9,e*e)))
-    s=clip(s,n,support(s,n)-length*(.02+.17*j(50+k)),e>.55?faces.top:j(70+k)<blue?faces.fresh:faces.weathered)
+  // The crown is cut deeper than the keel, so it stands up in peaks.
+  for(let k=0;k<15;k++){
+    const t=2*Math.PI*j(10+k),e=k<5?.28+.42*j(30+k):-.75+1.3*j(30+k),n=unit(Math.cos(t)*Math.sqrt(1-Math.min(.9,e*e)),e,Math.sin(t)*Math.sqrt(1-Math.min(.9,e*e)))
+    s=clip(s,n,support(s,n)-length*(k<5?.12+.2*j(50+k):.02+.14*j(50+k)),e>.55?faces.top:j(70+k)<blue?faces.fresh:faces.weathered)
+  }
+  for(let k=0;k<2;k++){
+    const t=6.283*j(90+k),n=unit(.75*Math.cos(t),1,.75*Math.sin(t))
+    s=clip(s,n,support(s,n)-length*(.07+.13*j(92+k)),faces.top)
   }
   // A saddle or a spire: cut one wedge out by splitting and dropping a part.
   const parts=[]
@@ -114,7 +119,7 @@ export function berg({seed,length=20,blue=.5,step=1.2,density=.89}){
     const [x,y,z]=p,l=Math.hypot(x,y,z)+1e-6,h=(y-line)/m
     // Waves cut a groove. Below it the body swells out, smooth from melting.
     const groove=1.1*Math.exp(-((h/.95)**2))-.5*ramp(-.5,-3,h),sharp=h>0?1:.45
-    const k=m*(sharp*1.5*(noise(x/m/3.1+seed%97,y/m/4,z/m/3.1)-.5)+2.4*(noise(x/m/8,y/m/8+seed%31,z/m/8)-.5)-groove)
+    const k=m*(sharp*1.9*chips(x/m/5+z/m/7,y/m/4.6+z/m/9,seed%911)+sharp*1.1*(noise(x/m/3.1+seed%97,y/m/4,z/m/3.1)-.5)+2.4*(noise(x/m/8,y/m/8+seed%31,z/m/8)-.5)-groove)
     q[0]=x+x/l*k;q[1]=y-line+m*(h>0?.5:.9)*(noise(x/m/3,z/m/3,seed%13)-.5);q[2]=z+z/l*k
     return q
   }
@@ -145,7 +150,7 @@ export async function createGlacier({renderer,material,seed=6138,width=720,heigh
   if(sea&&typeof sea.heightAt!=='function')throw TypeError('Expected a sea with heightAt')
   const front=createFront({seed,width,height,depth,waterline}),light=skyline(front),{size,rows,columns}=front
   const own=!material
-  material??=await createIceMaterial({renderer,seed,scale:9*size,depth:1.05,thickness:.6,frost:.08,bubbles:.35,cracks:.38,leak:.35,
+  material??=await createIceMaterial({renderer,seed,scale:4.6*size,depth:1.05,thickness:.6,frost:.26,bubbles:.4,cracks:.42,leak:.35,
     tint:[.085,.56,.80]})
   material.vertexColors=true
   const group=new Group();group.name='Glacier'
@@ -159,7 +164,7 @@ export async function createGlacier({renderer,material,seed=6138,width=720,heigh
   mesh(iceField(front),'Glacier field')
 
   // Sections of the front with three meshes each. Steps in metres by row.
-  const levels=[[1.1,1.7,3,3],[2,2.6,3,4],[6,6,6,7]].map(l=>l.map(v=>v*size/detail)),reach=[95*size,620*size,Infinity]
+  const levels=[[.72,1.5,3,3],[2,2.6,3,4],[6,6,6,7]].map(l=>l.map(v=>v*size/detail)),reach=[75*size,620*size,Infinity]
   const span=Math.max(3,Math.round(columns/10)),sections=[],grouped=new Map()
   for(const c of front.cells){
     const k=Math.min(Math.floor(c.column/span),Math.ceil(columns/span)-1)

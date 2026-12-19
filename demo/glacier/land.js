@@ -10,11 +10,11 @@ export function createLand(front,{seed=1,cells=[1120,960],skip=5}={}){
   const Z=j=>{const u=j/cz;return 900-u*1300-u**2.8*(depth*2+900)}
   // Sharp crests, quiet hollows: each octave only roughens what stands out.
   const peak=(x,z)=>{
-    let a=x/980+seed,b=z/980,h=0,g=.52,f=1,keep=1
+    let a=x/1250+seed,b=z/1250,h=0,g=.52,f=1,keep=1
     a+=.22*noise(b*2.1,a*1.3);b+=.22*noise(a*1.9+7,b)
     for(let i=0;i<8;i++){
       const n=1-Math.abs(2*noise(a*f+17.3*i,b*f-9.1*i)-1),r=n*n
-      h+=g*r*keep;keep=Math.min(1,r*1.5+.12);g*=.5;f*=2.09
+      h+=g*r*keep;keep=Math.min(1,r*1.3+.05);g*=.46;f*=2.13
     }
     return h
   }
@@ -22,10 +22,10 @@ export function createLand(front,{seed=1,cells=[1120,960],skip=5}={}){
     const d=Math.max(0,-z),v=front.valley(z<0?z:0),side=x<v.x?-1:1
     // The cove opens towards the viewer, the valley closes behind the ice.
     const shore=v.half-10+(z>0?.62*z:0)+30*(noise(x/90+seed,z/70)-.5)
-    const out=side*(x-v.x)-shore,end=smooth(-depth*.9,-depth*1.7,z)
+    const out=side*(x-v.x)-shore,end=smooth(-depth*.85,-depth*2.2,z)
     const rim=d?smooth(0,90,d)*(front.surface(v.x+side*v.half,z)-14):0
-    const rise=Math.max(smooth(-14,620,out),end)
-    const tall=(side<0?700:560)*(1-.42*smooth(150,900,z))+380*end
+    const rise=Math.max(smooth(-14,430,out),end)
+    const tall=(side<0?1050:820)*(1-.42*smooth(150,900,z))+380*end
     const y=rim-26+32*smooth(-30,12,out)+rise*(60+tall*peak(x,z))+sat(out/60)*45*(.5+noise(x/40,z/40))
     return out<0?mix(y,-40+(d?rim-30:0),smooth(0,-60,out)*(1-end)):y
   }
@@ -39,9 +39,9 @@ export function createLand(front,{seed=1,cells=[1120,960],skip=5}={}){
     const s=1/Math.hypot(sx,1,sz),f=noise(x/13,z/13),g=noise(x/46+3,z/46)
     // Where the ground lies hollow the wind leaves more snow.
     const hollow=(map[o-i+l]+map[o-i+r]+map[a*w+i]+map[b*w+i])/4-y
-    const snow=smooth(.50,.68,s+.16*(f-.5)+.2*(g-.5)+Math.max(-.1,Math.min(.12,hollow*.05))+.10*smooth(80,600,y))*smooth(14,90,y+60*(g-.5))
+    const snow=smooth(.66,.80,s+.16*(f-.5)+.2*(g-.5)+Math.max(-.1,Math.min(.12,hollow*.05))+.10*smooth(80,600,y))*smooth(14,90,y+60*(g-.5))
     const bed=.5+noise(y/9+x/130+z/170,x/260),warm=noise(y/31+x/210,z/300)
-    for(let k=0;k<3;k++)colour[4*o+k]=encode(mix(([.030,.036,.052][k]+[.034,.018,.006][k]*warm)*(.45+.75*bed)*(.75+.5*f),[.70,.79,.90][k],snow))
+    for(let k=0;k<3;k++)colour[4*o+k]=encode(mix(([.030,.036,.052][k]+[.016,.012,.010][k]*warm)*(.45+.75*bed)*(.75+.5*f),[.70,.79,.90][k],snow))
     colour[4*o+3]=255
     relief[4*o]=byte(.5-.5*sx*s);relief[4*o+1]=byte(.5+.5*s);relief[4*o+2]=byte(.5-.5*sz*s);relief[4*o+3]=255
   }

@@ -120,14 +120,14 @@ export function grid(pts,step){
 
 // Gather faces into one indexed geometry. `shape(p,out)` displaces a point,
 // `paint(p,q,n,face)` returns eight numbers: ice vec4, then colour rgb
-// and one spare. Normals are smooth inside a face and break at its edge.
+// and one spare. Normals break at the edge of a face.
 export function createMesher(shape,paint){
   const position=[],normal=[],ice=[],color=[],index=[],q=[0,0,0],at=[0,0,0]
   function add(solid,step){
     const start=index.length
     for(const face of solid){
       if(face.hidden)continue
-      const seen=new Map(),first=position.length/3,source=[]
+      const seen=new Map(),first=position.length/3,begin=index.length,source=[]
       const o=face.pts,[ox,oy,oz]=o
       for(const p of step?grid(o,step):[o]){
         const ids=[]
@@ -145,12 +145,10 @@ export function createMesher(shape,paint){
         }
         for(let i=2;i<ids.length;i++)index.push(ids[0],ids[i-1],ids[i])
       }
-      accumulate()
+      crease(begin,first,source)
       for(let id=first,j=0;id<position.length/3;id++,j+=3){
-        let x=normal[3*id],y=normal[3*id+1],z=normal[3*id+2],l=Math.hypot(x,y,z)
-        if(l<1e-12){[x,y,z]=face.n;l=1}
-        x/=l;y/=l;z/=l
-        normal[3*id]=x;normal[3*id+1]=y;normal[3*id+2]=z
+        let x=normal[3*id],y=normal[3*id+1],z=normal[3*id+2]
+        if(!(x*x+y*y+z*z>.5))[x,y,z]=face.n
         at[0]=source[j];at[1]=source[j+1];at[2]=source[j+2]
         q[0]=position[3*id];q[1]=position[3*id+1];q[2]=position[3*id+2]
         const v=paint(at,q,[x,y,z],face)
@@ -159,16 +157,46 @@ export function createMesher(shape,paint){
     }
     return {start,count:index.length-start}
   }
-  let tail=0
-  function accumulate(){
-    for(let i=tail;i<index.length;i+=3){
-      const a=3*index[i],b=3*index[i+1],c=3*index[i+2]
+  // Broken ice has edges inside a face as well. A corner is smooth only with
+  // those neighbours that lean less than 30 degrees from its own triangle.
+  function crease(from,first,source){
+    const count=position.length/3-first,tris=(index.length-from)/3,flat=new Float32Array(3*tris)
+    const start=new Int32Array(count+1),list=new Int32Array(3*tris)
+    for(let i=from;i<index.length;i++)start[index[i]-first+1]++
+    for(let i=0;i<count;i++)start[i+1]+=start[i]
+    const fill=start.slice()
+    for(let t=0;t<tris;t++){
+      const i=from+3*t,a=3*index[i],b=3*index[i+1],c=3*index[i+2]
       const ux=position[b]-position[a],uy=position[b+1]-position[a+1],uz=position[b+2]-position[a+2]
       const vx=position[c]-position[a],vy=position[c+1]-position[a+1],vz=position[c+2]-position[a+2]
-      const x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx
-      for(const k of [a,b,c]){normal[k]+=x;normal[k+1]+=y;normal[k+2]+=z}
+      flat[3*t]=uy*vz-uz*vy;flat[3*t+1]=uz*vx-ux*vz;flat[3*t+2]=ux*vy-uy*vx
+      for(let k=0;k<3;k++)list[fill[index[i+k]-first]++]=t
     }
-    tail=index.length
+    const size=Float32Array.from({length:tris},(_,t)=>Math.hypot(flat[3*t],flat[3*t+1],flat[3*t+2])+1e-12)
+    for(let v=0;v<count;v++){
+      const id=first+v,a=start[v],b=start[v+1]
+      let groups=null
+      for(let i=a;i<b;i++){
+        const t=list[i]
+        let mask=0,x=0,y=0,z=0
+        for(let j=a;j<b;j++){
+          const q=list[j]
+          if(j!==i&&flat[3*t]*flat[3*q]+flat[3*t+1]*flat[3*q+1]+flat[3*t+2]*flat[3*q+2]<.866*size[t]*size[q])continue
+          mask|=1<<(j-a&31);x+=flat[3*q];y+=flat[3*q+1];z+=flat[3*q+2]
+        }
+        let use=id
+        if(!groups)groups=new Map([[mask,id]])
+        else if(groups.has(mask))use=groups.get(mask)
+        else{
+          use=position.length/3;groups.set(mask,use)
+          position.push(position[3*id],position[3*id+1],position[3*id+2]);normal.push(0,0,0)
+          source.push(source[3*v],source[3*v+1],source[3*v+2])
+        }
+        const l=Math.hypot(x,y,z)||1
+        normal[3*use]=x/l;normal[3*use+1]=y/l;normal[3*use+2]=z/l
+        if(use!==id)for(let k=0;k<3;k++)if(index[from+3*t+k]===id)index[from+3*t+k]=use
+      }
+    }
   }
   return {add,position,normal,ice,color,index}
 }

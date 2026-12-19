@@ -217,8 +217,8 @@ fn oceanPixel(pos:vec3f,labelXZ:vec2f,side:f32,${args(keys.shade)},TEX(tiles),TE
     let st:vec2f=vec2f(at.x,1.-at.y);
     let blur:f32=clamp(log2(1.+sqrt(slopeVar)*420.*reachOut/(reachOut+dist))-1.6,0.,5.);
     let seen:vec4f=SAMPLE(mirrorMap,st,blur);
-    let edge:vec2f=smoothstep(vec2f(0.),vec2f(.04),st)*(vec2f(1.)-smoothstep(vec2f(.96),vec2f(1.),st));
-    let solid:f32=clamp(seen.a,0.,1.)*edge.x*edge.y;
+    let edge:f32=smoothstep(0.,.03,st.y)*(1.-smoothstep(.97,1.,st.y));
+    let solid:f32=clamp(seen.a,0.,1.)*edge;
     reflected=mix(reflected,seen.rgb/max(.02,seen.a),solid);
     open=1.-solid;
   }`)}
