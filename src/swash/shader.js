@@ -493,7 +493,16 @@ vec3 swShade(vec2 uv){
     // dark line there. Let the roller overhang its own foot.
     vec2 cell=swGrid.x*swDomain.zw;
     vec2 heel=q-vec2(0.,1.5*cell.y);
-    F=max(F,swSmoothMem(heel).x*inside*smoothstep(.006,.03,swSmoothFlow(heel).r-flow.r));
+    float heelRise=swSmoothFlow(heel).r-flow.r;
+    float ahead=swSmoothMem(heel).x*inside*smoothstep(.006,.03,heelRise);
+    // The toe spills unevenly along the crest. Its lobes ride with the bore
+    // and change slowly, they are not fixed to the ground it crosses.
+    float lobe=.62*swValue(vec2(xz.x*1.55+3.7,swEye.w*.55))+.38*swValue(vec2(xz.x*4.3+.6*xz.y,swEye.w*.8+9.));
+    float spill=.03+.3*smoothstep(.36,.72,lobe)+.07*swValue(vec2(xz.x*13.,xz.y*5.-swEye.w*3.));
+    vec2 toe=q-vec2(0.,spill*swDomain.w);
+    float rise=swSmoothFlow(toe).r-flow.r;
+    ahead=max(ahead,swSmoothMem(toe).x*inside*smoothstep(.012,.045,rise));
+    F=max(F,ahead);
     if(F>.045){
       // At the foot of a bore the pattern of the water ahead meets that of
       // the roller within a cell. Widen the footprint by this compression,
@@ -509,6 +518,10 @@ vec3 swShade(vec2 uv){
       vec2 wide=vec2(.21,.13);
       float clump=mix(swDetail((xz+vec2(co.z,co.w))*wide+vec2(.37,.61),fp*.2).b,swDetail((xz+vec2(co.x,co.y))*wide,fp*.2).b,swGrid.y);
       froth*=mix(1.,.22+1.25*smoothstep(.34,.62,clump),smoothstep(.02,.07,flow.y)*smoothstep(.25,.7,speed));
+      // Small openings and torn lace behind the toe, never at its very edge:
+      // there the foam has to stay on the edge of the water.
+      float tear=.6*swDetail(vec2(xz.x*.9-.3*xz.y,xz.y*.5-swEye.w*.31),fp*.9).b+.4*swDetail(vec2(xz.x*2.1+.5*xz.y,xz.y*1.3-swEye.w*.8),fp*2.1).b;
+      froth*=1.-.7*smoothstep(.01,.06,rise)*(1.-smoothstep(.012,.04,heelRise))*smoothstep(.47,.62,tear+.2*(.5-lobe));
       vec4 fa=swBubbles(xz,co,froth,sqrt(fp*fp+shutter*shutter)*mix(1.,squeeze,smoothstep(1.7,5.,squeeze)));
       vec3 fl=swFoamLight(N,vis);
       float cover=fa.x*smoothstep(0.,.0018,waterDepth+.0005);
