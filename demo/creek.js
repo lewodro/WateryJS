@@ -293,8 +293,8 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
     .map(c => hydrology.stoneSection(c.positions, c.indices, c.matrix, shelf(c.z) + level)).filter(o => o?.radius > 0.058)
   const bank=falls ? null : study ? shoreStages({...shoreGrid,levels:barLevels,obstacles:sectionsAt,level:0}) :
     shoreField({...shoreGrid,obstacles})
-  if(mode==='creek')field=stoneCurrent({field,bank,obstacles,shedding})
-  const sheet = falls ? createCascade({spill,bed,center}) : fast ? createRapids({field,bed,center,flow:1.12}) : null
+  if(mode==='creek')field=stoneCurrent({field,bank,obstacles,shedding,depthAt:(x,z)=>-bed(x,z)})
+  const sheet = falls ? createCascade({spill,bed,center}) : fast ? createRapids({field,bed,center,flow:1.12,obstacles,columns:176,rows:320}) : null
   const emitters = sheet?.emitters??[]
   if (!falls && fast) {
     for(const o of obstacles) {

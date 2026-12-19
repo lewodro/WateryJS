@@ -59,7 +59,7 @@ export function createBreaker(options={}) {
         if(runout&&out.z>runout.box[1]){
           runout.sample(out.x,out.z,wet)
           out.y+=(wet.height-out.y)*wet.weight
-          out.foam+=(Math.min(1,wet.foam*.84)-out.foam)*wet.weight
+          out.foam+=(Math.min(1,wet.foam*.84)*(out.torn??1)-out.foam)*wet.weight
         }
         const y=out.y,z=out.z
         if(j>0&&z<lastZ)back+=lastZ-z
@@ -93,7 +93,7 @@ export function createBreaker(options={}) {
       runout.sample(x,z,wet,t)
       if(wet.weight>0&&out.layers===1) {
         out.height+=(wet.height-out.height)*wet.weight
-        out.foam+=(Math.min(1,wet.foam*.84)-out.foam)*wet.weight
+        out.foam+=(Math.min(1,wet.foam*.84)*(out.torn??1)-out.foam)*wet.weight
         out.vz+=(wet.velocity-out.vz)*wet.weight
         out.vx+=(wet.lateral-out.vx)*wet.weight
         out.wet=out.height>y&&y>=out.floor

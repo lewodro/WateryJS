@@ -280,7 +280,8 @@ vec3 waDive(vec3 eye,vec3 view,float distanceToBed,vec3 opaque,float exitDistanc
     vec4 bank=waBeach(p);
     slope*=mix(.48,1.,smoothstep(.0,.32,bank.x));
     vec2 streak=waTraces(p,width);
-    slope+=waContactSlope(p,bank,width,field,streak);
+    vec4 rest=waRestAt(p);
+    slope+=waContactSlope(p,bank,width,field,streak,rest);
     vec3 n=normalize(vec3(slope.x*waOpt.y+waSection.x,-1.,slope.y*waOpt.y+waSection.y));
     float entrained=.0;
     float folded=.0;
@@ -421,7 +422,7 @@ vec3 waDive(vec3 eye,vec3 view,float distanceToBed,vec3 opaque,float exitDistanc
       wSurvey*=1.-cover;
       wProbe*=1.-cover;
     }
-    float foam=waShoreFoam(p,field,history,bank,streak,width,lod).x;
+    float foam=waShoreFoam(p,field,history,bank,streak,width,lod,waRestAt(p).w).x;
     if(folded>.5){
       foam=max(foam,clamp(.19*entrained+.94*skin.x,.0,1.));
       vec3 scatter=waTone.rgb+waSky.rgb*(.095+.23*skin.y);

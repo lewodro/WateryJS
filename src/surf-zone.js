@@ -141,6 +141,18 @@ export function createSurfZone({seed=0,level=0,shore=0,height=.66,length=10,forc
     out.speed=speed;out.level=level
     return out
   }
+  // How hard each station is struck, fixed per wave. The surface and the
+  // airborne sheets share it, so drops rise where the splash-up is highest.
+  const saltOf=id=>6.37*(((id*29)%61+61)%61)
+  const clump=(x,id)=>{
+    const s=saltOf(id)
+    return sat(.5+.48*noise(1.31*x+s,s*.37)+.31*noise(3.17*x-s,9.1))
+  }
+  // Uneven foam of the same event over its age, for the shallow solver.
+  function froth(x,age,id){
+    const s=saltOf(id),spot=noise(2.2*x+s,2.1*age-s)+.45*noise(5.1*x-s,4.6*age)
+    return mix(1,.12+1.05*ramp(-.42,.46,spot+.5*(clump(x,id)-.5)),ramp(.1,.42,age))
+  }
   function impact(line,id=0,out={}){
     const time=arrivalAt(line,id),x=line.x
     const emission=swell(x,line.arrival+id*period,id)
@@ -201,7 +213,8 @@ export function createSurfZone({seed=0,level=0,shore=0,height=.66,length=10,forc
     const start=line.edge-.765*length,end=start+.807*1.24*length
     const margin=Math.min(a.front-start,end-a.front)
     a.focus=gain*ramp(.04,.19,margin/length)
-    a.extent=Math.max(0,Math.min(2.16*Math.max(.026,h),.88*margin))
+    // After touchdown the fine rows also have to resolve the splash-up.
+    a.extent=Math.max(0,Math.min((2.16+.74*ramp(0,.15,age))*Math.max(.026,h),.88*margin))
     a.flight=flight;a.gain=gain
     a.flowTime=Math.max(0,Math.min(1.5,age+.94))
     a.travel=.76*a.flowTime+.51*a.flowTime*a.flowTime
@@ -214,7 +227,15 @@ export function createSurfZone({seed=0,level=0,shore=0,height=.66,length=10,forc
     a.carrier=forcing||incident?mix(old.height,next.height,ramp(.1,.9,fraction)):line.height
     a.crestPatch=sat(.71+.34*noise(x*1.19,.47*t)+.23*noise(3.54*x,2.1*t))
     a.hitAge=shoreAge
-    a.roller=old.z+Math.min(2.4,speed*shoreAge*(1-.114*shoreAge))
+    // The falling lip presses the trough down and pushes a second, lower
+    // swell up just shoreward of itself. Both start at the touchdown and
+    // move on with it. Lobes let the rolling front run ahead unevenly.
+    const struck=clump(x,old.id),lobes=struck-.5
+    a.salt=saltOf(old.id)
+    a.ahead=.64*old.height
+    a.roller=old.z+a.ahead+Math.min(2.4,speed*shoreAge*(1-.114*shoreAge))+.42*lobes*ramp(.08,.9,shoreAge)
+    a.dent=Math.min(.2*old.height,.34*line.depth)*line.plunge*(.72+.5*struck)*ramp(0,.1,shoreAge)*(1-ramp(.16,.5,shoreAge))
+    a.tear=ramp(.12,.95,shoreAge)
     const runDuration=Math.sqrt(Math.max(.01,old.height)*2/g)/line.slope
     const washTime=Math.max(.3,runDuration*1.4),run=sat(shoreAge/washTime)
     const energy=old.height/(.5+line.slope*3.1)*(1-ramp(.81,1,fraction))
@@ -229,7 +250,7 @@ export function createSurfZone({seed=0,level=0,shore=0,height=.66,length=10,forc
     a.run=run
     a.back=energy*ramp(.45,.87,run)*(1-ramp(.88,1,run))
     a.residual=ramp(0,.12,shoreAge)*Math.exp(-.59*shoreAge)*old.height*(1-ramp(.84,1,fraction))
-    a.rollerStrength=ramp(.0,.13,shoreAge)*Math.exp(-1.28*shoreAge)*old.height*(1-ramp(.84,1,fraction))
+    a.rollerStrength=ramp(.0,.17,shoreAge)*Math.exp(-1.28*shoreAge)*old.height*(1-ramp(.84,1,fraction))*(1+.62*lobes)
     a.pore=noise(x*4.77-.43*t,t*2.83)
     a.airStrip=sat(.64+.25*noise(x*2.45,.68*t)+.15*noise(x*4.69,.95*t))
     // Narrow streams stretch the unsupported lip at different rates.
@@ -302,25 +323,40 @@ export function createSurfZone({seed=0,level=0,shore=0,height=.66,length=10,forc
       const crown=(.96*swept+.57*young+.17*peak+.26*lift)*a.feather*a.crestPatch*coverage
       heightY+=crown*(.025*pore+.038*tail)*size*(1-a.roll)*(1-lift*a.flight)
       const rim=lift*lift*a.fold*a.feather*(.48+.38*tail+.28*pore)
-      density=sat(crown+rim+(a.roll+a.spill)*peak*.8*a.gain)
+      const worn=mix(1,ramp(.38,.94,coverage),a.tear)
+      density=sat(crown+rim+(a.roll*worn+a.spill)*peak*.8*a.gain)
       velocity=speed*a.gain*peak*(.65+.65*a.fold)
       film=lift*a.fold
     }
     const worldZ=z+dz
     const s=worldZ-edge
+    out.torn=1
     if(rel> -6){
       const xz=noise(1.9*x-.17*a.t,1.31*worldZ+.74*a.t)
       const carried=worldZ-a.roller
-      const roller=bell(carried/(.48+.45*a.hitAge))*a.rollerStrength
+      // Steep towards the beach, drawn out behind.
+      const reach=.35+.55*a.hitAge
+      const roller=bell(carried/(carried>0?.74*reach:reach))*a.rollerStrength
+      // Lumps turn over inside the front. Behind it the raft stays on the
+      // water and tears into strands along the flow, with holes between.
+      const lump=noise(2.43*x+a.salt,2.71*carried+1.83*a.hitAge)
+      const strand=noise(3.71*x+.46*xz-a.salt,1.07*worldZ-.31*a.hitAge)
+      const clot=mix(1,ramp(-.62,.34,lump+.4*strand),a.tear)
+      const raft=mix(1.3,1.5*ramp(-.2,.5,strand+.36*lump),a.tear)
       const trail=bell((carried+.46+.23*a.hitAge)/(1.11+.53*a.hitAge))*a.residual
       const retreat=bell((s+.78+1.63*a.run)/1.22)*a.back
       const wash=a.uprush*ramp(-2.39,-.21,s)
       const wrack=.041*xz+.019*noise(5.33*x,4.52*worldZ+2.55*a.t)
+      // The same holes thin the solver's foam just behind the front. They
+      // are gone before the run-up starts to carry its own foam.
+      out.torn=1-.8*a.tear*(1-ramp(1.1,1.9,a.hitAge))*(1-ramp(-.75,.05,s))*(1-ramp(-.46,.3,strand+.7*lump))
       const spume=ramp(-.31,-.016,carried)*(1-ramp(.0,.63,carried))
       const edgeFilm=ramp(-.072,.09,s+.75)*ramp(.041,.136,wash)
-      heightY+=wash*(1+wrack*1.26)+roller*(.352+1.19*wrack+.086*spume)+retreat*(.056+.65*wrack)
+      heightY+=wash*(1+wrack*1.26)+roller*(.35+.115*lump+1.19*wrack+.086*spume)+retreat*(.056+.65*wrack)-
+        // The lip rides just above the bowl, clear of its coarser chords.
+        a.dent*(1-.2*film)*bell((carried+a.ahead)/(.2+.21*a.height))
       velocity+=roller*2.4+a.wash*ramp(-2.39,-.21,s)-.76*retreat
-      density+=roller*(1.46+.47*xz+.28*a.pore)+trail*(.51+.51*xz+.21*a.pore)+
+      density+=roller*(1.46+.47*xz+.28*a.pore)*clot+trail*(.51+.51*xz+.21*a.pore)*raft+
         retreat*(.24+.49*xz)+edgeFilm*(.17+.42*a.airStrip+.29*xz)
     }
     out.chart=mix(mt,worldZ-a.front-a.travel,a.drain)
@@ -343,7 +379,7 @@ export function createSurfZone({seed=0,level=0,shore=0,height=.66,length=10,forc
     const s0=a.front-3.61*h,hi=a.front+3.61*h
     if(!(a.gain>0)||z<=s0||z>=hi){
       const p=point(a,z,cursor)
-      if(surface){surface.vz=p.velocity;surface.vx=-p.velocity*obliquity;surface.vy=p.vy;surface.foam=p.foam}
+      if(surface){surface.vz=p.velocity;surface.vx=-p.velocity*obliquity;surface.vy=p.vy;surface.foam=p.foam;surface.torn=p.torn}
       out.push(p.y)
       return out
     }
@@ -367,7 +403,7 @@ export function createSurfZone({seed=0,level=0,shore=0,height=.66,length=10,forc
         // above the wave (or for a surface query), retain the highest hit.
         if(surface&&(chosen<=y?hit.y>chosen:hit.y>y&&hit.y<chosen)){
           chosen=hit.y
-          surface.vz=hit.velocity;surface.vx=-hit.velocity*obliquity;surface.vy=hit.vy;surface.foam=hit.foam
+          surface.vz=hit.velocity;surface.vx=-hit.velocity*obliquity;surface.vy=hit.vy;surface.foam=hit.foam;surface.torn=hit.torn
         }
       }
       prev=s;z0=end
@@ -413,6 +449,6 @@ export function createSurfZone({seed=0,level=0,shore=0,height=.66,length=10,forc
       if(event.energy>0)emit(event)
     }
   }
-  return {cacheLaunch,transect,prepare,point,impact,arrivalAt,previousAt,intersections,columnAt,events,level,shore,period,length,height,speed,bottom,
+  return {cacheLaunch,transect,prepare,point,impact,clump,froth,arrivalAt,previousAt,intersections,columnAt,events,level,shore,period,length,height,speed,bottom,
     grid:{resolution,section,rail,contactDrop,contactZ,noise:noise.lattice}}
 }

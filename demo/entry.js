@@ -9,7 +9,8 @@ const scenes = {
   skiff: {label:'Skiff',views:{chase:'Chase',high:'Bank',top:'Overhead',stern:'Stern'},load:()=>import('./skiff/study.js')},
   offshore: {label:'Workboat',views:{beam:'Broadside',bow:'Bow wave',water:'Waterline'},load:()=>import('./offshore/study.js')},
   swash: {label:'Beach',views:{cove:'Cove',macro:'Foam edge',profile:'Shallows'},load:()=>import('./swash/study.js')},
-  lagoon: {label:'Lagoon',views:{reef:'Sandbar',cross:'Dive',up:'Look up'},load:()=>import('./lagoon/study.js')}
+  lagoon: {label:'Lagoon',views:{reef:'Sandbar',cross:'Dive',up:'Look up'},load:()=>import('./lagoon/study.js')},
+  mangrove: {label:'Mangroves',views:{edge:'Root belt',roots:'Between roots',above:'From above'},load:()=>import('./mangrove/study.js')}
 }
 if (Object.hasOwn(scenes,request)) {
   dock(request)

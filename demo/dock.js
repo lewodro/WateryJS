@@ -4,7 +4,7 @@ const places = [
   ['creek','Creek'], ['rapids','Rapids'], ['falls','Waterfall'], ['lake','Lake'],
   ['snell','Under lilies','scene=lake&view=snell&env=original'], ['rain','Rain'],
   ['shore','Surf'], ['ride','Wave ride','scene=shore&study=barrel&view=ride'],
-  ['swash','Beach'], ['lagoon','Lagoon'], ['swell','Open sea'], ['offshore','Workboat'],
+  ['swash','Beach'], ['lagoon','Lagoon'], ['mangrove','Mangroves'], ['swell','Open sea'], ['offshore','Workboat'],
   ['skiff','Skiff'], ['connected','Spillway'], ['freeze','Ice edge'], ['cove','Cove']
 ]
 const icons = {
