@@ -31,7 +31,7 @@ export async function build({r,scene,camera,params,seed,inputs}){
   const land=createLand(glacier.front,{seed:seed%7})
   scene.add(sea.object,land.mesh,glacier.object)
   const direction=new T.Vector3(...sun).normalize()
-  const key=new T.DirectionalLight(new T.Color(...sunlight),8.4)
+  const key=new T.DirectionalLight(new T.Color(...sunlight),6.6)
   key.position.copy(direction).multiplyScalar(900).add(new T.Vector3(0,30,-40))
   key.target.position.set(0,30,-40)
   key.castShadow=true
@@ -85,11 +85,13 @@ export async function build({r,scene,camera,params,seed,inputs}){
     const haze=fogAt(look)
     // Air between here and the rock is in shade: cooler than the far horizon.
     haze.forEach((v,i)=>{haze[i]=v*.45+[.40,.52,.74][i]*.55})
-    scene.fog.color.setRGB(...haze)
+    scene.fog.color.setRGB(...haze);scene.fog.density=.00036
     glacier.simple(true)
     sea.capture(scene,camera,{skip})
     glacier.simple(false)
     // WebGL 2 adds fog behind the tone mapping on the way to the screen.
+    // Blended there, air lifts dark rock less, so it has to be denser.
+    if(!gpu)scene.fog.density=.00052
     if(!gpu)scene.fog.color.setRGB(...displayed(haze,r.toneMappingExposure))
     r.render(scene,camera)
   }

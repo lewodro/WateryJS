@@ -229,7 +229,7 @@ export async function createGlacier({renderer,material,seed=6138,width=720,heigh
   if(sea&&typeof sea.heightAt!=='function')throw TypeError('Expected a sea with heightAt')
   const front=createFront({seed,width,height,depth,waterline}),light=skyline(front),{size,rows,columns}=front
   const own=!material
-  material??=await createIceMaterial({renderer,seed,scale:4.6*size,depth:1.05,thickness:.6,frost:.26,bubbles:.4,cracks:.42,leak:.35,
+  material??=await createIceMaterial({renderer,seed,scale:4.6*size,depth:1.05,thickness:.6,frost:.26,bubbles:.4,cracks:.42,leak:.35,beds:1,
     tint:[.085,.56,.80]})
   material.vertexColors=true
   const group=new Group();group.name='Glacier'
