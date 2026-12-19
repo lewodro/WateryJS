@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {PerspectiveCamera} from 'three'
+import {DataUtils,PerspectiveCamera} from 'three'
 import {createGlacier} from 'wateryjs/ice'
 import {createFront} from '../src/ice/front.js'
 import {box,clip,measure,split} from '../src/ice/convex.js'
 import {berg} from '../src/ice/glacier.js'
+import {encodeHalf} from '../src/offshore/fields.js'
 import {burstAt,createBursts} from '../src/offshore/burst.js'
 import {Vector4} from 'three'
 
@@ -59,6 +60,12 @@ test('calving is a function of time, whichever way time is reached',async()=>{
     assert.equal(a.update(t,{camera,freeze:.4}),false);assert.deepEqual(state(a),one)
     assert.ok(one.every(v=>typeof v!=='number'||Number.isFinite(v)))
   }
+  // Far debris sleeps once it has settled. Waking it must not leave a trace.
+  const far=camera.clone();far.position.z=420;far.updateMatrixWorld()
+  const sea=t=>{a.update(t,{camera:far,freeze:0});return state(a)}
+  const late=sea(90);assert.deepEqual(sea(130).filter(v=>v==='Ice crumbs').length,2)
+  a.update(60,{camera,freeze:0});sea(6);assert.deepEqual(sea(90),late)
+  b.update(90,{camera:far,freeze:0});assert.deepEqual(state(b),late)
   assert.throws(()=>a.calve(1,{where:0}),RangeError)
   assert.throws(()=>a.calve(20,{where:900}),RangeError);assert.throws(()=>a.calve(20,{size:0}),RangeError);assert.throws(()=>a.calve(NaN),RangeError)
   a.dispose();a.dispose();b.dispose();assert.throws(()=>a.update(0),/disposed/)
@@ -85,6 +92,11 @@ test('cold closes the cove from the wall outwards and is reversible',async()=>{
   assert.throws(()=>g.update(NaN),RangeError)
   await assert.rejects(createGlacier({bergs:-1}),RangeError);await assert.rejects(createGlacier({detail:9}),RangeError);await assert.rejects(createGlacier({sea:{}}),TypeError)
   g.dispose()
+})
+test('the sea upload packs the same half floats as three.js',()=>{
+  const v=Float32Array.from({length:4000},(_,i)=>(i&1?-1:1)*10**(-9+13.8*((i*.618)%1)))
+  v.set([0,-0,1,65504,-65504,2**-24,2**-14,2**-15])
+  assert.deepEqual([...encodeHalf(v,new Uint16Array(v.length))],[...v].map(x=>DataUtils.toHalfFloat(x)))
 })
 test('a sea burst runs outward, keeps true slopes and leaves calm water',()=>{
   const slots=Array.from({length:3},()=>[new Vector4(),new Vector4()]),b=createBursts(slots),q={},front=t=>{

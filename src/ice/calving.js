@@ -76,7 +76,7 @@ export function createCalving({front,light,paint,material,sea,height,near=()=>1,
       if(off)solids.push(off)
     }
     const volume=solids.reduce((v,s)=>v+measure(s).volume,0),goal=mix(26,58,power)
-    const ready=solids.flatMap((s,i)=>shatter(s,{seed:id+i*7,piece:volume/goal,limit:Math.max(2,Math.ceil(2.1*goal*measure(s).volume/volume))}))
+    const ready=solids.flatMap((s,i)=>shatter(s,{seed:id+i*7,piece:volume/goal,limit:Math.max(1,Math.ceil(1.6*goal*measure(s).volume/volume))}))
     const lean=style==='lean'?1:style==='drop'?.12:.15+.75*h(1)
     const slip=.62*(1-.45*lean),pivot=[cx,base,edge-5*size],axis=new Vector3(Math.cos(yaw),0,-Math.sin(yaw)).normalize()
     // Motion of the tower while it still holds together.
@@ -328,7 +328,7 @@ export function createCalving({front,light,paint,material,sea,height,near=()=>1,
     return key
   }
   // Small fragments are lost in a half-size mirror. Spare their draws.
-  function simple(on){for(const e of events)for(const a of e.pieces??[])a.mesh.visible=!on||a.r>2*size}
+  function simple(on){for(const e of events)for(const a of e.pieces??[])a.mesh.visible=!on||a.r>2.6*size}
   return {object,add,update,stamp,rough,simple,events,plume,
     dispose(){for(const e of events){e.undo?.();for(const f of e.free??[])f.dispose();e.rain?.dispose()}crumbGeometry.dispose();plume.dispose();object.removeFromParent()}}
 }
