@@ -1,50 +1,19 @@
 import {
   Color, DirectionalLight, Float32BufferAttribute, HemisphereLight, Mesh, MeshStandardMaterial,
-  PlaneGeometry, BufferGeometry, InstancedMesh, Object3D, Vector2, FogExp2, DataTexture,
+  PlaneGeometry, InstancedMesh, InstancedBufferAttribute, Object3D, Vector2, FogExp2, DataTexture,
   LinearFilter, RedFormat
 } from 'three'
 import { aquaticPlants } from './plants.js'
 import { createRapids } from '../src/rapids.js'
 import { createSpillway, createCascade } from '../src/plunge.js'
 import { riparian } from './riparian.js'
-import { piece } from './land/piece.js'
+import { boulder, plainContour, stoneSkin } from './boulder.js'
 import * as hydrology from '../src/reach.js'
 import { currentMap, stoneCurrent, sampleCurrent, shoreField, shoreStages, basinChart } from '../src/index.js'
 import { stoneHead } from '../src/stone-head.js'
 import { mineral } from './mineral.js'
 import { horizon } from './horizon.js'
 import { random, ridge, smooth, turn } from './seed.js'
-
-// Local box projection by the dominant triangle axis. A top or side
-// cannot collapse to a line at the poles of a spherical parameterisation.
-function rockGeometry(positions, indices, large, id, neutral) {
-  const g = new BufferGeometry()
-  g.setAttribute('position', new Float32BufferAttribute(positions, 3))
-  g.setIndex(Array.from(indices))
-  g.computeVertexNormals()
-  const geo = g.toNonIndexed()
-  const p = geo.attributes.position, uv = [], shade = []
-  for (let j = 0; j < p.count; j++) {
-    const x = p.getX(j), y = p.getY(j), z = p.getZ(j)
-    const axis = j - j%3
-    const n = geo.attributes.normal
-    const nx = Math.abs(n.getX(axis)+n.getX(axis+1)+n.getX(axis+2))
-    const ny = Math.abs(n.getY(axis)+n.getY(axis+1)+n.getY(axis+2))
-    const nz = Math.abs(n.getZ(axis)+n.getZ(axis+1)+n.getZ(axis+2))
-    if (ny > nx && ny > nz) uv.push(x,z)
-    else if (nx > nz) uv.push(z,y)
-    else uv.push(x,y)
-    const moss = large ? smooth(0.52, 0.77, ridge(x * 6 + id, z * 5 + y) + 0.47 * y) : 0
-    const k = 0.22 + 0.76 * smooth(-0.19, 0.21, y)
-    if(neutral) {
-      const grey = k*(1-.5*moss)
-      shade.push(grey*.994,grey,grey*1.006)
-    } else shade.push(k * (1 - 0.61 * moss), k * (1 - 0.4 * moss), k * (1 - 0.85 * moss))
-  }
-  geo.setAttribute('color', new Float32BufferAttribute(shade, 3))
-  geo.setAttribute('uv', new Float32BufferAttribute(uv, 2))
-  return geo
-}
 
 // Small static occluders still have contact in the shade. Only one
 // channel, one upload, no extra pass or per-frame CPU work.
@@ -199,19 +168,25 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
     bar.receiveShadow = true
     scene.add(bar)
   }
-  const material = new MeshStandardMaterial({ ...mineral(false,neutral), vertexColors: true,
-    normalScale: new Vector2(0.44,0.44), roughness: rain ? 0.38 : 0.59 })
-  material.map.repeat.set(1.34,1.34)
-  material.normalMap.repeat.set(1.34,1.34)
+  // Matt, dry stone. The water pass adds the dark wet band at the waterline.
+  const material = new MeshStandardMaterial({ ...stoneSkin({moss:!neutral}), vertexColors: true,
+    normalScale: new Vector2(0.8,0.8), roughness: rain ? 0.5 : falls ? 0.64 : 0.78 })
   const stone = new Object3D(), pigment = new Color(), obstacles = [], cuts = []
+  let batches
   const accents = falls ? [[-.92,-.22,.92],[1.68,-1.47,1.04],[-.27,-1.82,.73],[.51,.91,.67]] : fast ? [[-0.64,-0.23,1.08],[0.84,-1.34,1.35],[-0.22,-2.43,1.22],[0.42,0.62,0.91],
     [0.26,-3.49,1.27],[-0.92,-3.1,1.39]] : [[-0.85,-0.49,0.88],[0.86,-1.65,1.12],[-0.27,-3.05,1.33]]
   for (let i = 0; i < 13; i++) {
     const large = i < 7, count = large ? 17 : 316
-    const { positions, indices } = piece({ id: 'bank-' + i, seed: i + 367, rock: i % 2 ? 'granite' : 'limestone',
+    const form = boulder({ index: i, id: 'bank-' + i, seed: i + 367, rock: i % 2 ? 'granite' : 'limestone',
       kind: large ? (i % 3 ? 'boulder' : 'pebble') : 'pebble', lod: large ? 'mid' : 'far',
-      weathering: 0.46, age: 0.74, transport: large ? 0.69 : 0.81 })
-    const mesh = new InstancedMesh(rockGeometry(positions, indices, large, i, neutral), material, count)
+      weathering: 0.46, age: 0.74, transport: large ? 0.69 : 0.81, worn: large ? 1 : 0.55,
+      // Some crowns carry moss, some only a flank. Pebbles roll too often.
+      mossy: large ? [0.9,0.84,1,0.74,0.88,0.6,0.82][i] : 0 })
+    const { positions, indices } = form.section, tiers = large ? [[0.8,14],[0,8]] : [[0.11,4],[0,2]]
+    // Three groups of pebbles share a form and a draw call. The water never
+    // reads them.
+    const shared = !large && i !== 7 && i !== 10
+    if (!shared) batches = tiers.map(() => ({ matrices: [], colours: [] }))
     for (let j = 0; j < count; j++) {
       let z = rand() * 10.1 - 7
       let x = large ? (rand() > 0.5 ? 1 : -1) * ((lake ? 4.58 : 1.26) + 1.31 * rand()) + center(z) : rand() * 5.4 - 2.7
@@ -219,7 +194,13 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
       let size = large ? 0.24 + 1.02 * rand() ** 2 : 0.027 + 0.22 * rand() ** 4
       const accent = j === 0 && !lake && i < accents.length
       if (accent) [x,z,size] = accents[i]
-      const h = accent ? shelf(z)-0.125 : bed(x,z) - size*(large ? 0.092 : 0.016)
+      let h = accent ? shelf(z)-0.125 : bed(x,z) - size*(large ? 0.092 : 0.016)
+      // On a slope the downhill side would hang in the air. Stones clear of
+      // the waterline settle into it; those the current meets stay put.
+      if (!accent && h - shelf(z) > size*0.5) {
+        const e = 0.3*size, fall = Math.hypot(bed(x+e,z)-bed(x-e,z),bed(x,z+e)-bed(x,z-e))/(2*e)
+        h = Math.max(shelf(z) + size*0.5, h - size*Math.min(0.2,0.2*fall))
+      }
       // The study keeps its gravel bar free of boulders (same random draws).
       const s = x - center(z)
       const cleared = (study && large && s > 0.55 && s < 2.25 && z > -1.25 && z < 1.3) ||
@@ -227,22 +208,30 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
       stone.position.set(x,h,z)
       stone.rotation.set(0.48 * (rand()-0.5), rand()*turn, 0.57 * (rand()-0.5))
       stone.scale.set(size,size*(0.62+0.5*rand()),size*(0.58+0.67*rand()))
-      if (cleared) stone.scale.setScalar(1e-5)
       stone.updateMatrix()
-      mesh.setMatrixAt(j,stone.matrix)
+      const batch = batches[tiers.findIndex(t => size >= t[0])]
       const warmth = rand()-0.5, v = (0.15+0.64*rand()) * (0.25+0.68*light(x,z)) * (accent ? 0.75 : 1)
-      mesh.setColorAt(j,neutral ? pigment.setRGB(v*(.96+.06*warmth),v,v*(1.025-.1*warmth)) :
-        pigment.setRGB(v*(0.97+0.43*warmth),v*0.92,v*(0.85-0.55*warmth)))
+      const tone = neutral ? pigment.setRGB(v*(.96+.06*warmth),v,v*(1.025-.1*warmth)) :
+        pigment.setRGB(v*(0.97+0.43*warmth),v*0.92,v*(0.85-0.55*warmth))
       if (cleared) continue
+      batch.matrices.push(...stone.matrix.elements)
+      batch.colours.push(tone.r,tone.g,tone.b)
       ao.add(x,z,size*0.77)
       if (large && size > 0.28) cuts.push({ positions, indices, matrix: stone.matrix.elements.slice(), h, size, z })
       if (large && size > 0.28 && Math.abs(h-shelf(z)) < size*0.5) {
-        const obstacle = hydrology.stoneSection(positions, indices, stone.matrix.elements,shelf(z))
+        const obstacle = plainContour(hydrology.stoneSection(positions, indices, stone.matrix.elements,shelf(z)))
         if (obstacle?.radius > 0.058) obstacles.push(obstacle)
       }
     }
-    mesh.receiveShadow = mesh.castShadow = true
-    scene.add(mesh)
+    // Fine meshes only where a silhouette can fill the view.
+    if (large || i === 9 || i === 12) batches.forEach(({ matrices, colours }, k) => {
+      if (!colours.length) return
+      const mesh = new InstancedMesh(form.geometry(tiers[k][1]), material, colours.length/3)
+      mesh.instanceMatrix.array.set(matrices)
+      mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(colours),3)
+      mesh.receiveShadow = mesh.castShadow = true
+      scene.add(mesh)
+    })
   }
   // The study keeps the bar itself open; the cut bank behind keeps its plants.
   // An optics study keeps its test basin free of plants (per scene rectangle).
@@ -291,10 +280,11 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
   }
   // Level-dependent stone sections: the same boulders cut at each stage.
   const sectionsAt = level => level === 0 ? obstacles : cuts.filter(c => Math.abs(c.h - shelf(c.z) - level) < c.size*0.5)
-    .map(c => hydrology.stoneSection(c.positions, c.indices, c.matrix, shelf(c.z) + level)).filter(o => o?.radius > 0.058)
+    .map(c => plainContour(hydrology.stoneSection(c.positions, c.indices, c.matrix, shelf(c.z) + level))).filter(o => o?.radius > 0.058)
   const bank=falls ? null : study ? shoreStages({...shoreGrid,levels:barLevels,obstacles:sectionsAt,level:0}) :
     shoreField({...shoreGrid,obstacles})
-  if(mode==='creek')field=stoneCurrent({field,bank,obstacles,shedding,depthAt:(x,z)=>-bed(x,z),steep:.045})
+  // Rounded shoulders let go of the water more gently than broken corners.
+  if(mode==='creek')field=stoneCurrent({field,bank,obstacles:obstacles.map(o=>({...o,resistance:.75})),shedding,depthAt:(x,z)=>-bed(x,z),steep:.045})
   // The sheet bakes its own level. The shading still needs to know where a
   // stone is wet and which share of its edge carries foam.
   if(mode==='rapids')field.head=stoneHead({field,bank,obstacles,depthAt:(x,z)=>-bed(x,z)})
