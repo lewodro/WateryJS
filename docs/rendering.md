@@ -203,6 +203,26 @@ water.advance(t)
 
 The ice adapter detects a descending crossing against a breakable edge fragment. It keeps pressure while the anchored fragment flexes. Crack and release have separate events. Only release injects a water impulse. This is a bounded, prefractured patch with a load history and articulated pieces. The host places the patch and supplies contact poses. Use `foot.reset()` for a fresh load, then detach with `water.set({ice:null})` and dispose the effects and edge at teardown.
 
+### Solid ice and icicles
+
+`createIceMaterial` shades any closed mesh as ice. It is an opaque, lit three.js material: it writes depth, takes shadows and fog, and a water pass sees it as plain geometry. Thickness drives the colour from pale to deep blue. Cracks and air sit inside the body and shift with the view. `tint` is the colour left after `depth` metres and `scale` sizes the pattern. Optional per-vertex data comes in a vec4 attribute `ice`: thickness in metres (above zero), crack whiteness, snow and wetness. Live values are in `material.userData.uniforms`. `clarity` darkens the middle of thin, clear pieces and `ribs` adds growth rings along the local Y axis.
+
+```js
+import { createIceMaterial, createIcicles } from 'wateryjs/ice'
+
+const ice = await createIceMaterial({ renderer, seed: 7, snow: 0.6, frost: 0.15 })
+scene.add(new THREE.Mesh(blockGeometry, ice))
+```
+
+`createIcicles` hangs a seeded row of icicles on exact points, or `count` of them along `{line: [...]}`. An anchor is a position or `{position, normal, share}` with the outward normal and the share of drip water. Wet places freeze first and grow longest. Each icicle starts at its own threshold as a thin spike, then thickens and joins its neighbours at the root. Drops hang and fall as a function of `seconds`. `iceCrust` grows a glaze over an indexed stone mesh, led by `cover(position, normal)`. Both take `freeze` from 0 to 1. Lower it again to melt them. Anchors are in the space of the returned object. Gravity is its -Y axis.
+
+```js
+const row = await createIcicles({ renderer, anchors: { line: lipPoints }, count: 60, length: [0.06, 0.9] })
+cliff.add(row.object)
+row.set({ freeze, seconds: t }) // the same values always give the same picture
+row.dispose()
+```
+
 For the ship and skiff, `advance(t)` runs a fixed number of ticks. A rewind restarts deterministic replay, including the ship's initial settling interval. The default `maxSteps` is 36,000 per call. Checkpoint external controls separately if they change with time. For the independent beach solver use `primeAt(t)` for a long seek. Its normal replay limit is 16,384 steps. The ocean, swash and lagoon keep render data on the GPU where supported. Explicit asynchronous measurements can require readback. The ocean's cropped pressure grid omits short wavelengths and reports its RMS estimate.
 
 ## Optical controls and budgets

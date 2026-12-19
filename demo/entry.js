@@ -6,6 +6,7 @@ const scenes = {
   swell: {label:'Open sea',views:{sea:'Swell',low:'Waterline',wind:'Wind waves',high:'20 m',wide:'150 m',cross:'Dive',under:'Underwater',up:'Look up'},load:()=>import('../tools/swell.js')},
   connected: {label:'Spillway',views:{fall:'Overflow',plan:'Overview',lower:'Lower pool',above:'Inlet',dive:'Dive'},load:()=>import('../tools/connected.js')},
   freeze: {label:'Ice edge',views:{step:'Footstep',edge:'Fracture',top:'Overhead',crystal:'In the ice',below:'Under ice',lake:'Freeze & thaw'},load:()=>import('./ice/study.js')},
+  icicles: {label:'Icicles',views:{wall:'Rock wall',tip:'Dripping tip',behind:'From behind'},load:()=>import('./icicles/study.js')},
   skiff: {label:'Skiff',views:{chase:'Chase',high:'Bank',top:'Overhead',stern:'Stern'},load:()=>import('./skiff/study.js')},
   offshore: {label:'Workboat',views:{beam:'Broadside',bow:'Bow wave',ahead:'Head-on',water:'Waterline'},load:()=>import('./offshore/study.js')},
   swash: {label:'Beach',views:{cove:'Cove',macro:'Foam edge',profile:'Shallows'},load:()=>import('./swash/study.js')},

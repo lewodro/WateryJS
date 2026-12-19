@@ -66,6 +66,7 @@ Ride under a [breaking wave](https://maxliebscher.github.io/WateryJS/?scene=shor
 | [Open sea](https://maxliebscher.github.io/WateryJS/?study=swell&view=cross) | Cross a surface driven by several bands of waves. |
 | [Reef](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=reef) | Moving bands of sunlight trace the sandbar beneath the waves. |
 | [Mangroves](https://maxliebscher.github.io/WateryJS/?study=mangrove) | Small waves lose their height between prop roots. The tide swirls behind them and leaves broken foam. |
+| [Icicles](https://maxliebscher.github.io/WateryJS/?study=icicles) | Icicles grow along a rock lip, join at the root, drip and melt away. |
 | [Optics](https://maxliebscher.github.io/WateryJS/?scene=lake&study=optics&view=transit&inspect=1) | Follow the ray path and inspect which surface supplies the colour at each pixel. |
 
 ## Run the lab
