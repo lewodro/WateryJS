@@ -49,6 +49,8 @@ function resolveWindDir(dir) {
 /**
  * Create a deterministic, renderer-free ship simulation.
  * Body frame: +X bow, +Y up, +Z starboard. World frame: Y up, metres, seconds.
+ * `sheets` scales the spray thrown along the waterline (0 leaves it to
+ * createBowWave), `aftFoam` the foam made away from the bow.
  */
 export function createShipSimulation({
   form,
@@ -64,6 +66,8 @@ export function createShipSimulation({
   ringCount = 108,
   sprayBudget = 720,
   history = 210,
+  sheets = 1,
+  aftFoam = 1,
   field: fieldOptions,
   hull: hullOptions
 } = {}) {
@@ -76,6 +80,7 @@ export function createShipSimulation({
   if (!Number.isFinite(spin) || spin < 0) throw new RangeError('Invalid spin-up duration')
   if (!Number.isSafeInteger(maxSteps) || maxSteps < 1 || !Number.isSafeInteger(Math.round(spin / TICK))) throw new RangeError('Invalid maxSteps')
   if (!Number.isInteger(ringCount) || ringCount < 8 || ringCount > 4096) throw new RangeError('Invalid ringCount')
+  if (!Number.isFinite(sheets) || sheets < 0 || !Number.isFinite(aftFoam) || aftFoam < 0) throw new RangeError('Invalid sheets or aftFoam')
   if (!Number.isInteger(history) || history < 1 || history > 36000) throw new RangeError('Invalid history length')
 
   const windDir = resolveWindDir(windDirInput)
@@ -210,13 +215,14 @@ export function createShipSimulation({
       const across = side * outward + Math.sign(side) * (0.46 + 0.53 * p.bow)
       const vx = cy * along + sy * across, vz = -sy * along + cy * across
       const eddies = TICK * (0.14 + 0.24 * Math.abs(c.rise[i]) + 0.08 * Math.abs(c.surge[i]))
-      const jet = (froth * 2.35 + eddies) * p.ds * 0.74
-      const air = bubbles * p.ds * 0.74
+      const quiet = aftFoam + (1 - aftFoam) * p.bow
+      const jet = (froth * 2.35 + eddies) * p.ds * 0.74 * quiet
+      const air = bubbles * p.ds * 0.74 * quiet
       field.line(px, pz, c.nx[i], c.nz[i], p.ds, flux * p.ds * TICK / cell2, jet * 0.83, air * 1.35, vx, vz)
       const reach = 0.26 + 0.31 * outward
       field.line(px + c.nx[i] * reach, pz + c.nz[i] * reach, c.nx[i], c.nz[i], p.ds, 0, jet * 0.66, air * 0.78, vx, vz)
       // Spray budget per metre of waterline, launched in whole sheets.
-      accumulator[i] += TICK * 16 * Math.max(0, imp - 1.35) ** 1.5 * p.ds
+      accumulator[i] += sheets * TICK * 16 * Math.max(0, imp - 1.35) ** 1.5 * p.ds
       if (accumulator[i] >= 1) {
         const k = Math.min(6, Math.floor(accumulator[i]))
         accumulator[i] -= k

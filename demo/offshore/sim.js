@@ -9,12 +9,12 @@ export const SPEED = 2.6         // ship speed through the water, m/s (about 5 k
 export const HEADING = Math.PI   // bow toward world -X
 export const WIND = 12.5         // true wind, m/s, blowing with the wind sea
 
-export function createOffshoreSim({ seed = 6138, scale = 1, sea } = {}) {
+export function createOffshoreSim({ seed = 6138, scale = 1, sea, look } = {}) {
   const form = boatForm()
   const seaScale = scale >= 0.5 && scale <= 1.4 ? scale : 1
   const sim = createShipSimulation({
     form, seed, sea, scale: seaScale, speed: SPEED, wind: WIND, heading: HEADING, spin: SPIN,
-    hull: {rollDrag: 1.8}
+    hull: {rollDrag: 1.8}, ...look
   })
 
   const pendulum = { x: 0, z: 0, vx: 0, vz: 0, tip: [0, 0, 0], last: null, lastV: null }

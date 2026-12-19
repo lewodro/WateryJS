@@ -67,6 +67,8 @@ export const oceanOptics = Object.freeze({
   absorption: [0.202, 0.116, 0.096],
   backscatter: [0.0071, 0.0085, 0.0095],
   sunSoftness: .034,
+  // 0..1 takes the fine veins and glitter out of the surface, broad foam stays.
+  calm: 0,
   fog: .0048
 })
 
@@ -217,7 +219,7 @@ export async function createOcean({ renderer, sea, field, plan, optics = {}, gri
   const sigma = breakingSlope(sea)
   const sun = new Vector3(...o.sun).normalize()
   const u = {
-    clock: v4(0, sea.scale, 0, 0), eye: v4(0, 10, 30, o.fog), view: v4(0, 0, -1, 0),
+    clock: v4(0, sea.scale, o.calm, 0), eye: v4(0, 10, 30, o.fog), view: v4(0, 0, -1, 0),
     sun: v4(sun.x, sun.y, sun.z, o.intensity), light: v4(...o.sunlight, o.ambient),
     horizon: v4(...o.horizon), zenith: v4(...o.zenith),
     absorb: v4(...o.absorption, Math.max(0.3, sea.stats().significantHeight * 0.5)),
@@ -288,7 +290,7 @@ export async function createOcean({ renderer, sea, field, plan, optics = {}, gri
     camera.updateMatrixWorld()
     eye.setFromMatrixPosition(camera.matrixWorld)
     fwd.set(0, 0, -1).transformDirection(camera.matrixWorld)
-    u.clock.value.set(seconds, sea.scale, 0, 0)
+    u.clock.value.set(seconds, sea.scale, o.calm, 0)
     u.eye.value.set(eye.x, eye.y, eye.z, o.fog)
     u.view.value.set(fwd.x, fwd.y, fwd.z, 0)
     const e = camera.matrixWorld.elements
