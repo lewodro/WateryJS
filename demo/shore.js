@@ -36,10 +36,10 @@ export function shore(scene,seed,neutral=false) {
       v.z=-.49*Math.exp(-.6*z*z)
       v.depth=-bed(x,z)
     }})
-  const emitters=Array.from({length:104},(_,i)=>({x:-6.18+i*.122,z:0,vz:1.04,speed:2.41,radius:.085,size:.0032}))
-  return {bed,seed,emitters,track:sheet.spray,settings:{
+  // The splash layer throws all airborne water; no loose specks on top.
+  return {bed,seed,emitters:[],track:sheet.spray,settings:{
     bank:null,sheet,sheetOnly:true,field,environment:map,level:0,sun,horizon:[.42,.61,.77],sunlight:[1,.92,.79],
-    tint:[.008,.109,.123],wind:.52,flow:1,density:.86,caustics:.46,haze:.009,rain:0,intensity:1.13,
+    tint:[.008,.109,.123],wind:.26,waves:.6,flow:1,density:.86,caustics:.46,haze:.009,rain:0,intensity:1.13,
     wetSand:true
   }}
 }

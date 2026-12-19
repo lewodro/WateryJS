@@ -128,7 +128,7 @@ export function createBreaker(options={}) {
     return target
   }
   spray.cacheLaunch=zone.cacheLaunch===true
-  const section={},event={}
+  const section={},event={},burst={}
   const plume=createEntrainment(0,Math.min(width,15),()=>level,(t,x,out)=>{
     const l=zone.transect(x,section)
     const hit=zone.impact(l,zone.previousAt(l,t),event)
@@ -146,7 +146,9 @@ export function createBreaker(options={}) {
     out.lift=.095+(lift-4.905*flight)*flight
     out.front=hit.z+hit.vz*.97*age/(1+.43*age)
     out.spread=.21+.35*hit.height+.38*Math.min(age,1)
-    out.mist=2.84*(1-Math.exp(-hit.energy*.81))*ramp(0,.089,age)*(1-ramp(.14,.79,age))
+    // A breath around the plumes, gone before it can veil the wave behind.
+    const jet=zone.plume?.(x,hit.id,burst).gain??.5
+    out.mist=(.35+1.5*jet)*(1-Math.exp(-hit.energy*.81))*ramp(0,.089,age)*(1-ramp(.12,.5,age))
   })
   return {...sheet,chart:2,foam,overturn:true,stats,zone,crest,spray,plume,prepareRunout,
     columnAt,topAt:(x,z,t,out)=>columnAt(x,Infinity,z,t,out),runout,intersections:zone.intersections,events:zone.events,

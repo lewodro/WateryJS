@@ -541,9 +541,9 @@ ${shoreline}
 // where it is thinning. Average the radiance of two advected films rather
 // than smearing cell coordinates across a chart reset or a steep roller.
 vec4 waRollScales(vec2 q,float m){
-  float raft=read_waNoise(q*vec2(.48,.35),max(.0,m-1.42)).a;
+  float raft=read_waNoise(q*vec2(.48,.35),max(.0,m-.5)).a;
   vec2 u=vec2(.78*q.x+.626*q.y,.78*q.y-.626*q.x);
-  float thread=read_waNoise(u*vec2(1.37,2.24),max(.0,m+.59)).a;
+  float thread=read_waNoise(u*vec2(1.37,2.24),max(.0,m+1.2)).a;
   vec2 skin=q+vec2(.023*(thread-.5),.037*(raft-.5));
   float lace=read_waNoise(skin*4.68,max(.0,m+1.91)).a;
   return vec4(raft,thread,lace,.0);
@@ -552,25 +552,28 @@ vec4 waRollPores(vec2 q,vec4 s,float m){
   vec2 skin=q+vec2(.023*(s.y-.5),.037*(s.x-.5));
   return read_waBubbles(skin*6.13,max(.0,m+2.49));
 }
-vec4 waRollCover(vec4 s,vec4 pores,float air){
+vec4 waRollCover(vec4 s,vec4 pores,float air,float m){
   float raft=s.x;
   float thread=s.y;
   float lace=s.z;
-  float cracks=(raft-.5)*1.24+(thread-.5)*.88+(lace-.5)*.54;
-  float stock=air*.84+cracks;
+  // Broad rafts and streaks decide where water shows. The lace and the
+  // pores are a close-up matter and leave first with the distance.
+  float close=1.-smoothstep(-1.2,1.1,m);
+  float cracks=(raft-.5)*2.1+(thread-.5)*.7+(lace-.5)*.36*close;
+  float stock=air*.84+cracks-.08;
   float islands=smoothstep(.22,.82,stock);
   float ends=smoothstep(.15,.55,stock+.54*(lace-.5));
   float opacity=mix(.26*ends,.928,islands);
-  float hole=pores.r*(1.-.43*smoothstep(.45,1.16,stock))*(.71+.67*thread);
+  float hole=pores.r*(1.-.43*smoothstep(.45,1.16,stock))*(.71+.67*thread)*(.2+.6*close);
   float bubbles=clamp(1.-.87*hole+.14*pores.g+.085*(pores.a-.5),.0,1.);
   float cover=smoothstep(.006,.22,air)*opacity*bubbles;
-  float scatter=.56+.32*raft+.32*thread+.35*lace+.21*pores.g-.18*hole;
+  float scatter=.56+.115*(1.-close)+.32*raft+.32*thread+mix(.12,.35,close)*lace+.21*pores.g-.18*hole;
   return vec4(cover,scatter,thread,lace);
 }
 vec4 waRollFilm(vec2 q,float air,float pixel){
   float m=log2(max(.001,pixel*256.));
   vec4 s=waRollScales(q,m);
-  return waRollCover(s,waRollPores(q,s,m),air);
+  return waRollCover(s,waRollPores(q,s,m),air,m);
 }
 // Exchange two material charts in the structure, ahead of the thresholds.
 // A mix of finished films shows both at once and reads as a frame step.
@@ -584,7 +587,7 @@ vec4 waRollPair(vec2 q,vec2 r,float w,float air,float pixel){
   vec4 s=mean+((a-mean)*w+(b-mean)*v)*norm;
   vec4 centre=vec4(.28,.231,.231,.569);
   vec4 pores=centre+((waRollPores(q,a,m)-centre)*w+(waRollPores(r,b,m)-centre)*v)*norm;
-  return waRollCover(s,clamp(pores,vec4(.0),vec4(1.)),air);
+  return waRollCover(s,clamp(pores,vec4(.0),vec4(1.)),air,m);
 }
 // The HDR sheet stores a quarter-metre sector alongside the aeration.
 // The small remainder has enough precision even at a submerged lens.

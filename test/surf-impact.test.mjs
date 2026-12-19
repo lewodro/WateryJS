@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createBreaker, createSurfZone } from '../src/index.js'
+import { createBreaker, createSurfSplash, createSurfZone } from '../src/index.js'
 
 const zone = createSurfZone({ seed: 6138 })
 
@@ -51,4 +51,21 @@ test('surface queries follow the drawn mesh through the impact', () => {
     assert.ok(out.wet && Number.isFinite(out.foam) && out.foam >= 0 && out.foam <= 1)
   }
   sheet.dispose()
+})
+
+test('an impact throws a few unequal plumes and clears the view again', () => {
+  for (const id of [0, 1, 2]) {
+    const gains = Array.from({ length: 79 }, (_, i) => zone.plume(i * .1, id).gain)
+    const tops = gains.filter((g, i) => g > .3 && g > (gains[i - 1] ?? 0) && g >= (gains[i + 1] ?? 0)).sort((a, b) => a - b)
+    assert.ok(tops.length >= 2 && tops.length <= 4, `plumes ${tops}`)
+    assert.ok(tops.at(-1) > 1.4 * tops[0], `unequal ${tops}`)
+    assert.ok(gains.filter(g => g < .25).length > 12, 'open gaps')
+  }
+  const source = createSurfSplash(zone, { stations: 1, width: 1 })
+  let calls = 0, late = 0
+  const hit = zone.impact(zone.transect(0), 2), random = () => .5
+  for (let t = hit.time - .1; t < hit.time + .6; t += 1 / source.rate) source.step(t, (kind, x, y, z, vx, vy, vz, size, life) => {
+    calls++; late = Math.max(late, t + life - hit.time)
+  }, random)
+  assert.ok(calls > 0 && late < .8, `last flight ends at ${late}`)
 })

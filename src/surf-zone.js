@@ -148,6 +148,19 @@ export function createSurfZone({seed=0,level=0,shore=0,height=.66,length=10,forc
     const s=saltOf(id)
     return sat(.5+.48*noise(1.31*x+s,s*.37)+.31*noise(3.17*x-s,9.1))
   }
+  // The crest throws water up in a few unequal plumes with open gaps, never
+  // as one curtain. `gain` is 0 in a gap, up to 1 on the tallest of each
+  // three; `side` runs from -1 to 1 across a plume, so that it can fan out.
+  function plume(x,id,out={}){
+    const pitch=2.6,s=saltOf(id),q=x/pitch+.37*s
+    out.gain=out.side=0
+    for(let k=Math.floor(q)-1;k<=Math.floor(q)+1;k++){
+      const rank=[1,.42,.7][((k+id+1)%3+3)%3]*(1+.12*noise(k*3.7,s))
+      const side=(q-k-.5-.24*noise(k*5.3+.4,s+3))/(.17+.25*rank),gain=rank*bell(1.3*side)
+      if(gain>out.gain){out.gain=Math.min(1,gain);out.side=Math.max(-1,Math.min(1,side))}
+    }
+    return out
+  }
   // Uneven foam of the same event over its age, for the shallow solver.
   function froth(x,age,id){
     const s=saltOf(id),spot=noise(2.2*x+s,2.1*age-s)+.45*noise(5.1*x-s,4.6*age)
@@ -449,6 +462,6 @@ export function createSurfZone({seed=0,level=0,shore=0,height=.66,length=10,forc
       if(event.energy>0)emit(event)
     }
   }
-  return {cacheLaunch,transect,prepare,point,impact,clump,froth,arrivalAt,previousAt,intersections,columnAt,events,level,shore,period,length,height,speed,bottom,
+  return {cacheLaunch,transect,prepare,point,impact,clump,plume,froth,arrivalAt,previousAt,intersections,columnAt,events,level,shore,period,length,height,speed,bottom,
     grid:{resolution,section,rail,contactDrop,contactZ,noise:noise.lattice}}
 }
