@@ -17,6 +17,7 @@ const features = {
   ponds: { on: u => u.waShoreState.value.x > .5, cut: [not('waShoreState.x', false)] },
   reservoirs: { on: u => u.waReservoirDepth.value.x > 0, cut: [not('waReservoirDepth.x')] },
   shades: { on: u => u.waOccU0.value.w > .5, cut: [not('waOccU0.w', false)] },
+  rims: { on: u => u.waTransit?.value.w > .5, cut: [not('waTransit.w', false)] },
   silt: { on: u => u.waOptions.value.w > 0, cut: [not('waOptions.w')] },
   hulls: { on: u => u.waTouch.value.x > .5, cut: [not('waTouch.x', false)] }
 }

@@ -30,6 +30,9 @@ const studies = { contact: { scene: ['creek'], create: contactStudy },
   plunge: { scene:['falls','rapids'],create:plungeStudy },
   bank: { scene: ['creek'], create: bankStudy, terrain: { bar: true } },
   optics: { scene: ['lake', 'creek'], create: opticsStudy, terrain: { clearing: opticsClearing } } }
+// Leaves and twigs are thinner than a pixel. Four samples keep them from
+// blinking against a bright sky. `aa=0` compares without.
+const samples = params.get('aa') === '0' ? 0 : 4
 const studyName = params.get('study')
 let studying = studyName
 const $ = s => document.querySelector(s)
@@ -147,7 +150,7 @@ async function start() {
     }
     landscape.settings.airProbe=null
     if (swim && !params.has('noProbe')) {
-      landscape.probe=createAirProbe(r,{size:innerWidth<700?256:512,
+      landscape.probe=createAirProbe(r,{size:innerWidth<700?256:512,samples,
         type:r.isWebGPURenderer || r.extensions.has('EXT_color_buffer_float') ? T.HalfFloatType:T.UnsignedByteType})
       landscape.settings.airProbe=landscape.probe.capture(next,landscape.lake?2.54:.08,0,landscape.lake?2.35:1.04)
     }
@@ -186,7 +189,7 @@ async function start() {
     return true
   }
   await choose(names.includes(params.get('scene')) ? params.get('scene') : 'creek')
-  water = await createWater({renderer:r,seed,detail:!params.has('lean'),backend:params.get('bake') ?? 'auto',...site.settings,
+  water = await createWater({renderer:r,seed,detail:!params.has('lean'),samples,backend:params.get('bake') ?? 'auto',...site.settings,
     dynamics: +(params.get('cells') ?? (params.has('lean') || !r.isWebGPURenderer && !r.extensions.has('EXT_color_buffer_float') ? 0 : 384)),
     mirror: +(params.get('mirror') ?? (innerWidth < 700 ? 0 : 0.46)), sediment:0.72,
     debug: params.get('debug') ?? 'final'})

@@ -713,6 +713,31 @@ vec3 waSoaked(vec3 rgb,vec3 ground,vec3 view,float covered){
   float glancing=waFresnel(clamp(-view.y,.0,1.));
   return mix(rgb,mix(rgb*.51,shine,glancing*.71),max(wet,covered));
 }
+// Is there water in front of what a neighbouring texel shows?
+float waVeiled(vec2 q,float z,float wetSide){
+  float d=waDistance(q);
+  if(d<z*1.02)return 0.;
+  float y=waEye.y+waView(q).y*d-waEye.w;
+  if(wetSide>.5)return step(.03,y);
+  if(y<.0)return 1.;
+  if(waMedium.w>.5){
+    float s=read_waSheetDepth(q);
+    if(waOpt.w>.5)s=1.-s;
+    if(s<1.&&waClip.x/((1.-s)+s*(waClip.x/waClip.y))<d)return 1.;
+  }
+  return 0.;
+}
+// Samples blend the rim of a leaf with the bare bed behind it, or from below with
+// the raw sky, before any water is drawn: a dark, sandy or blue outline. Take the colour one texel further in.
+vec3 waInset(vec2 uv,float z,float wetSide,vec3 opaque){
+  vec2 e=waClip.zw;
+  vec2 k=vec2(waVeiled(uv-vec2(e.x,.0),z,wetSide)-waVeiled(uv+vec2(e.x,.0),z,wetSide),
+    waVeiled(uv-vec2(.0,e.y),z,wetSide)-waVeiled(uv+vec2(.0,e.y),z,wetSide));
+  if(dot(k,k)<.5)return opaque;
+  vec2 q=uv+k*e;
+  if(abs(waDistance(q)-z)>z*.05)return opaque;
+  return read_waColour(q,0.).rgb;
+}
 vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   vec3 start=waEye.xyz;
   vec3 sight=waView(uv);
@@ -720,6 +745,7 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   float z=waDistance(uv);
   vec3 opaque=read_waColour(uv,0.).rgb;
   vec3 base=start+sight*z;
+  if(waTransit.w>.5&&(wetSide>.5||base.y>waEye.w))opaque=waInset(uv,z,wetSide,opaque);
   if(wetSide>.5){
     float exitDistance=crossing*length(sight);
     if(waPort.x<=0.){

@@ -2,12 +2,12 @@ import { HalfFloatType, LinearFilter, LinearMipmapLinearFilter, PerspectiveCamer
 
 // Capture the canopy, shores and bottom from the crossing site. The last
 // tile provides a coherent return when an underwater ray misses the survey.
-export function createAirProbe(renderer,{size=384,type=HalfFloatType}={}) {
+export function createAirProbe(renderer,{size=384,type=HalfFloatType,samples=0}={}) {
   if (!Number.isInteger(size)||size<64||size>2048)throw new RangeError('Invalid air probe size')
   // Three per cent guard bands keep the filtered footprint in its
   // own face. The fragment pass clamps the LOD to the available apron.
   const scale=.94
-  const target=new RenderTarget(3*size,2*size,{type,minFilter:LinearMipmapLinearFilter,magFilter:LinearFilter,generateMipmaps:true})
+  const target=new RenderTarget(3*size,2*size,{type,samples,minFilter:LinearMipmapLinearFilter,magFilter:LinearFilter,generateMipmaps:true})
   target.texture.userData.wateryProbeScale=scale
   target.texture.name='WateryJS shore, canopy and bed'
   const camera=new PerspectiveCamera(2*Math.atan(1/scale)*180/Math.PI,1,.024,250)
