@@ -84,10 +84,10 @@ export async function createCove({front,renderer,material,walls,floats,height,se
   group.add(cover)
 
   // Meltwater: a few thin falls that follow the wall.
-  const map=streaks(seed),melt=new MeshBasicMaterial({map,transparent:true,depthWrite:false,side:DoubleSide,color:0x8fb9d6}),falls=[],rows=26,strands=9,ring=6
+  const map=streaks(seed),melt=new MeshBasicMaterial({map,transparent:true,depthWrite:false,side:DoubleSide,color:0xb9d4e4,opacity:.6}),falls=[],rows=26,strands=9,ring=6
   const count=Math.max(2,Math.round(width/130)),places=Array.from({length:count},(_,k)=>{
     const x=((k+.25+.5*h(k,1,5))/count-.5)*width*.86
-    return {x,top:waterline+front.crest(x)*(.5+.22*h(k,2,5)),wide:size*(1.2+1.7*h(k,3,5))}
+    return {x,top:waterline+front.crest(x)*(.5+.22*h(k,2,5)),wide:size*(.5+.8*h(k,3,5))}
   })
   const spots=places.flatMap(p=>Array.from({length:rows+1},(_,i)=>[p.x+size*1.3*(noise(i*.34,p.x,2)-.5)*(i/rows),mix(p.top,waterline-.4,i/rows)]))
   const found=wallAt(walls,spots)

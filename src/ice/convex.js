@@ -123,6 +123,7 @@ export function grid(pts,step){
 // and one spare. Normals break at the edge of a face.
 export function createMesher(shape,paint){
   const position=[],normal=[],ice=[],color=[],index=[],q=[0,0,0],at=[0,0,0]
+  // `paint` also gets the solid, for how far light has to go through it.
   function add(solid,step){
     const start=index.length
     for(const face of solid){
@@ -151,7 +152,7 @@ export function createMesher(shape,paint){
         if(!(x*x+y*y+z*z>.5))[x,y,z]=face.n
         at[0]=source[j];at[1]=source[j+1];at[2]=source[j+2]
         q[0]=position[3*id];q[1]=position[3*id+1];q[2]=position[3*id+2]
-        const v=paint(at,q,[x,y,z],face)
+        const v=paint(at,q,[x,y,z],face,solid)
         ice.push(v[0],v[1],v[2],v[3]);color.push(v[4],v[5],v[6])
       }
     }
