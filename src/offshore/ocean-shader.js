@@ -160,7 +160,8 @@ fn seaBox(o: vec3f, d: vec3f, lo: vec3f, hi: vec3f) -> f32 {
   let tf: vec3f = max(t0, t1);
   let a: f32 = max(max(tn.x, tn.y), tn.z);
   let b: f32 = min(min(tf.x, tf.y), tf.z);
-  return step(max(a, 0.0), b);
+  // Rays that only clip a corner fade, so no edge of the box shows.
+  return smoothstep(0.0, 3.0, b - max(a, 0.0));
 }
 fn seaWedgeArm(r: vec2f, u: vec2f, pr: vec2f, side: f32, k: f32, amp: f32, foot: f32) -> vec4f {
   let d: vec2f = u * 0.9428 + pr * (side * 0.3333);
@@ -348,7 +349,13 @@ export function oceanShaders(sea, options = {}) {
   let bs: vec2f = seaBowSlope(world.xz, hull, plan, plan2, wake2.x);
   // Advect surface films in the ship-relative current. The small slope
   // bands also propagate along the wind. Their mip footprints are in metres.
-  let m: vec2f = x0 - wind.zw * t + fs.xy*0.42;
+  // Seen from above, a steep front has no length for its pattern: foam would
+  // smear into upright streaks. Outside the hull, length down the face counts
+  // as length across the film, so the pattern wraps over the crest.
+  let lh: vec3f = (hull * vec4f(world, 1.0)).xyz;
+  let off: vec2f = normalize(vec2f(max(lh.x - plan.z, 0.0) / (plan.x - plan.z) * 0.8 + 0.001, lh.z / plan.y));
+  let outward: vec2f = vec2f(hull[0].x * off.x + hull[0].z * off.y, hull[2].x * off.x + hull[2].z * off.y);
+  let m: vec2f = x0 - wind.zw * t + fs.xy*0.42 - outward * (0.62 * seaFieldHeight(world.xz, rect, finfo, TEXARG(fieldTex)));
   let wd: vec2f = wind.xy;
   let along: f32 = dot(m, wd);
   let across: f32 = dot(m, vec2f(-wd.y, wd.x));

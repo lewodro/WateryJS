@@ -5,7 +5,7 @@
 // hull, the waterline contact, the contact field and the spray; the offshore
 // water pass adds the spectral sea, whitecaps and the Kelvin wedge.
 import * as T from 'three'
-import { createBowWave, createOcean, createOceanSpectrum, createOceanProbes } from '../../src/offshore/index.js'
+import { createBowSplash, createBowWave, createOcean, createOceanSpectrum, createOceanProbes } from '../../src/offshore/index.js'
 import { buildBoat } from './boat.js'
 import { createCameraRig } from './camera.js'
 import { buildScenery } from './scenery.js'
@@ -43,9 +43,11 @@ export async function build({ r, scene, camera, params, seed, inputs }) {
   sun.shadow.normalBias = 0.04
   scene.add(hemi, sun, sun.target)
 
-  // The bow shoulders the sea: one surge and two weaker ones per swell, with
-  // their few drops. They need the settling ticks, so they join before them.
+  // The bow shoulders the sea, higher the harder it plunges, and a real slam
+  // throws one fan of water. Needs the settling ticks, so it joins before them.
   const bow = createBowWave({ sim })
+  const splash = await createBowSplash({ ocean, bow, wind: sim.airflow, flow })
+  scene.add(splash.object)
 
   const rig = createCameraRig({ length: plan.length })
   sim.onTick(kind => {
@@ -99,6 +101,7 @@ export async function build({ r, scene, camera, params, seed, inputs }) {
     bow.update(t, ahead, drift)
     ocean.uploadField({skipUnchanged:true, ahead:drift})
     ocean.uploadSpray(sim.spray, ahead)
+    splash.update(t, camera, r.domElement.height)
     const centre = hull.point(hull.centre[0], 0, 0, pw)
     sun.target.position.set(centre[0], 0, centre[2])
     sun.position.set(centre[0] + sunDir.x * 90, sunDir.y * 90, centre[2] + sunDir.z * 90)
@@ -133,7 +136,7 @@ export async function build({ r, scene, camera, params, seed, inputs }) {
     },
     resize() {},
     dispose() {
-      ocean.dispose(); boat.dispose(); scenery.dispose(); bow.dispose()
+      ocean.dispose(); boat.dispose(); scenery.dispose(); bow.dispose(); splash.dispose()
       sun.shadow.dispose()
       scene.remove(hemi, sun, sun.target, boat.group, boat.wire, boat.block, scenery.group)
       scene.fog = null
