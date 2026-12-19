@@ -71,7 +71,7 @@ Ride under a [breaking wave](https://maxliebscher.github.io/WateryJS/?scene=shor
 
 Version 0.7 uses a new [wind spectrum](src/waves.md). Rebuild cached wave atlases when upgrading. The same seed now produces a different wave pattern.
 
-From a checkout of WateryJS 0.8.2 with Node.js 24 and npm, run
+From a checkout of WateryJS 0.8.3 with Node.js 24 and npm, run
 
 ```sh
 npm ci
@@ -84,7 +84,7 @@ The main lab selects WebGPU when available and falls back to WebGL 2. Use `?gpu`
 
 ## Quick start
 
-WateryJS uses metres, seconds and a Y-up scene. The host owns the renderer, clock, scene and camera. To try the package in another project, run `npm pack` at the root of this checkout. Install the resulting archive in your Three.js project with `npm install ./wateryjs-0.8.2.tgz three@0.185.1` after copying it there.
+WateryJS uses metres, seconds and a Y-up scene. The host owns the renderer, clock, scene and camera. To try the package in another project, run `npm pack` at the root of this checkout. Install the resulting archive in your Three.js project with `npm install ./wateryjs-0.8.3.tgz three@0.185.1` after copying it there.
 
 For a lake, place the terrain above and below the chosen level. The opaque scene supplies the shoreline and submerged geometry. Pass an initialised Three.js `WebGPURenderer` or `WebGLRenderer` to the same entry point.
 
