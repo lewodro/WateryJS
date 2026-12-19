@@ -1,28 +1,6 @@
 // Everything is anchored in world XZ. The same signed contour and
 // advancing front drive the contact slope, clustered air and wet film.
 export const shoreline=/* glsl */`
-// Foam on fast water. One pattern hangs on the streamlines and travels with
-// the current, so a hole drifts, stretches and tears through its mass. No
-// cross-fade, hence no fog. x: cover, y: light on the body, z: fresh lip.
-vec3 waTongue(vec2 p,float stream,float white,float lod){
-  float run=waChart.y;
-  float bend=read_waNoise(vec2(.5*stream,.12*(p.y-.7*run)),lod).a-.5;
-  // Half streamline, half world: enough to part at a stone, without combing
-  // the pattern into hair where the channel narrows.
-  vec2 q=vec2(1.15*stream+.5*p.x+.3*bend,p.y-1.02*run);
-  float slab=read_waNoise(q*vec2(.6,.25),lod).a;
-  float ahead=read_waNoise((q+vec2(.02,.07))*vec2(.6,.25),lod+.8).a;
-  float tatter=read_waNoise(q*vec2(1.75,.9)+vec2(.35*bend,.0),lod+.8).a;
-  float froth=read_waNoise(q*vec2(4.2,2.5),lod+1.1).a;
-  float stock=.55*slab+.33*tatter+.12*froth;
-  float cut=mix(.74,.35,smoothstep(.04,.9,white));
-  // The advancing edge is sharp, the trailing one thins out.
-  float front=smoothstep(-.05,.06,slab-ahead);
-  float cover=smoothstep(cut-mix(.1,.02,front),cut+mix(.14,.05,front),stock);
-  float lip=cover*(1.-smoothstep(cut+.03,cut+.12,stock))*front;
-  float body=clamp(.42+2.*(slab-ahead)+.9*(tatter-.5)+1.7*(froth-.5),.0,1.);
-  return vec3(cover*smoothstep(.02,.16,white)*(.7+.3*body),body,lip);
-}
 vec2 waTraces(vec2 p,float width){
   if(waDrift.x<=.0||width>.15)return vec2(.0);
   vec2 q=(p-waBounds.xy)*waBounds.zw;

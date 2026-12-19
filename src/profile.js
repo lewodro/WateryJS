@@ -52,7 +52,7 @@ vec4 waDisplace(vec4 p,vec4 a,vec4 clockData,vec4 shape){
   // A negative amplitude marks the contact with a stone: no relief there,
   // the water only climbs and drains.
   float relief=max(.0,a.w);
-  float y=p.y+relief*(grain+.43*grain*grain-.038);
+  float y=p.y+a.z+relief*(grain+.43*grain*grain-.038);
   if(a.w<.0)y-=a.w*waGridLap(p.xz,clockData.x);
   float air=clamp(p.w*(.88+.77*grain)+max(.0,grain-.29)*relief*3.1,.0,1.);
   return vec4(p.x,y,p.z,air);
@@ -85,8 +85,7 @@ void main(){
   vec3 normal=lower?cross(u,v):cross(v,u);
   sheetNormal=normal*inversesqrt(max(1.e-16,dot(normal,normal)));
   vec4 chart=texelFetch(profileMap,c*ivec2(2,1)+ivec2(1,0),0);
-  // Fast water carries its streamline here, 0-1 across the discharge.
-  vec2 film=clockData.w>1.5 ? chart.xy : vec2(clockData.w<.5 ? chart.z : 1.,1.);
+  vec2 film=clockData.w>1.5 ? chart.xy : vec2(1.);
   if(lower)film.y=min(film.y,chart.w);
   if(clockData.w>2.5)film.x=film.x*10.-7.;
   sheetFilm=vec3(point.w,film);

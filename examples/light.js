@@ -133,10 +133,12 @@ void main(){
  // Most edges are torn, some fade. The water lies still while the boat leaves,
  // so a hole keeps its place in it and opens with age, long side along the track.
  float age=smoothstep(.2,6.5,astern),px=fwidth(rise);
- float edge=max(px,mix(.035,.17,smoothstep(.5,.66,drift)));
+ float edge=max(px,mix(.075,.19,smoothstep(.5,.66,drift)));
  float hole=fold(q*vec2(5.2,2.)+drift*2.6)*.58+fold(q*vec2(2.2,.8)+mass*1.2+5.)*.42+(fray-.5)*.34;
- float shut=1.-smoothstep(0.,max(.05,fwidth(hole)),hole-mix(.64,.5,age));
+ float shut=1.-smoothstep(0.,max(.11,fwidth(hole)),hole-mix(.64,.5,age));
  float foam=smoothstep(0.,edge,rise)*shut*smoothstep(.04,.5,airMass)*mix(1.,.72,age);
+ // The mass is thick in places and lets the water through in others.
+ foam*=mix(1.,smoothstep(.22,.6,fray*.55+mass*.45),.45);
  // Fresh breaks and torn rims are white, the mass between them is tinted.
  float lip=max((1.-smoothstep(.03,.14,rise))*(1.-.6*age),1.-smoothstep(-.6,1.1,astern));
  if(!gl_FrontFacing){

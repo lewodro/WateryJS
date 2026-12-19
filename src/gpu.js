@@ -107,13 +107,12 @@ fn waterGridNormal(u:vec3f,v:vec3f,id:u32,data:vec4f)->vec3f{
 }`)
   const film=wgslFn(`
 fn waterGridFilm(map:texture_2d<f32>,id:u32,data:vec4f,foam:f32)->vec3f{
-  if(data.w<1.5&&data.w>.5){return vec3f(foam,1.,1.);}
+  if(data.w<1.5){return vec3f(foam,1.,1.);}
   let col=i32(data.y);
   let row=i32(id)/col;
   let lower=row>=i32(data.z);
   let cell=vec2i(2*(i32(id)%col)+1,select(row,row-i32(data.z),lower));
   let chart=textureLoad(map,cell,0);
-  if(data.w<.5){return vec3f(foam,chart.z,1.);}
   if(data.w>2.5){return vec3f(foam,chart.x*10.-7.,chart.y);}
   return vec3f(foam,chart.x,select(chart.y,min(chart.y,chart.w),lower));
 }`)

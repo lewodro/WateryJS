@@ -66,7 +66,7 @@ export function createRapids({field,bed,center=()=>0,level=0,width=5.5,columns=1
   const air=new Float32Array(n),axis=new Float32Array(rows)
   const stones=obstacles.length?obstacleHead({field,obstacles,flow,depthAt:(x,z)=>level-bed(x,z)}):null
   const rest=new Float32Array(stones?n:0),role={},grip=new Float32Array(stones?n:0)
-  const cap=new Float32Array(n),pocket=new Float32Array(n),line=new Float32Array(n)
+  const cap=new Float32Array(n),pocket=new Float32Array(n)
   const stats={speed:0,peakSpeed:0,supercritical:0,wet:0,meanAir:0}
   const spacing=width/(columns-1)
   for(let j=0;j<rows;j++){
@@ -174,25 +174,10 @@ export function createRapids({field,bed,center=()=>0,level=0,width=5.5,columns=1
   }
   // The head is smooth already and would lose its crest in that filter.
   for(let k=0;k<rest.length;k++)values[4*k+2]+=rest[k]
-  // The share of the discharge to the left of a point is constant along a
-  // streamline. The foam pattern hangs on it and so parts around a stone.
-  for(let j=0;j<rows;j++){
-    let sum=0
-    for(let i=0;i<columns;i++){
-      const k=j*columns+i
-      sum+=Math.max(.002,values[4*k+1]*Math.max(0,level-bed(coords[3*k],coords[3*k+2])))
-      line[k]=sum
-    }
-    for(let i=0;i<columns;i++)line[j*columns+i]/=sum
-  }
-  for(let pass=0;pass<30;pass++)for(let j=1;j<rows-1;j++)for(let i=0;i<columns;i++){
-    const k=j*columns+i
-    line[k]=.5*line[k]+.25*(line[k-columns]+line[k+columns])
-  }
   const sheet=createWaterSheet({columns,rows,sample(u,v,p,k){
-    p.x=coords[k*3];p.y=level+values[k*4+2];p.z=coords[k*3+2];p.foam=air[k]
+    p.x=coords[k*3];p.y=coords[k*3+1];p.z=coords[k*3+2];p.foam=air[k]
   },profile:{type:0,shape:[calm,0,0,0],write(data,k,i){
-    data[k]=values[4*i];data[k+1]=values[4*i+1];data[k+2]=line[i];data[k+3]=values[4*i+3]
+    data[k]=values[4*i];data[k+1]=values[4*i+1];data[k+2]=values[4*i+2];data[k+3]=values[4*i+3]
   }}})
   function vertex(k,t){
     const q=k*4,a=parcel(coords[k*3],coords[k*3+2],values[q],values[q+1],t,calm),w=values[q+3]

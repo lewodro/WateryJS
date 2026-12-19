@@ -1121,6 +1121,12 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   if(waChart.x>.5&&masked>.5)white=aeration;
   if(waDrift.x>.0||waDrift.z>.5)white=history.z*smoothstep(.35,.91,history.z);
   float foam=0.;
+  if(waChart.x>3.2&&masked>.5){
+    // Pressed water at a stone glows, the pocket behind it lies in the dark.
+    vec3 glow=waTone.rgb*(1.5+1.5*direct)+waSky.rgb*.05;
+    lit=mix(lit,glow,.4*smoothstep(.004,.04,pile)*(1.-fresnel));
+    lit*=1.-.3*smoothstep(.004,.03,-pile);
+  }
   if(white>.003&&poolFilm>.5){
     // Broken water below a fall: torn, shaded masses over dark channels.
     vec4 boil=waBoil(vec2(p.x,p.y-at.y+waPlume.z),.006*ripple.xy,white,lod);
@@ -1128,15 +1134,6 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     lit=mix(lit,waTone.rgb*1.05+waSky.rgb*(.015+.07*boil.w),churn*.84);
     foam=waChart.z*smoothstep(.02,.4,white)*boil.x*smoothstep(.0,.026,raw);
     lit=mix(lit,waBoilTint(boil,normal,direct,white),foam);
-  }else if(waChart.x>3.2&&masked>.5){
-    // Pressed water at a stone glows, the pocket behind it lies in the dark.
-    vec3 glow=waTone.rgb*(1.5+1.5*direct)+waSky.rgb*.05;
-    lit=mix(lit,glow,.4*smoothstep(.004,.04,pile)*(1.-fresnel));
-    lit*=1.-.3*smoothstep(.004,.03,-pile);
-    vec3 torn=waTongue(p,materialUV,white,lod);
-    foam=waChart.z*torn.x*smoothstep(.0,.02,raw)*(.9+.1*torn.z);
-    vec3 mass=waSky.rgb*(.1+.14*torn.y)+waTone.rgb*.5+waLight.xyz*direct*(.08+.26*torn.y);
-    lit=mix(lit,mix(mass,waSky.rgb*.32+waLight.xyz*(.08+.5*direct),torn.z),foam);
   }else if(white>.003&&curl<.5){
     // Three drifting samples whose weights keep a constant sum and energy.
     // With two, both are stretched halfway through every change and the
@@ -1155,7 +1152,7 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     vec2 gain=inversesqrt(vec2(.5)+.5*still*exp(-length(flow)*vec2(3.4,14.3)));
     // Crossing streaks of the three samples weave a cloth on fast water.
     float soft=.0;
-    if(waChart.x>2.5)soft=1.6;
+    if(waChart.x>2.5)soft=waChart.x>3.2?.5:1.6;
     float clump=dot(share,vec3(read_waNoise(first*.57,lod).a,read_waNoise(second*.57,lod).a,read_waNoise(third*.57,lod).a));
     float bubbles=dot(share,vec3(read_waNoise(first*2.4,lod+1.+soft).a,read_waNoise(second*2.4,lod+1.+soft).a,read_waNoise(third*2.4,lod+1.+soft).a));
     clump=.493+gain.x*(clump-.493);
