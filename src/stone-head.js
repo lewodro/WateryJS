@@ -148,6 +148,34 @@ export function obstacleHead({field,obstacles=[],flow=1,strength=1,limit=.08,sma
   return {sites,sample}
 }
 
+// Several stones, or a stone and the bank, can put a crest and a trough a
+// hand apart. Water does not stand in such a step: move level downhill where
+// it is steeper than `steep` (rise over run), then round off the creases.
+// `dz` takes the row. Gentle slopes keep their shape.
+export function easeLevel(level,width,height,dx,dz,steep,passes=80){
+  const active=[]
+  for(let j=1,k;j<height-2;j++)for(let i=1;i<width-2;i++){
+    k=j*width+i
+    if(level[k]||level[k+1]||level[k+width])active.push(k)
+  }
+  const limX=steep*dx,limZ=Float32Array.from({length:height-1},(_,j)=>steep*dz(j)),last=active.length-1
+  const ease=(k,to,lim)=>{
+    const d=level[to]-level[k]
+    if(d>lim){const move=.25*(d-lim);level[k]+=move;level[to]-=move}
+    else if(d<-lim){const move=.25*(d+lim);level[k]+=move;level[to]-=move}
+  }
+  for(let pass=0;pass<passes;pass++)for(let n=0;n<=last;n++){
+    // Alternate the sweep, or the level creeps towards one corner.
+    const k=active[pass&1?last-n:n]
+    ease(k,k+1,limX);ease(k,k+width,limZ[k/width|0])
+  }
+  for(let pass=0;pass<4;pass++){
+    const raw=level.slice()
+    for(const k of active)level[k]=.5*raw[k]+.125*(raw[k-1]+raw[k+1]+raw[k-width]+raw[k+width])
+  }
+  return level
+}
+
 // Foam held at a stone: a thin line at the bow, more where the shear layer
 // leaves the shoulders, rafts in the dead water, next to nothing between.
 export function stoneFoam({bow,shear,lee,near}){
@@ -158,10 +186,12 @@ export function stoneFoam({bow,shear,lee,near}){
  * Bake obstacleHead on the grid of a shoreField as bytes: head, its X and Z
  * slope, and the share of contact foam. `peak` and `slope` scale the first
  * three at unit flow. Attach the result as `field.head` next to a bank of
- * the same grid. stoneCurrent() does both.
+ * the same grid. stoneCurrent() does both. `steep` limits the slope of the
+ * level (rise over run), where a crest and a trough share a narrow gap.
  */
-export function stoneHead({field,bank,obstacles=[],strength=1,depthAt=null}={}){
+export function stoneHead({field,bank,obstacles=[],strength=1,depthAt=null,steep=Infinity}={}){
   if(!bank)throw new RangeError('Expected the bank whose grid carries the head')
+  if(!(steep>0))throw new RangeError('Expected a positive slope limit')
   const {minX,minZ,maxX,maxZ,width,height}=bank,n=width*height
   const dx=(maxX-minX)/(width-1),dz=(maxZ-minZ)/(height-1)
   const flow=obstacleHead({field,obstacles,strength,depthAt,smallest:Math.max(dx,dz)})
@@ -187,6 +217,7 @@ export function stoneHead({field,bank,obstacles=[],strength=1,depthAt=null}={}){
       if(soft[k])level[k]+=.8*soft[k]*(.25*(raw[k-1]+raw[k+1]+raw[k-width]+raw[k+width])-raw[k])
     }
   }
+  if(steep<Infinity)easeLevel(level,width,height,dx,()=>dz,steep)
   let peak=1e-6,slope=1e-6
   for(let j=1;j<height-1;j++)for(let i=1;i<width-1;i++){
     const k=j*width+i

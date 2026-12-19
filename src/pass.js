@@ -1153,8 +1153,9 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   float foam=0.;
   if(waChart.x>3.2&&masked>.5){
     // Pressed water at a stone glows, the pocket behind it lies in the dark.
-    vec3 glow=waTone.rgb*(1.5+1.5*direct)+waSky.rgb*.05;
-    lit=mix(lit,glow,.4*smoothstep(.004,.04,pile)*(1.-fresnel));
+    // Air in it greys the green: a faint light, not a coloured gel.
+    vec3 glow=waTone.rgb*(1.2+1.1*direct)+waSky.rgb*.12;
+    lit=mix(lit,glow,.27*smoothstep(.004,.05,pile)*(1.-fresnel));
     lit*=1.-.3*smoothstep(.004,.03,-pile);
   }
   if(white>.003&&poolFilm>.5){

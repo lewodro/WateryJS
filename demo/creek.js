@@ -294,20 +294,14 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
     .map(c => hydrology.stoneSection(c.positions, c.indices, c.matrix, shelf(c.z) + level)).filter(o => o?.radius > 0.058)
   const bank=falls ? null : study ? shoreStages({...shoreGrid,levels:barLevels,obstacles:sectionsAt,level:0}) :
     shoreField({...shoreGrid,obstacles})
-  if(mode==='creek')field=stoneCurrent({field,bank,obstacles,shedding,depthAt:(x,z)=>-bed(x,z)})
+  if(mode==='creek')field=stoneCurrent({field,bank,obstacles,shedding,depthAt:(x,z)=>-bed(x,z),steep:.045})
   // The sheet bakes its own level. The shading still needs to know where a
   // stone is wet and which share of its edge carries foam.
   if(mode==='rapids')field.head=stoneHead({field,bank,obstacles,depthAt:(x,z)=>-bed(x,z)})
   const sheet = falls ? createCascade({spill,bed,center}) : fast ? createRapids({field,bed,center,flow:1.12,obstacles,columns:176,rows:320,calm:.85,bow:1.1,lap:.02}) : null
   const emitters = sheet?.emitters??[]
-  if (!falls && fast) {
-    for(const o of obstacles) {
-      if(o.radius<0.24 || o.s < -4 || o.s>1.3) continue
-      for(const x of [o.bounds.minY-0.045,o.bounds.maxY+0.045]){
-        if(bed(x,o.s)<-0.08)emitters.push({x,z:o.s,y:0.014,vz:0.48,speed:0.59+rand()*0.43,radius:0.05,size:0.0039})
-      }
-    }
-  }
+  // No droplets in the rapids: a few lone pixels hopping beside a stone read
+  // as dead pixels. The torn crest carries the white water.
   return { bed, ground: patch ? null : floorAt, center, light, lake, seed, emitters, track:sheet?.track, floaters, settings: {
     bank, foamDrift:mode==='creek'?2150:0, scattering:lake?.61:1.04, shoreFoam:lake?1.04:1.10,runup:lake?1.2:.81,
     wetSand: false, horizon:[0.82,1.07,1.23],
