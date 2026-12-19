@@ -45,6 +45,37 @@ test('WATER_VERTEX_GLSL and WATER_FRAGMENT_GLSL are non-empty and declare key un
   assert.ok(WATER_FRAGMENT_GLSL.includes('refract('), 'fragment shader should compute analytic refraction via refract(')
 })
 
+test('createWaterUniforms reads direction objects as well as arrays', () => {
+  const uniforms = createWaterUniforms({
+    windDir: { x: 0.6, y: 0.8 },
+    flowDir: new (class Vector2 { constructor(x, y) { this.x = x; this.y = y } })(0.2, -0.4),
+    sunDir: new (class Vector3 { constructor(x, y, z) { this.x = x; this.y = y; this.z = z } })(0.1, 0.9, -0.3),
+  })
+
+  assert.equal(uniforms.uWindDir.value.x, 0.6)
+  assert.equal(uniforms.uWindDir.value.y, 0.8)
+  assert.equal(uniforms.uFlowDir.value.x, 0.2)
+  assert.equal(uniforms.uFlowDir.value.y, -0.4)
+  assert.equal(uniforms.uSunDir.value.x, 0.1)
+  assert.equal(uniforms.uSunDir.value.y, 0.9)
+  assert.equal(uniforms.uSunDir.value.z, -0.3)
+
+  const partial = createWaterUniforms({ windDir: { x: 0.25, z: -0.5 }, sunDir: [0.2, NaN, 0.7] })
+  assert.equal(partial.uWindDir.value.x, 0.25)
+  assert.equal(partial.uWindDir.value.y, -0.5)
+  assert.equal(partial.uSunDir.value.x, 0.2)
+  assert.equal(partial.uSunDir.value.y, 0.78)
+  assert.equal(partial.uSunDir.value.z, 0.7)
+})
+
+test('water surface shaders keep smoothstep edges ascending', () => {
+  for (const source of [WATER_VERTEX_GLSL, WATER_FRAGMENT_GLSL]) {
+    assert.ok(!/smoothstep\(\s*0\.0\s*,\s*-/.test(source), 'smoothstep edge0 must be less than edge1')
+  }
+  assert.ok(WATER_VERTEX_GLSL.includes('smoothstep(0.0, 4.0, -uTemperatureC)'))
+  assert.ok(WATER_FRAGMENT_GLSL.includes('smoothstep(0.0, 4.0, -uTemperatureC)'))
+})
+
 test('createWaterUniforms and syncWaterUniforms mutate uniforms in-place with zero allocations', () => {
   const uniforms = createWaterUniforms({
     windSpeed: 1.5,
