@@ -3,29 +3,34 @@ import assert from 'node:assert/strict'
 import { createBowWave } from '../src/offshore/index.js'
 import { createOffshoreSim } from '../demo/offshore/sim.js'
 
-// The sheet only needs shared uniforms and a surface height from the ocean.
-const ocean = { uniforms: {}, heightAt: () => 0 }
-const shot = wave => {
-  const g = wave.object.geometry, n = g.drawRange.count ? g.attributes.position.updateRanges[0].count : 0
-  return [g.drawRange.count, ...g.attributes.position.array.slice(0, n)]
+const make = () => {
+  const sim = createOffshoreSim({ seed: 6138, scale: 1.115, look: { sheets: 0, field: { range: 3 } } })
+  return { sim, wave: createBowWave({ sim }) }
 }
+const shot = ({ sim }) => sim.field.pack(new Uint8Array(sim.field.bytes))
 
-test('bow wave comes in separate gestures, stays finite and repeats after a seek', async () => {
-  const sim = createOffshoreSim({ seed: 6138, scale: 1.115, look: { sheets: 0 } })
-  const wave = await createBowWave({ renderer: {}, ocean, sim })
-  sim.advance(0)
-  const restore = sim.checkpoint(), restoreWave = wave.checkpoint()
-  let busy = 0, calm = 0, at = 0, kept
+test('bow wave comes in separate surges, joins the sea and repeats after a seek', () => {
+  const a = make(), { lift, foam } = a.sim.field.overlay()
+  a.sim.advance(0)
+  const restore = a.sim.checkpoint(), restoreWave = a.wave.checkpoint()
+  let busy = 0, calm = 0, at = 0, kept, top = 0
   for (let t = 0; t < 20; t += .1) {
-    sim.advance(t)
-    if (wave.update(t)) { busy++; const s = shot(wave); assert.ok(s.every(Number.isFinite)); if (!kept) { kept = s; at = t } } else calm++
+    a.sim.advance(t)
+    const before = a.sim.field.h.slice(), n = a.wave.update(t)
+    assert.deepEqual(a.sim.field.h, before, 'the overlay never enters the simulation')
+    const peak = [0, 0]
+    lift.forEach((x, i) => { assert.ok(x >= 0 && x < 3); const q = i < lift.length / 2 ? 0 : 1; peak[q] = Math.max(peak[q], x) })
+    top = Math.max(top, ...peak)
+    assert.ok(foam.every(Number.isFinite))
+    for (const p of peak) p > .8 ? busy++ : p < .25 && calm++
+    if (n && !kept && t > 4) { kept = shot(a); at = t }
   }
-  assert.ok(busy > 20 && calm > 10, `gestures and pauses: ${busy} / ${calm}`)
+  assert.ok(busy > 40 && calm > 60 && top > 1, `${busy} / ${calm} / ${top}`)
   restore(); restoreWave()
-  sim.advance(at); wave.update(at)
-  assert.deepEqual(shot(wave), kept)
-  const other = createOffshoreSim({ seed: 6138, scale: 1.115, look: { sheets: 0 } }), direct = await createBowWave({ renderer: {}, ocean, sim: other })
-  other.advance(at); direct.update(at)
-  assert.deepEqual(shot(direct), kept)
-  wave.dispose(); direct.dispose()
+  a.sim.advance(at); a.wave.update(at)
+  assert.deepEqual(shot(a), kept)
+  const b = make()
+  b.sim.advance(at); b.wave.update(at)
+  assert.deepEqual(shot(b), kept)
+  a.wave.dispose(); b.wave.dispose()
 })

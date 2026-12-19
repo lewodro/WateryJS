@@ -355,7 +355,8 @@ export function oceanShaders(sea, options = {}) {
   let band: vec2f = vec2f(along,across);
   // Calm water reads its films from coarser levels: the fine veins go, the
   // broad foam they sit in stays.
-  let calm: f32 = clock.z;
+  // Fresh foam at the hull keeps its torn edges.
+  let calm: f32 = clock.z * (1.0 - 0.8 * smoothstep(0.12, 0.5, fs.z));
   let lodA: f32 = max(2.6 * calm, log2(foot * 256.0 / 8.5));
   let lodB: f32 = max(2.0 * calm, log2(foot * 256.0 / 13.0));
   let lodC: f32 = max(2.6 * calm, log2(foot * 256.0 / 3.2));

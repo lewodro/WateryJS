@@ -20,7 +20,7 @@ export async function build({ r, scene, camera, params, seed, inputs }) {
   const sim = createOffshoreSim({ seed, scale, sea:probes,
     // The bow wave throws the water: no fringe of sheets besides it, and the
     // after half of the ship stays dark.
-    look: { sheets: 0, aftFoam: .15, field: { foamLife: 5.5 } } })
+    look: { sheets: 0, aftFoam: .15, field: { foamLife: 5.5, range: 3 } } })
   const { sea, plan, form, hull, field, flow } = sim
   const ocean = await createOcean({ renderer: r, sea, field, plan, seed, sprayBudget: sim.spray.budget, deckTop: 6.4, keelDepth: 3.2, wind: sim.windDir, optics: { calm: 1 } })
 
@@ -43,10 +43,9 @@ export async function build({ r, scene, camera, params, seed, inputs }) {
   sun.shadow.normalBias = 0.04
   scene.add(hemi, sun, sun.target)
 
-  // The bow shoulders the sea: one wedge and two scallops per swell, with
+  // The bow shoulders the sea: one surge and two weaker ones per swell, with
   // their few drops. They need the settling ticks, so they join before them.
-  const bow = await createBowWave({ renderer: r, ocean, sim })
-  scene.add(bow.object)
+  const bow = createBowWave({ sim })
 
   const rig = createCameraRig({ length: plan.length })
   sim.onTick(kind => {
@@ -97,8 +96,8 @@ export async function build({ r, scene, camera, params, seed, inputs }) {
     // The contact film steps on every second tick.
     const drift = ahead + (sim.tick & 1)*TICK
     ocean.update({ camera, seconds: t, hull: boatMatrix, wake, drift })
+    bow.update(t, ahead, drift)
     ocean.uploadField({skipUnchanged:true, ahead:drift})
-    bow.update(t, ahead)
     ocean.uploadSpray(sim.spray, ahead)
     const centre = hull.point(hull.centre[0], 0, 0, pw)
     sun.target.position.set(centre[0], 0, centre[2])

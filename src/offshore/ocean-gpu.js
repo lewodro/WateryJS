@@ -4,20 +4,6 @@ import { BackSide, NodeMaterial, NormalBlending } from 'three/webgpu'
 import { attribute, positionGeometry, sampler, texture, uniform, uv, varying, wgslFn } from 'three/tsl'
 import { skyInputs, sprayFragmentInputs } from './ocean-shader.js'
 
-// A host-built sheet of water: world positions and normals come as attributes.
-export function gpuSheet(sh, inputs, u) {
-  const node = new NodeMaterial()
-  const own = { world: varying(positionGeometry, 'vSheetWorld'), normal: varying(attribute('normal', 'vec3'), 'vSheetNormal'), shape: varying(attribute('shape', 'vec4'), 'vSheetShape') }
-  node.fragmentNode = wgslFn(sh.wgsl)(...inputs.flatMap(([n, t]) => {
-    if (own[n]) return [own[n]]
-    if (t !== 'tex') return [uniform(u[n].value)]
-    const map = texture(u[n].value)
-    return [map, sampler(map)]
-  }))
-  node.fog = node.lights = false
-  return node
-}
-
 export function gpuMaterials(sh, u) {
   const uniforms = new Map()
   const U = name => {
