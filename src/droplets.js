@@ -14,7 +14,7 @@ export const dropInputs = {
   drClock: 'vec4', drView0: 'vec4', drView1: 'vec4', drView2: 'vec4', drLens: 'vec4', drSize: 'vec4',
   drClip: 'vec4', drSun: 'vec4', drLight: 'vec4', drSky: 'vec4', drDeep: 'vec4'
 }
-const family = 40, arms = 8
+const family = 32, arms = 12, dusty = 6
 
 function program({ level, stage, flow, columns, seed }) {
   // clock = (t, level(t), head(t) of a custom hydrograph, freeze)
@@ -58,18 +58,18 @@ fn dropPlace(corner:vec2f,id:f32,clock:vec4f,view0:vec4f,view1:vec4f,view2:vec4f
   let aim:vec4f=dropHash(burst,turn,2u);
   let arm:vec4f=dropHash(clan,turn,4u);
   let free:vec4f=dropHash(id,turn,5u);
-  // Two strings of a burst break up into fine dust.
-  let dust:f32=step(${arms}.-2.5,limb);
+  // Half of a burst is fine dust.
+  let dust:f32=step(${arms - dusty}.-.5,limb);
   // Now and then a lump is thrown far out.
   let far:f32=step(pace.z,.045)*(1.-dust);
   let power:f32=aim.z*aim.z;
   let rank:f32=(id-clan*${family}.)/${family}.;
   // A string is drawn out over a moment, so it hangs along its own arc.
   let span0:f32=.015+.2*arm.w*arm.w*arm.w;
-  let age:f32=(cycle-turn)*slot-mix((rank+.035*(own.x-.5))*span0,.07*own.x,dust);
+  let age:f32=(cycle-turn)*slot-mix((rank+.06*(own.x-.5))*span0,.16*own.x,dust);
   if(age<=.0){return gone;}
   let born:f32=clock.x-age;
-  let col:f32=pick.x*${lit(columns - 1)}+mix((arm.x-.5)*1.6,(own.y+free.y-1.)*9.,dust);
+  let col:f32=pick.x*${lit(columns - 1)}+mix((arm.x-.5)*1.6,(own.y+free.y-1.)*13.,dust);
   let i:i32=i32(clamp(col,.0,${lit(columns - 1)}));
   let a:vec4f=LOAD(lips,i,0);
   let b:vec4f=LOAD(lips,i,1);
@@ -94,7 +94,7 @@ fn dropPlace(corner:vec2f,id:f32,clock:vec4f,view0:vec4f,view1:vec4f,view2:vec4f
     at.y=clock.y;
     at.z=at.z+.05+.12*aim.x;
     // A crown: the strings stand around the hit, open towards the pool.
-    let angle:f32=3.1416*(limb+.2+.6*arm.x)/${arms - 2}.-.1;
+    let angle:f32=3.1416*(limb+arm.x)/${arms - dusty}.-.1;
     let rise:f32=(.75+2.5*power+1.1*far)*(.55+.45*force)*(.7+.5*arm.z);
     let flung:f32=(.35+.85*aim.y+1.7*far)*(.5+.42*rise)*(.65+.6*arm.y);
     speed=vec3f(cos(angle)*flung*(1.-.55*far)+.3*exit.x,rise,(.18+.95*sin(angle))*flung*.8)*whip;
@@ -102,21 +102,29 @@ fn dropPlace(corner:vec2f,id:f32,clock:vec4f,view0:vec4f,view1:vec4f,view2:vec4f
     let push:f32=(.25+1.5*power)*(.5+.5*force);
     speed=speed*vec3f(1.,.8,.95)+vec3f((aim.x-.5)*1.3+(arm.x-.5)*.8,.25+1.5*aim.y*(.4+.6*arm.z),.55+.8*arm.y)*push*whip;
   }
-  speed=speed+(free.xyz-vec3f(.5))*mix(.018+.09*arm.z*arm.z,.62,dust)*vec3f(1.,.8,1.);
-  at=at+(own.yzw-vec3f(.5))*mix(.0016,.03,dust)+speed*age;
+  // A thread thins and tears at some places long before others. What is left
+  // of it draws together into a few beads with odd gaps between them.
+  let place:vec2f=vec2f(2.6*rank+37.*arm.x,11.*arm.y+.37*turn);
+  let weak:f32=plungeNoise(place*1.9,grain);
+  let torn:f32=smoothstep(.02,.15,age*(1.+1.5*weak)-.05*arm.z);
+  // It waves as one body. Only loose drops go their own way.
+  let wave:vec3f=vec3f(plungeNoise(place,grain),plungeNoise(place+vec2f(5.3,1.7),grain),plungeNoise(place+vec2f(1.9,8.1),grain));
+  speed=speed+mix(.34*wave+(free.xyz-vec3f(.5))*.22*torn,(free.xyz-vec3f(.5))*(.5+.7*own.z),dust)*vec3f(1.,.8,1.);
+  at=at+(own.yzw-vec3f(.5))*mix(.0005,.05,dust)+speed*age;
   at.y=at.y-4.905*age*age;
   speed.y=speed.y-9.81*age;
   if(at.y<clock.y+.001){return gone;}
   let seen:vec3f=vec3f(dot(view0,vec4f(at,1.)),dot(view1,vec4f(at,1.)),-dot(view2,vec4f(at,1.)));
   if(seen.z<clip.x+.03){return gone;}
-  // A thread pinches into beads as it ages: a heavy head, then finer ones.
-  let neck:f32=smoothstep(.03,.2,age);
-  let knots:f32=2.+floor(6.*arm.z);
-  let bead:f32=mix(.8,pow(abs(cos(3.1416*knots*(rank+.1*sin(6.*rank+9.*arm.x)))),2.5),neck);
-  // No two beads of a thread weigh the same.
-  let heft:f32=(.55+.8*own.y)*(.0007+.0017*aim.y*arm.y+.0034*pow(arm.w,9.))*(1.+4.2*far*(1.-.6*rank));
-  var radius:f32=size.x*mix(heft*(.1+.9*bead)*(1.-.5*rank),.0003+.0007*own.w*own.w,dust)*smoothstep(.0,.02,age);
-  radius=min(radius,.075*seen.z);
+  let keep:f32=step(.84,own.z);
+  let crumb:f32=step(.5,own.z)*(1.-keep);
+  let heft:f32=(.0008+.0015*aim.y*arm.y+.0016*pow(arm.w,9.))*(1.+1.5*far);
+  let thread:f32=heft*(.2+.5*clamp(.5+1.1*weak,.0,1.))*(1.-.55*rank);
+  let bead:f32=heft*(keep*(.35+.5*own.y+1.1*pow(own.w,6.))+crumb*(.1+.16*own.y));
+  var radius:f32=size.x*mix(mix(thread,bead,torn),.00016+.0005*own.w*own.w*own.w,dust)*smoothstep(.0,.02,age);
+  radius=min(radius,.06*seen.z);
+  // Half the way to the next drop: neighbours of a whole thread touch.
+  let link:f32=.75*length(speed)*span0/${family}.;
   let reach:f32=.5*lens.y*size.y/seen.z;
   let px:f32=radius*reach;
   let fade:f32=smoothstep(.07,.2,seen.z)*min(1.,size.z);
@@ -127,7 +135,7 @@ fn dropPlace(corner:vec2f,id:f32,clock:vec4f,view0:vec4f,view1:vec4f,view2:vec4f
   let screen:vec2f=vec2f(dot(view0.xyz,speed),dot(view1.xyz,speed));
   let rate:f32=length(screen);
   let along:vec2f=mix(vec2f(.0,1.),screen/max(.001,rate),step(.01,rate));
-  let stretch:f32=1.+min(.42,.075*rate);
+  let stretch:f32=mix(clamp(link*rate/max(.01,length(speed))/max(.00005,radius),1.,7.)*(1.-.5*torn)+.5*torn,1.,dust)+min(.42,.075*rate);
   let pad:f32=(drawn+1.2)/drawn;
   let local:vec2f=corner*pad;
   let shift:vec2f=(vec2f(along.y,-along.x)*local.x+along*(local.y*stretch))*(drawn/reach);
@@ -135,7 +143,7 @@ fn dropPlace(corner:vec2f,id:f32,clock:vec4f,view0:vec4f,view1:vec4f,view2:vec4f
   let mid:vec2f=seen.xy*lens.xy/seen.z-lens.zw;
   if(abs(mid.x)>1.1||abs(mid.y)>1.1){return gone;}
   let p:vec2f=mid+shift*lens.xy/seen.z;
-  return mat4x4f(vec4f(p,.0,1.),vec4f(local,along),vec4f(seen.z,drawn,fade*mix(1.,.5,dust)*min(1.,solid/(drawn*drawn)),radius),vec4f(own.x,px,.5+.5*p));
+  return mat4x4f(vec4f(p,.0,1.),vec4f(local,along),vec4f(seen.z,drawn,fade*mix(1.,.62,dust)*min(1.,solid/(drawn*drawn)),radius),vec4f(own.x,px,.5+.5*p));
 }`
   const fragment = `
 fn dropShade(local:vec4f,body:vec4f,tone:vec4f,wall:f32,world:vec3f,view0:vec4f,view1:vec4f,view2:vec4f,clip:vec4f,sun:vec4f,light:vec4f,sky:vec4f,deep:vec4f)->vec4f{
@@ -160,15 +168,15 @@ fn dropShade(local:vec4f,body:vec4f,tone:vec4f,wall:f32,world:vec3f,view0:vec4f,
   let edge:f32=1.-n.z;
   let rim:f32=smoothstep(.42,.92,edge);
   let ring:f32=smoothstep(.16,.44,edge)*(1.-smoothstep(.5,.78,edge));
-  var rgb:vec3f=lens*(1.-.24*ring)+sky.xyz*(.95*rim);
-  let bright:f32=pow(max(.0,dot(n,normalize(l+vec3f(.0,.0,1.)))),180.);
+  var rgb:vec3f=lens*(1.-.13*ring)+sky.xyz*(.6*rim);
+  let bright:f32=pow(max(.0,dot(n,normalize(l+vec3f(.0,.0,1.)))),70.);
   // Light gathered on the far side of the drop from the sun.
   let gap:vec2f=n.xy+l.xy*.62;
   let focus:f32=exp(-15.*dot(gap,gap))*(.35+.65*smoothstep(.4,-.6,l.z));
-  rgb=rgb+light.xyz*(5.*bright+1.5*focus);
+  rgb=rgb+light.xyz*(1.5*bright+.95*focus);
   // Specks take the tone of the air and only burn against the sun.
   let mean:vec3f=sky.xyz*.42+deep.xyz*.3+light.xyz*(.07+1.1*pow(max(.0,-l.z),3.));
-  return vec4f(mix(rgb,mean,fine),alpha*mix(.76+.24*max(rim,min(1.,bright+focus)),.86,fine));
+  return vec4f(mix(rgb,mean,fine),alpha*mix(.62+.3*max(rim,min(1.,bright+focus)),.86,fine));
 }`
   return { vertex: gridProgram(vertex, helpers), fragment: gridProgram(fragment, '') }
 }
@@ -278,11 +286,19 @@ export function createDropletCloud({ renderer, cascade, count = 100000, seed = 6
   geometry.setAttribute('position', quad.attributes.position)
   geometry.setAttribute('dropId', new InstancedBufferAttribute(Float32Array.from({ length: count }, (_, i) => i), 1))
   geometry.instanceCount = count
-  let object = null, disposed = false, amount = 1
-  async function prepare(depth) {
+  let object = null, disposed = false, amount = 1, job = null
+  /** Resolves to one and the same object, or to null after dispose(). */
+  function prepare(depth) {
+    if (disposed) return Promise.resolve(null)
+    job ??= make(depth).catch(error => { job = null; throw error })
+    return job.then(made => disposed ? null : made)
+  }
+  async function make(depth) {
     refs.drDepth.value = refs.drSurface.value = depth
     const material = renderer.isWebGPURenderer ? await gpuMaterial(code, refs) :
       new ShaderMaterial({ uniforms: refs, vertexShader: classicVertex(code.vertex.glsl), fragmentShader: classicFragment(code.fragment.glsl) })
+    // Disposed while the modules were loading.
+    if (disposed) { material.dispose(); return null }
     Object.assign(material, { name: 'WateryJS droplets', transparent: true, depthTest: false, depthWrite: false, blending: NormalBlending })
     object = new Mesh(geometry, material)
     object.name = 'WateryJS droplets'
@@ -315,6 +331,7 @@ export function createDropletCloud({ renderer, cascade, count = 100000, seed = 6
     disposed = true
     object?.removeFromParent()
     object?.material.dispose()
+    object = null
     geometry.dispose(); quad.dispose(); lipMap.dispose(); grain.dispose(); blank.dispose()
   }
   return { prepare, frame, dispose, refs, get object() { return object },
