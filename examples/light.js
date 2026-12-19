@@ -10,10 +10,21 @@ float ripple(vec2 p){
  float m=max(abs(uv.x-.5),abs(uv.y-.5));
  return texture2D(waves,uv).r*(1.-smoothstep(.42,.5,m));
 }
+uniform vec4 bursts[2];
+// The stem shoulders the water aside in short bursts: a lip rises at the hull,
+// leans out, runs aft and sinks within half a second.
+float shoulder(vec2 l){
+ vec4 b=l.x<0.?bursts[0]:bursts[1];
+ float age=uTime-b.x;
+ if(age<=0.||age>.6||abs(l.y+.6)>2.)return 0.;
+ float fore=max(0.,-l.y),off=abs(l.x)-(.8-.13*fore*fore)-.5*age;
+ float run=(l.y+1.15-2.4*age)/.55;
+ return b.y*smoothstep(0.,.12,age)*(1.-smoothstep(.22,.6,age))*exp(-run*run-off*off*34.);
+}
 float hullWave(vec2 p){
  float b=p.y-craft.y,x=abs(p.x-craft.x);
  float bow=exp(-pow(abs(x-.38-.38*(b+2.)),2.)*5.-pow(abs(b+.68),2.)*.46);
- return sampleKelvinWake(p,craft.xy,craft.zw,1.56).x*.41+bow*.105+ripple(p)*.78;
+ return sampleKelvinWake(p,craft.xy,craft.zw,1.56).x*.41+bow*.105+shoulder(p-craft.xy)*.24+ripple(p)*.78;
 }`
 export const vertex=WATER_VERTEX_GLSL.replace('void main()',pressure+'\nvoid main()').replace('disp.y += fbmH;','disp.y += fbmH; disp.y += hullWave(xz+disp.xz);')
 
@@ -30,6 +41,11 @@ vec3 back(vec2 p,float d){
 }
 // Filtered by distance: detail below a pixel becomes its mean, not sparkle.
 float soft(vec2 p){return texture2D(grain,(p+.5)/512.).r;}
+// The same with round contours, for shapes that are cut out with a sharp edge.
+float fold(vec2 p){
+ vec2 i=floor(p),f=p-i;
+ return textureGrad(grain,(i+f*f*(3.-2.*f)+.5)/512.,dFdx(p)/512.,dFdy(p)/512.).r;
+}
 vec3 fogWater(vec3 c,vec3 p,float s){
  vec3 ext=absorb*.5,glow=mix(vec3(.11,.35,.4),uShallowColor,.62);
  vec3 trans=exp(-s*ext);
@@ -102,17 +118,27 @@ void main(){
  // finer layer which only frays their edges.
  vec2 w=q*vec2(1.,.6);
  float drift=soft(w*.8+9.);
- float mass=soft(w*2.1+drift*1.9)*.64+soft(w*4.6+drift*3.1+4.)*.36;
- float fray=soft(q*8.+mass*6.)*.62+soft(q*19.+drift*9.)*.38;
- float froths=mass*.84+fray*.16;
+ float mass=fold(w*2.1+drift*1.9)*.64+fold(w*4.6+drift*3.1+4.)*.36;
+ float fray=fold(q*vec2(9.,5.5)+mass*5.)*.6+fold(q*vec2(23.,14.)+drift*9.)*.4;
+ float froths=mass*.84+.08+(fray-.5)*.36;
  float shape=1.-smoothstep(.06,max(.11,.38+astern*.085),abs(local.x+.5*(drift-.5)));
  float sides=exp(-9.*pow(abs(abs(local.x)-.81-.15*astern),2.))*(1.-smoothstep(1.8,5.8,astern))*smoothstep(-2.,-.32,astern);
  float prop=smoothstep(.75,2.05,astern)*exp(-.095*astern);
  float aerated=1.1*sides+wake.y*.94+wash*(shape*.84+.16*prop);
+ aerated+=1.5*shoulder(local);
  float airMass=clamp(aerated,0.,1.26);
  // Solid foam in the folds, and around it a thin skin with open holes.
- float rise=froths-.83+.49*min(airMass,1.);
- float foam=max(smoothstep(.0,.15,rise)*(.84+.16*smoothstep(.34,.56,fray)),.5*smoothstep(-.17,.02,rise)*smoothstep(.47,.6,fray))*smoothstep(.04,.5,airMass);
+ // Where hardly any air is left, not even the highest folds carry a skin.
+ float rise=froths-.83+.49*min(airMass,1.)-.3*(1.-smoothstep(.08,.45,airMass));
+ // Most edges are torn, some fade. The water lies still while the boat leaves,
+ // so a hole keeps its place in it and opens with age, long side along the track.
+ float age=smoothstep(.2,6.5,astern),px=fwidth(rise);
+ float edge=max(px,mix(.035,.17,smoothstep(.5,.66,drift)));
+ float hole=fold(q*vec2(5.2,2.)+drift*2.6)*.58+fold(q*vec2(2.2,.8)+mass*1.2+5.)*.42+(fray-.5)*.34;
+ float shut=1.-smoothstep(0.,max(.05,fwidth(hole)),hole-mix(.64,.5,age));
+ float foam=smoothstep(0.,edge,rise)*shut*smoothstep(.04,.5,airMass)*mix(1.,.72,age);
+ // Fresh breaks and torn rims are white, the mass between them is tinted.
+ float lip=max((1.-smoothstep(.03,.14,rise))*(1.-.6*age),1.-smoothstep(-.6,1.1,astern));
  if(!gl_FrontFacing){
    vec3 through=refract(-V,-N,1.333);
    float tir=1.-smoothstep(.63,.687,incidence);
@@ -129,8 +155,8 @@ void main(){
  vec3 entry=p+transmitted*min(4.5,thickness/max(.2,-transmitted.y));
  vec4 clip=projectionMatrix*viewMatrix*vec4(entry,1.);
  vec2 rb=.5+.5*clip.xy/clip.w;
- float edge=smoothstep(.0,.07,min(min(rb.x,1.-rb.x),min(rb.y,1.-rb.y)));
- rb=mix(uv,rb,.83*edge);
+ float inside=smoothstep(.0,.07,min(min(rb.x,1.-rb.x),min(rb.y,1.-rb.y)));
+ rb=mix(uv,rb,.83*inside);
  float hit=texture2D(depthMap,rb).x;
  vec3 backPos=back(rb,hit);
  if(hit<=gl_FragCoord.z||backPos.y>p.y){rb=uv;backPos=bottom;}
@@ -152,7 +178,8 @@ void main(){
  float shore=(1.-smoothstep(.0,.32,thickness))*smoothstep(.01,.07,thickness);
  // The bank foams in places, with bare water between them.
  foam=max(foam,smoothstep(.36,.6,froths)*smoothstep(.4,.62,drift)*shore*.8);
- vec3 froth=mix(vec3(.27,.32,.29),mix(vec3(.95),lightTint,.35)*1.06,smoothstep(.3,.66,fray*.45+mass*.3+soft(q*47.+fray*3.)*.25)*(.3+.7*foam))*(.67+.33*lit);
+ float tone=fray*.45+mass*.3+soft(q*47.+fray*3.)*.25;
+ vec3 froth=mix(mix(vec3(.2,.32,.3),vec3(.66,.7,.64),smoothstep(.3,.62,tone)),mix(vec3(1.),lightTint,.22)*1.08,lip*smoothstep(.2,.5,tone))*(.67+.33*lit);
  c=mix(c,froth,min(1.,foam*(.66+.48*uFoamStrength)));
  // Air below the surface: one broad pale body under the open foam.
  c=mix(c,(uShallowColor*.4+.06)*(.6+.4*lit),min(.5,aerated*.36)*(1.-foam));

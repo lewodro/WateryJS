@@ -4,7 +4,7 @@ import {createWaterUniforms,getWaterPreset,createSplashPool,createBuoyancySolver
   createWetnessTracker,sampleWaveHeight} from '../src/index.js'
 import {createHullForm} from '../src/skiff/hull.js'
 import {buildBoat} from '../demo/skiff/boat.js'
-import {landscape,grain,bed,common} from './cove.js'
+import {landscape,grain,bed} from './cove.js'
 import {bowSpray} from './spray.js'
 import {createRipples} from './ripples.js'
 import {vertex,surface,screen,scenePlate,finish} from './light.js'
@@ -82,7 +82,7 @@ function hold(){
  held.material.uniforms.plate.value=plate;dissolve=1
 }
 
-// Pool for splashes under the pointer. The bow throws its own fans.
+// Pool for splashes under the pointer. The bow has its own few.
 const spray=createSplashPool({maxParticles:256}),g=new T.BufferGeometry()
 for(const [k,src,n] of [['position',spray.positions,3],['aScale',spray.scales,1],['opacity',spray.alphas,1],['speed',spray.velocities,3]])
  g.setAttribute(k,new T.BufferAttribute(src,n).setUsage(T.DynamicDrawUsage))
@@ -91,9 +91,9 @@ const drops=new T.Points(g,new T.ShaderMaterial({uniforms:u,transparent:true,dep
  gl_PointSize=clamp(res.y*aScale*.05/-eye.z,1.,11.);strength=opacity*smoothstep(-.03,.13,position.y);}`,
  fragmentShader:`uniform sampler2D depthMap;uniform vec2 res;varying float strength;void main(){if(texture2D(depthMap,gl_FragCoord.xy/res).r<gl_FragCoord.z)discard;float a=1.-smoothstep(.0,.51,length(gl_PointCoord-.5));gl_FragColor=vec4(1.15,1.04,.86,a*strength*.6);}`}))
 drops.frustumCulled=false
-const fans=bowSpray(u,common)
+const bow=bowSpray(u,hull)
 // After the water, which would otherwise paint over them.
-fx.add(drops,fans.group)
+fx.add(drops,bow.drops)
 const {sin,cos,min,max}=Math,clamp=x=>max(0,min(1,x)),S=(a,b,x)=>{const f=clamp((x-a)/(b-a));return f*f*(3-2*f)}
 const body={points:[[-.66,-1.28],[.66,-1.28],[-.66,1.28],[.66,1.28]],stiffness:173,draft:-.006}
 const hydro=createBuoyancySolver({windSpeed:2.5,windDir:[.6,-.8],damping:.79}),wet=createWetnessTracker()
@@ -104,9 +104,9 @@ const presets=['lagoon','river','ocean','glacier']
 // them looks like in a golden inlet: its own scatter colour, loss per metre
 // (red, green, blue) and share of suspended matter.
 const place={
- lagoon:{shallowColor:0x9ab69c,deepColor:0x1f6266,absorb:[.4,.21,.195],silt:.2},
- river:{shallowColor:0x8f7c48,deepColor:0x34371f,absorb:[.42,.46,.72],silt:.55},
- ocean:{shallowColor:0x3f8494,deepColor:0x0b2d49,absorb:[.74,.3,.17],silt:.08},
+ lagoon:{shallowColor:0x6fc9b0,deepColor:0x17646e,absorb:[.5,.2,.165],silt:.14},
+ river:{shallowColor:0x85895a,deepColor:0x2a4030,absorb:[.42,.36,.52],silt:.3},
+ ocean:{shallowColor:0x2c84a4,deepColor:0x072b55,absorb:[.8,.31,.13],silt:.04},
  glacier:{shallowColor:0xb5d6d2,deepColor:0x5c98a0,absorb:[.66,.4,.36],silt:.85},
 }
 const palette=Object.fromEntries(presets.map(key=>{
@@ -153,7 +153,7 @@ function run(t){
  boat.group.position.set(x,at('y'),z)
  boat.group.rotation.set(at('pitch')+.036,-.104*cos(t*.36),at('roll'),'YXZ')
  u.ahead.value=f/60
- fans.update(t,sampleWaveHeight(x,z-1,t,{windDir:[.6,-.8],windSpeed:2.5}).height+.1)
+ bow.update(t,sampleWaveHeight(x,z-1,t,{windDir:[.6,-.8],windSpeed:2.5}).height+.1)
  boat.prop.rotation.z=t*31
  boat.frame.updateWorldMatrix(true,false);u.hullInverse.value.copy(boat.frame.matrixWorld).invert()
  u.craft.value.set(x,z,.432*cos(.36*t),-4.05)
