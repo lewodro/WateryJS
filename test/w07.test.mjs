@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createOceanSpectrum,createOceanReference,inverseOceanGrid,oceanFrequency,oceanWavenumber,oceanConjugate,oceanPhase} from '../src/offshore/spectrum.js'
+import {createOceanSpectrum,createOceanReference,foamRunup,inverseOceanGrid,oceanFrequency,oceanWavenumber,oceanConjugate,oceanPhase} from '../src/offshore/spectrum.js'
 import {gridAxis} from '../src/offshore/ocean.js'
 import {hash01} from '../src/offshore/random.js'
 import {createSea} from '../src/offshore/sea.js'
@@ -122,4 +122,21 @@ test('foam remains in the current after a crest, ages, then clears on replay wit
   assert.equal(sea.stats.variance,0)
   const p=sea.sample(2**30,-1e8,1234567)
   assert.equal(p.y,0);assert.equal(p.ny,1);assert.equal(p.jacobian,1)
+})
+
+test('foam after a jump matches foam after playing there', () => {
+  const s=createOceanSpectrum({n:32,depth:30}),t=9,size=32*32*12
+  const play=createOceanReference(s),jump=createOceanReference(s),bare=createOceanReference(s)
+  for(let i=0;i<=540;i++)play.update(i/60)
+  jump.update(0);for(const at of foamRunup(0,t,.2))jump.update(at)
+  jump.update(t);bare.update(0);bare.update(t)
+  const total=r=>{let v=0;for(let i=0;i<size/4;i++)v+=r.grid[2*size+4*i];return v}
+  const whole=total(play)
+  assert.ok(whole>0)
+  assert.ok(Math.abs(total(jump)/whole-1)<.3,'shares '+total(jump)/whole+' '+total(bare)/whole)
+  assert.ok(Math.abs(total(jump)-whole)<.5*Math.abs(total(bare)-whole),'shares '+total(jump)/whole+' '+total(bare)/whole)
+  for(const [a,b] of [[0,.02],[3,3.25],[undefined,4],[9,2],[0,.7],[0,60]]){
+    const way=[a,...foamRunup(a,b),b].filter(v=>v!==undefined)
+    for(let i=(b>=a&&b-a<3.2)?1:2;i<way.length;i++)assert.ok(way[i]>way[i-1]&&way[i]-way[i-1]<=.2501)
+  }
 })

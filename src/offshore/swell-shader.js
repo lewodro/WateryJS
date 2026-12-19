@@ -151,7 +151,7 @@ fn oceanPixel(pos:vec3f,labelXZ:vec2f,side:f32,${args(keys.shade)},TEX(tiles),TE
   let lost:f32=max(.0,m0.z+m1.z+m2.z-dot(grad0.xy,grad0.xy)-dot(grad1.xy,grad1.xy)-dot(grad2.xy,grad2.xy));
   let st:vec2f=labelXZ+fine.zw;
   let film:vec4f=seaMicro(st,time.x,pitch,TEXARG(grain));
-  let micro:vec2f=(film.xy-vec2f(.5))*.145*light.w*(1.-.75*calm)*(1.-smoothstep(.012,.14,pitch))${iced('*max(.16,damp.z)')};
+  let micro:vec2f=(film.xy-vec2f(.5))*.145*light.w*(1.-.75*calm)*(1.-smoothstep(.012,.14,pitch))${iced('*max(.55,damp.z)')};
   // Complete Lagrangian tangents include both derivatives of horizontal
   // displacement. Use filtered slope variance only for unresolved waves.
   let tx:vec3f=vec3f(1.+jac.z,jac.x+micro.x,xz);
@@ -232,7 +232,15 @@ fn oceanPixel(pos:vec3f,labelXZ:vec2f,side:f32,${args(keys.shade)},TEX(tiles),TE
   ${when('var','let')} subsurface:vec3f=underwater*(.72+.28*light.w);
   ${when(`let along:f32=dot(clipW,vec4f(pos,1.));
   let straight:vec2f=seaPane(pos,clipX,clipY,clipW,pane);
-  var bent:vec2f=straight+vec2f(normal.x,normal.z*pane.z)*vec2f(.10,-.10)*min(1.,9./dist);
+  // How far a wavelet shifts what lies behind it grows with the water between:
+  // a shallow shoulder hardly moves, a deep keel sways.
+  let first:f32=seaBehindDepth(straight,pane,behindZ)-along;
+  let sight:f32=clamp(first*dist/max(.01,along),0.,16.);
+  let into:vec3f=normalize(mix(ray,refract(ray,normal,.75),.38));
+  var bent:vec2f=seaPane(pos+into*sight,clipX,clipY,clipW,pane);
+  // Nothing is known beyond the picture, so the shift fades towards its border.
+  let inset:vec2f=min(straight,vec2f(1.)-straight);
+  bent=clamp(mix(straight,bent,smoothstep(0.,.3,min(inset.x,inset.y))),vec2f(.001),vec2f(.999));
   var deep:f32=seaBehindDepth(bent,pane,behindZ)-along;
   if(deep<0.){bent=straight;deep=seaBehindDepth(bent,pane,behindZ)-along;}
   if(deep>0. && deep<160.){

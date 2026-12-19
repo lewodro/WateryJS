@@ -55,7 +55,12 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
     !Number.isInteger(rows)||rows<2||rows>12)throw RangeError('Invalid glacier measure')
   const s=seed%977,size=height/56
   const salt=(seed>>>0)%65521
-  const line=x=>54*size*(noise(x/150/size+s,s*.31,2.5)-.5)+26*size*(noise(x/52/size+s,7.5,s*.17)-.5)+16*size*Math.cos(x/width*5.1+s)
+  // Two or three bays eaten deep into the wall, and one buttress between them
+  // that the sea has not brought down yet.
+  const bay=[[-.33,.034,-36],[-.085,.026,-27],[.215,.04,-40],[.045,.03,13]].map(([at,w,d],i)=>
+    [(at+.03*(hash01(salt,i,81)-.5))*width,w*width*(.8+.4*hash01(salt,i,82)),d*Math.min(1,width/400)])
+  const bays=x=>bay.reduce((v,[at,w,d])=>v+d*Math.exp(-(((x-at)/w)**4)),0)
+  const line=x=>54*size*(noise(x/150/size+s,s*.31,2.5)-.5)+26*size*(noise(x/52/size+s,7.5,s*.17)-.5)+16*size*Math.cos(x/width*5.1+s)+size*bays(x)
   // Towards the rock the ice thins out.
   const bank=x=>ramp(0,.16,.5-Math.abs(x)/width)
   const crest=x=>height*(.56+.2*bank(x)+.42*(noise(x/96/size+s*1.7,3.5,s)-.5)+.17*(noise(x/31/size,9.5,s)-.5))
@@ -89,7 +94,7 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
     const [x,y,z]=p,bend=size*ramp(.3*height,1.2*height,y-waterline),top=face?.kind===faces.top?.45:1
     const inner=face&&face.kind===faces.crack?.6:1
     // Most of a face is one calm plane. Shells and plates sit in patches.
-    const torn=ramp(.5,.66,noise(x/15,y/19+3.1,z/15))
+    const torn=.22+.78*ramp(.42,.62,noise(x/15,y/19+3.1,z/15))
     const slab=plates(x/9+.02*y,y/31+z*.03,salt),flake=torn*chips(x/3.4+.1*z,y/4.6+z*.1,salt+31)
     const broad=noise(x/19,y/34,z/19+s)-.5
     // Years of snow pressed to layers: harder ones stand out as thin ledges.
@@ -172,21 +177,39 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
       const t=6.283*(j(71)+.25*k)+.5*(j(73+k)-.5),n=unit(Math.cos(t),.05+.1*j(80+k),Math.sin(t)),reach=size*(2.6+2.6*j(87+k))
       solid=clip(solid,n,n[0]*(x+Math.cos(t)*reach)+n[1]*(top-size*6)+n[2]*(z+Math.sin(t)*reach),faces.weathered)||solid
     }
-    // Two families of steep joints, square to each other and shared by the
-    // whole mass, split it into columns and slabs. Nothing else cuts it.
-    let slabs=[solid]
-    const turn=.7*(j(5)-.5)-.5*(line(x+6)-line(x-6))/12,cuts=lead?4+Math.floor(3*j(20)):r<3?3+Math.floor(3*j(20)):1+Math.floor(2*j(20))
+    // Steep joints split the mass. Their spacing is the point: a swarm of
+    // narrow splits on one side, calm ice next to it. Thrust planes cross
+    // them, and a joint that meets one often ends there.
+    let slabs=[{s:solid,open:true,deep:true}]
+    const turn=.7*(j(5)-.5)-.5*(line(x+6)-line(x-6))/12,calm=j(21)<.36,tilted=.34*(j(22)-.5)
+    const cleave=(pick,n,d,flat)=>{
+      const o=slabs[pick],[p,q]=split(o.s,n,d,faces.crack)
+      if(!p||!q)return
+      // Below a thrust plane nothing is open to the sky.
+      const [low,up]=n[1]>0?[p,q]:[q,p]
+      slabs.splice(pick,1,{...o,s:low,open:flat?false:o.open},{...o,s:up,deep:flat?false:o.deep})
+    }
+    const at=(X,Y,Z,n)=>n[0]*X+n[1]*Y+n[2]*Z,wide=()=>slabs.reduce((m,o,i)=>{const b=bounds(o.s),v=(b[3]-b[0])*(b[5]-b[2])*(b[4]-b[1]);return v>m[0]?[v,i]:m},[0,0])[1]
+    // One split along the face keeps the next layer behind.
+    if(r<3){
+      const b=bounds(solid),a=turn+.2*(j(23)-.5),n=unit(Math.sin(a),-.06+.1*j(24),Math.cos(a))
+      cleave(0,n,at(x,mix(b[1],b[4],.5),mix(b[2],b[5],.35+.35*j(25)),n))
+    }
+    if(r<3&&j(26)<(lead?.62:.3)){
+      const b=bounds(slabs[0].s),i=wide(),t=.75*(j(27)-.5),n=unit(t,1,.35*(j(28)-.35))
+      cleave(i,n,at(x,mix(Math.max(b[1],waterline),b[4],.3+.4*j(29)),mix(b[2],b[5],.5),n),true)
+    }
+    const b0=bounds(solid),centre=mix(b0[0],b0[3],.15+.7*j(30)),cuts=calm?2:lead?3+Math.floor(4*j(20)):2+Math.floor(2.5*j(20))
     for(let k=0;k<cuts;k++){
-      let pick=0,most=-1
-      slabs.forEach((s,i)=>{const b=bounds(s),v=(b[3]-b[0])*(b[5]-b[2]);if(v>most){most=v;pick=i}})
-      const b=bounds(slabs[pick]),across=b[3]-b[0]>(b[5]-b[2])*(lead?.75:1),a=turn+.3*(j(40+k)-.5),t=(j(50+k)-.5)*(k&1?.34:.1)
-      const n=across?unit(Math.cos(a),t,-Math.sin(a)):unit(Math.sin(a),t-.05,Math.cos(a))
-      const q=.16+.68*j(60+k),d=n[0]*mix(b[0],b[3],q)+n[1]*mix(b[1],b[4],.5)+n[2]*mix(b[2],b[5],q)
-      const halves=split(slabs[pick],n,d,faces.crack)
-      if(halves[0]&&halves[1])slabs.splice(pick,1,...halves)
+      const oblique=!calm&&k===cuts-1&&j(31)<.4,a=turn+.22*(j(40+k)-.5),t=oblique?(j(32)<.5?-1:1)*(.45+.4*j(33)):tilted+.1*(j(50+k)-.5)
+      const n=unit(Math.cos(a),t,-Math.sin(a)),X=calm?mix(b0[0],b0[3],(j(34)<.5?.1:.78)+.09*j(35)+.06*k):centre+size*(k<3?6.5:24)*(j(60+k)-.5),Y=mix(waterline,top,.5)
+      const d=at(X,Y,z,n)
+      // Seldom through everything: some stop at the thrust plane or the layer.
+      const list=slabs.filter(o=>support(o.s,n)>d+.6*size&&-support(o.s,n.map(v=>-v))<d-.6*size)
+      for(const o of list)if(j(90+3*k+slabs.indexOf(o)%3)<.66||list.length===1)cleave(slabs.indexOf(o),n,d)
     }
     const recent=lead&&noise(x/34+s,5.5,s)>.6
-    slabs=slabs.map((s,i)=>{
+    slabs=slabs.map(({s,open},i)=>{
       const k=q=>hash01(salt+r*8191+c,i,100+q),b=bounds(s),mx=(b[0]+b[3])/2,mz=(b[2]+b[5])/2
       const try_=(n,d,kind)=>{const c=clip(s,n,d,kind);if(c&&c.length>3)s=c}
       if(slabs.length>1){
@@ -194,7 +217,7 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
         // the sea more has gone, so the mass descends like a stair.
         const t=2*Math.PI*k(1),n=unit(.34*Math.cos(t)*k(2)**2,1,.34*Math.sin(t)*k(2)**2+.04)
         const sea=sat((mz-(line(mx)-pitch))/pitch),drop=size*(k(3)<.35?1.5*k(8):(lead?3+(8+20*sea)*k(9):3+11*k(9))*k(8)**.6)
-        try_(n,n[0]*mx+n[1]*(b[4]-drop)+n[2]*mz,faces.top)
+        if(open)try_(n,n[0]*mx+n[1]*(b[4]-drop)+n[2]*mz,faces.top)
         if(lead){
           // Slabs peeled off the front leave the next one standing back.
           const a=turn+.12*(k(4)-.5),f=unit(Math.sin(a),-.05+.06*k(5),Math.cos(a))
@@ -204,9 +227,9 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
       // Crushed upright edges, then one or two bites out of the upper rim.
       for(let q=0;q<(r<2?4:2);q++){
         const t=turn+Math.PI/4+q*Math.PI/2+.5*(k(20+q)-.5),n=unit(Math.cos(t),.1*(k(30+q)-.4),Math.sin(t))
-        try_(n,support(s,n)-size*(.3+1.9*k(40+q)**2),k(50+q)<.2?faces.fresh:faces.chip)
+        try_(n,support(s,n)-size*(.2+Math.min(1.9,.12*(b[3]-b[0])/size)*k(40+q)**2),k(50+q)<.2?faces.fresh:faces.chip)
       }
-      for(let q=0;q<(lead?3:2);q++){
+      for(let q=0;open&&q<(lead?3:2);q++){
         const t=2*Math.PI*k(60+q),n=unit(Math.cos(t),.5+.5*k(62+q),Math.sin(t)+.3)
         try_(n,support(s,n)-size*(.3+4.4*k(64+q)**1.8),k(67+q)<.2?faces.fresh:faces.chip)
       }

@@ -38,17 +38,20 @@ fn iceFacing($ARGS)->vec3f{
   let lean:vec3f=frFall.xyz*(size*f.y/frFall.w);
   let steep:f32=length(lean);
   let base:vec3f=frRise.xyz/max(.0001,size);
-  return normalize(mix(base,n,min(1.,f.x*1.1))+lean*(min(1.6,steep)/max(.0001,steep)));
+  // The slope of the growth shapes the rim. Behind it the own relief counts,
+  // or a half-frozen pillar would look like bare cloth.
+  let most:f32=mix(1.6,.3,smoothstep(.02,.4,k));
+  return normalize(mix(base,n,min(1.,f.x*1.6))+lean*(min(most,steep)/max(.0001,steep)));
 }
 fn iceMatter($ARGS)->vec4f{
   let k:f32=clamp((frState.x-frRise.w)/frFall.w,0.,1.);
   let age:f32=smoothstep(.0,.9,k);
   let wet:f32=max(frState.y,.85*(1.-smoothstep(.0,.3,frState.x-frRise.w))*(1.-smoothstep(.94,1.,frState.x)));
-  return vec4f(max(.006,frStuff.x*(.3+.7*age)),frStuff.y*(.35+.65*age),frStuff.z*frState.z*age,wet);
+  return vec4f(max(.006,frStuff.x*(.6+.4*age)),frStuff.y*(.35+.65*age),frStuff.z*frState.z*age,wet);
 }`
 
 // Grid cells between two breaths of the build: one takes a few microseconds.
-const breath=700
+const breath=500
 // Build one grid, then derive its full normals and the threshold gradient.
 function* patch(nx,ny,fill){
   const n=nx*ny,out={nx,ny,at:new Float32Array(3*n),rise:new Float32Array(4*n),fall:new Float32Array(4*n),
@@ -171,6 +174,51 @@ function* build(cascade,{seed=6138,columns=420,rows=160,pool=[220,170],splash=[3
     out.row=h;out.white=white;out.crest=crest
     return out
   }
+  const dot=(i,j)=>{const s=Math.sin(127.1*i+311.7*j+seed%97)*43758.5453;return s-Math.floor(s)}
+  // What years of dripping leave on a pillar, a hand's breadth and below:
+  // collars, drips that froze on, sharp flutes, frosted bands and cracks.
+  const skin={h:0,milk:0,crack:0,groove:0},near={a:NaN,b:NaN,list:[]}
+  function surface(x,f,bare){
+    skin.h=skin.milk=skin.crack=skin.groove=0
+    if(f<=0)return skin
+    const sway=noise(2.1*x,1.3*f),on=ramp(.06,.2,f)*bare
+    // Bands of frost with a clear border, broken by wet windows.
+    const hang=f+.16*noise(5.5*x,1)+.05*noise(19*x,4),band=noise(2.6*x+5,3.6*hang+.9*sway)+.3*noise(9*x,8*f),milk=ramp(.02,.2,band)
+    // Flutes: wide ridges, narrow cuts. They fade out under the frost.
+    const u=x/.072+.5*noise(6*x,2)+.5*noise(3*x,.9*f),cut=Math.abs(u-Math.round(u)),depth=.35+.65*dot(Math.round(u),91)
+    const flute=ramp(.3,.04,cut)*depth*(1-.45*milk)
+    // Growth rings: each bulges and falls back under its rim. Strong in
+    // places only, and never level for long.
+    const ring=f*11.5+1.5*noise(3.2*x,2*f)+.7*noise(9*x,3*f),r=ring-Math.floor(ring)
+    const rings=ramp(-.12,.3,noise(2.2*x+8,2.6*f))*(r<.78?(r/.78)**1.6:(1-r)/.22)
+    // Drips: long drops with a thick lower end, sitting alone or in pairs.
+    const a=Math.floor(x/.085),b=Math.floor(f/.15)
+    let drip=0
+    if(a!==near.a||b!==near.b){
+      near.a=a;near.b=b;near.list.length=0
+      for(let j=b-1;j<=b+1;j++)for(let i=a-1;i<=a+1;i++)
+        if(dot(i+7,j+13)<=.4)near.list.push(j+.2+.6*dot(j,i+31),i+.25+.5*dot(i,j+53),.22+.2*dot(i+3,j))
+    }
+    for(let n=0;n<near.list.length;n+=3){
+      const v=(f/.15-near.list[n])/.62
+      if(v<-1||v>.5)continue
+      const w=(x/.085-near.list[n+1])/near.list[n+2]
+      const room=v>0?1-4*v*v:(1+v)**1.2
+      if(w*w<room)drip=Math.max(drip,Math.sqrt(room-w*w))
+    }
+    skin.groove=flute*on;skin.milk=milk*on
+    skin.h=on*(.03*rings+.036*drip-.034*flute+.008*milk)
+    // A few cracks run down at a slant in short straight legs.
+    for(const c of cracks){
+      const t=(f-c.f)/c.l
+      if(t<0||t>1)continue
+      const leg=5*t,k=Math.floor(leg),bend=mix(dot(k,c.s),dot(k+1,c.s),leg-k)-.5
+      const away=Math.abs(x-c.x-c.lean*t-.1*bend)
+      if(away<.045){const s=Math.sin(3.1416*t)**.4;skin.crack=Math.max(skin.crack,s*on*ramp(.02,.006,away));skin.h-=.02*s*on*ramp(.018,.004,away)}
+    }
+    return skin
+  }
+  const cracks=[]
   const mid={row:0,white:0,crest:0},small={row:0,white:0,crest:0}
   const line={},A=Math.round(.3*rows),B=rows-A,hit={}
   const lips=Array.from({length:columns},(_,i)=>frost.launch(centre+width*(i/(columns-1)-.5),{}))
@@ -203,7 +251,13 @@ function* build(cascade,{seed=6138,columns=420,rows=160,pool=[220,170],splash=[3
   order.forEach((k,n)=>{
     pillars[k].ledge={end:[.36,.7,.5,.82,.28][n]+.05*(rand()-.5),at:.5*(rand()-.5),w:.5+.3*rand(),t:.035+.03*rand(),tilt:.1*(rand()-.5),s:40*rand()}
   })
+  for(const c of pillars)if(c.r>.1&&rand()<.85)cracks.push({x:c.x+c.r*(rand()-.5),f:.15+.4*rand(),l:.2+.25*rand(),lean:.16*(rand()-.5),s:Math.floor(90*rand())})
   const pile={h:0,crest:0,rim:0,white:0,lip:0,under:0}
+  // Below a ledge hangs a row of unequal icicles, some of them missing.
+  const fringe=x=>{
+    const u=x/.044,i=Math.floor(u),w=2*Math.abs(u-i-.5)
+    return (.02+.15*dot(i,17)**2)*Math.max(0,1-1.15*w)**.7
+  }
   function pillar(x,f){
     pile.h=pile.crest=pile.rim=pile.white=pile.lip=pile.under=0
     for(const c of pillars){
@@ -216,11 +270,11 @@ function* build(cascade,{seed=6138,columns=420,rows=160,pool=[220,170],splash=[3
         const l=c.ledge,v=Math.abs(u-l.at)/l.w
         if(v<1){
           // Straight facets with short icicles where a pipe ran over the edge.
-          const facet=Math.abs(((3.1*u+l.s)%1+1)%1-.5),hem=l.end+l.tilt*u+.05*facet+.07*mid.crest*mid.crest*mid.white
+          const facet=Math.abs(((3.1*u+l.s)%1+1)%1-.5),hem=l.end+l.tilt*u+.06*facet+fringe(x)
           const side=ramp(0,.22,1-v),grown=ramp(l.end-.24,l.end-.03,f)
           lip=side*grown*ramp(hem-.06,hem-.01,f)*ramp(hem+.02,hem,f)
           under=side*ramp(hem,hem+.02,f)*ramp(hem+.2,hem+.04,f)
-          h+=side*(l.t*grown*Math.sqrt(sat((hem+.014-f)/.045)))-.22*c.d*under
+          h+=side*(l.t*grown*Math.sqrt(sat((hem+.012-f)/.03)))-.22*c.d*under
         }
       }
       if(h>pile.h){pile.h=h;pile.crest=crest;pile.rim=ramp(.7,.92,Math.abs(u));pile.white=c.white;pile.lip=lip;pile.under=under}
@@ -237,7 +291,7 @@ function* build(cascade,{seed=6138,columns=420,rows=160,pool=[220,170],splash=[3
     const own=ramp(-.02,.3,f),foot=ramp(.72,1,f)*(.04+.03*noise(4.1*x,3.3*f))
     // The gaps stay open and dark: no fluting fills them.
     const fluted=.2+.8*ramp(.1,.6,crest)
-    return cover*bulk*(mix(shoulder(x),.016,own)+own*(h+fluted*(.95*mid.row+small.row+rib))+Math.max(0,foot))
+    return cover*bulk*(mix(shoulder(x),.016,own)+own*(h+fluted*(.95*mid.row+.7*small.row+rib)+surface(x,f,fluted*(1-.5*pile.lip)).h)+Math.max(0,foot))
   }
   // The solid is there before the water lets go, most of all where a pipe
   // stands out: its front runs ahead in fingers, like icicles on a wet sheet.
@@ -269,10 +323,11 @@ function* build(cascade,{seed=6138,columns=420,rows=160,pool=[220,170],splash=[3
     return h
   }
   const off=x=>brinks.reduce((d,b)=>Math.min(d,Math.abs(x-b)),9),beside=x=>ramp(.13,.04,off(x))
+  const brim=lips.map(l=>ramp(.07,.035,off(l.x)))
   const face=yield* finish(yield* patch(columns,rows,(i,j,v)=>{
     const h=body(i,j,v),f=v.f
     v.rx=v.nx*h;v.ry=v.ny*h;v.rz=v.nz*h
-    const x=lips[i].x,own=ramp(0,.3,f),high=mix(.8,ramp(.0,.6,pile.crest)*(.16+.46*mid.crest+.38*small.crest),own)
+    const x=lips[i].x,own=ramp(0,.3,f),high=mix(.8,ramp(.0,.6,pile.crest)*(.16+.46*mid.crest+.38*small.crest)*(1-.75*skin.groove),own)
     // Long streaks of trapped air run with the water. The rest stays clear:
     // pale on the ridges, deep blue in the creases and the late strands.
     const streak=ramp(.05,.55,noise(17*x,.4*f+3)+.5*noise(41*x,.6*f))
@@ -285,11 +340,24 @@ function* build(cascade,{seed=6138,columns=420,rows=160,pool=[220,170],splash=[3
     const brink=j<A?0:beside(x)*ramp(.1,.3,f),last=ramp(.05,.02,off(x))
     v.depth=j<A?.1:mix(mix(.06+.55*(1-high)**1.3+.1*ramp(.5,.8,v.hold)+.25*pile.under,.035,rim),1.3+5*last,brink)
     v.white=sat((.04+.4*streak*mid.white+.14*streak)*mix(.1,1.1,high)*(1-.8*ramp(.5,.75,v.hold))*(1-.8*pile.under)+old*high*(.08+.4*rough)+.1*rim)*(1-brink)*mix(.4,1,own)
+    // Frost turns white and rough, a window beside it stays dark and wet. The
+    // edge of a cut or a crack catches the light.
+    v.white=sat(Math.max(v.white*(1-.6*own*(1-skin.milk)),.5*skin.milk*(.6+.4*high)*(1-brink))+.85*skin.crack)
+    v.depth*=1+.9*own*(1-skin.milk)*(1-rim)
     // Snow lies on the frozen stream and hangs over the lip in tongues.
     const tongue=.07+.1*noise(3.1*x+2,6)+.05*noise(9*x,2)
-    v.snow=j<A?sat(.62+.55*noise(1.9*x,1.9*v.z)):Math.max(.8*ramp(tongue+.05,tongue-.05,f),.3*old*rough*ramp(.5,.9,high)*(1-rim))
+    v.snow=j<A?sat(.62+.55*noise(1.9*x,1.9*v.z)):Math.max(.8*ramp(tongue+.05,tongue-.05,f),.34*skin.milk*(.5+.5*rough)*ramp(.35,.8,high)*(1-rim)*(1-brink))
     v.kind=1
   }),false)
+  // Beside the gap the last cells would lean into it and mirror the sky.
+  for(let j=A,k=A*columns;j<rows;j++)for(let i=0;i<columns;i++,k++){
+    const edge=brim[i]
+    if(!edge)continue
+    const x=face.normal[3*k]*(1-.9*edge),s=1/Math.hypot(x,face.normal[3*k+1],face.normal[3*k+2])
+    face.normal[3*k]=x*s;face.normal[3*k+1]*=s;face.normal[3*k+2]*=s
+    for(let c=0;c<3;c++)face.fall[4*k+c]*=1-.95*edge
+  }
+  yield
   // The far side of the curtain, seen only from the hollow behind the fall.
   const skip=3,behind=Math.ceil((columns-1)/skip)+1,deepRows=Math.max(8,Math.round(B/2.2))
   const back=yield* finish(yield* patch(behind,deepRows,(i,j,v)=>{
@@ -312,13 +380,15 @@ function* build(cascade,{seed=6138,columns=420,rows=160,pool=[220,170],splash=[3
   // Splash ice: every drop froze where it fell. Knobs on knobs, and small
   // stalagmites below the pipes.
   const spikes=[]
-  for(const c of [...pillars,...pillars,...thin]){
-    // In front of the pillar that stands there, not inside it.
-    const x=c.x+.16*(rand()-.5),r=.028+.045*rand()
+  // Few cones, each with its own story: tall, stunted, broken off or grown
+  // together with a smaller one.
+  for(const c of [...pillars,...thin.filter((c,i)=>i%4===1)]){
+    const x=c.x+.2*(rand()-.5),r=.03+.06*rand()**1.5
     const reach=Math.max(...[-1,0,1].map(k=>front(x+k*r,.95,1)))
-    spikes.push({x,d:reach+.9*r+.3*rand()**1.6,r,h:.03+.13*rand()**2,s:40*rand()})
+    const d=reach+.9*r+.3*rand()**1.6,h=.015+r*(.5+2.6*rand()**1.7),a=6.2832*rand()
+    spikes.push({x,d,r,h,s:40*rand(),cut:rand()<.4?h*(.35+.3*rand()):9,a})
+    if(rand()<.45)spikes.push({x:x+.75*r*Math.cos(a),d:d+.75*r*Math.abs(Math.sin(a)),r:.7*r,h:h*(.3+.4*rand()),s:40*rand(),cut:9,a})
   }
-  const dot=(i,j)=>{const s=Math.sin(127.1*i+311.7*j+seed%97)*43758.5453;return s-Math.floor(s)}
   function knobs(x,z,cell){
     const u=x/cell,v=z/cell,a=Math.floor(u),b=Math.floor(v)
     let h=0
@@ -371,7 +441,8 @@ function* build(cascade,{seed=6138,columns=420,rows=160,pool=[220,170],splash=[3
       const q=Math.hypot(a,b)/c.r
       if(q<1){
         // Built up drop by drop: a blunt head over stacked collars.
-        const y=c.h*(1-q*q)**1.5*(1+.1*Math.sin(34*q+c.s));if(y>spike){spike=y;ring=q}
+        // A broken one ends in a slanted face.
+        const y=Math.min(c.h*(1-q*q)**1.5*(1+.1*Math.sin(34*q+c.s)),c.cut+.5*(a*Math.cos(c.a)+b*Math.sin(c.a)));if(y>spike){spike=y;ring=q}
       }
     }
     const heap=near*(.004+.016*terrace+.02*noise(3.2*x,3.2*z)+.06*ramp(.3,.0,d))

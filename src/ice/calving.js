@@ -1,7 +1,7 @@
 // Calving: a tower that was cut to pieces beforehand cracks, settles, breaks
 // up and falls into the sea. The whole course of an event is worked out when
 // it is added, so every later moment is a lookup and no step is ever missed.
-import {BufferAttribute,BufferGeometry,Group,InstancedMesh,Matrix4,Mesh,Quaternion,Vector3} from 'three'
+import {BatchedMesh,BufferAttribute,BufferGeometry,Group,InstancedMesh,Matrix4,Mesh,Quaternion,Vector3} from 'three'
 import {hash01} from '../offshore/random.js'
 import {bounds,clip,createMesher,measure,support} from './convex.js'
 import {faces,noise,ramp,shatter} from './front.js'
@@ -98,9 +98,7 @@ export function createCalving({front,light,paint,material,sea,height,near=()=>1,
       const m=measure(s),r=Math.cbrt(m.volume*.24),j=k=>hash01(id,i,k),c=new Vector3(m.x,m.y,m.z)
       const mesher=createMesher(front.shape,paint)
       mesher.add(s,step.map(v=>v*size))
-      const geometry=iceGeometry(mesher),mesh=new Mesh(geometry,material)
-      mesh.castShadow=mesh.receiveShadow=true;mesh.matrixAutoUpdate=false;mesh.name='Calved piece'
-      group.add(mesh);free.push(geometry)
+      const geometry=iceGeometry(mesher)
       const high=Math.max(0,(c.y-base)/(top-base))
       let release=.3+1.55*high**.8+.55*j(1)
       const sink=waterline-.25*r
@@ -125,10 +123,17 @@ export function createCalving({front,light,paint,material,sea,height,near=()=>1,
         if(under&&measure(under).volume>.89*m.volume)hi=y;else lo=y
       }
       const speed=Math.hypot(v.x,v.z),reach=(6+26*j(10)**1.5+9*high)*size*(1.25-.5*Math.min(1,r/(5*size)))
-      pieces.push({mesh,c,r,release,entry,from,v,hit,turn,rate,held,rest,float:-(lo+hi)/2,vy:v.y-g*fall,
+      pieces.push({geometry,c,r,release,entry,from,v,hit,turn,rate,held,rest,float:-(lo+hi)/2,vy:v.y-g*fall,
         x:hit.x+(speed>.1?v.x/speed:0)*reach+(j(11)-.5)*22*size,z:Math.max(hit.z,edge)+reach,phase:6.283*j(12),volume:m.volume,least})
       sources.push({t:at+entry,x:hit.x,z:hit.z,m:Math.sqrt(m.volume)*Math.min(26,Math.abs(v.y-g*fall)),r})
     }
+    // One batch for all of them. The vertex capacity forces 32-bit indices:
+    // three.js misplaces the parts of a 16-bit batch on WebGPU.
+    yield
+    const batch=new BatchedMesh(pieces.length,Math.max(65536,pieces.reduce((n,a)=>n+a.geometry.attributes.position.count,0)),pieces.reduce((n,a)=>n+a.geometry.index.count,0),material)
+    batch.name='Calved pieces';batch.receiveShadow=true;batch.frustumCulled=batch.perObjectFrustumCulled=batch.sortObjects=false
+    for(const a of pieces){a.id=batch.addInstance(batch.addGeometry(a.geometry));a.geometry.dispose();delete a.geometry}
+    group.add(batch)
     // Let the floating pieces find room. A few passes are plenty.
     for(let k=0;k<60;k++)for(let i=0;i<pieces.length;i++){
       const a=pieces[i]
@@ -235,7 +240,7 @@ export function createCalving({front,light,paint,material,sea,height,near=()=>1,
     const undo=sea?.burst?.({x:impact.x,z:impact.z+5*size,at:impact.t-.45,height:size*mix(.8,3.9,power),length:size*mix(22,52,power),speed:Math.sqrt(g*size*mix(22,52,power)/6.283)*1.05,
       foam:size*mix(22,72,power)})
     object.add(group)
-    Object.assign(event,{style:lean>.6?'lean':'drop',impact,behind:[...behind],wound:{geometry:scarGeometry,ranges,full:scarGeometry.index.array.slice(),hidden:new Set()},group,pieces,crumbs,rain,puffs,free,undo,carried,whole,pivot,axis})
+    Object.assign(event,{style:lean>.6?'lean':'drop',impact,behind:[...behind],wound:{geometry:scarGeometry,ranges,full:scarGeometry.index.array.slice(),hidden:new Set()},group,batch,pieces,crumbs,rain,puffs,free,undo,carried,whole,pivot,axis})
   }
   const finish=e=>{while(e.work)if(e.work.next().done)e.work=null}
   function add(at,{where=0,size:power=.6,style='auto'}={}){
@@ -273,8 +278,7 @@ export function createCalving({front,light,paint,material,sea,height,near=()=>1,
       }
     }
     // Geometry stays in the coordinates of the wall, so its pattern stays too.
-    a.mesh.matrix.compose(v,q,one).multiply(back.makeTranslation(-a.c.x,-a.c.y,-a.c.z))
-    a.mesh.matrixWorldNeedsUpdate=true
+    e.batch.setMatrixAt(a.id,m.compose(v,q,one).multiply(back.makeTranslation(-a.c.x,-a.c.y,-a.c.z)))
   }
   const covered=new Map()
   // While rings cross the bay everything that floats has to follow them.
@@ -290,7 +294,8 @@ export function createCalving({front,light,paint,material,sea,height,near=()=>1,
       for(const c of e.cells)gone.set(c,e)
       for(const c of e.behind)gone.set(c,e)
       // Once afloat a piece gives up its small shadow, so the map can rest.
-      for(const a of e.pieces){place(e,a,s,t);a.mesh.castShadow=s<13}
+      for(const a of e.pieces)place(e,a,s,t)
+      e.batch.castShadow=s<13
       e.rain.castShadow=false
       // Landed debris out of reach of any wave sleeps: its place is final.
       const asleep=s>40&&!rough(t)&&near(e.impact.x,e.impact.z+30*size)===0&&e.crumbs.every(c=>!near(c.fx,c.fz))
@@ -327,8 +332,8 @@ export function createCalving({front,light,paint,material,sea,height,near=()=>1,
     for(const [i,e] of events.entries()){const s=t-e.at;if(s>=-3.2)key+=(s<13?1+s:1e4)*(i+1)}
     return key
   }
-  // Small fragments are lost in a half-size mirror. Spare their draws.
-  function simple(on){for(const e of events)for(const a of e.pieces??[])a.mesh.visible=!on||a.r>2.6*size}
+  // Crumbs are under a pixel in a half-size mirror.
+  function simple(on){for(const e of events)if(e.rain)e.rain.visible=!on&&e.rain.count>0}
   return {object,add,update,stamp,rough,simple,events,plume,
-    dispose(){for(const e of events){e.undo?.();for(const f of e.free??[])f.dispose();e.rain?.dispose()}crumbGeometry.dispose();plume.dispose();object.removeFromParent()}}
+    dispose(){for(const e of events){e.undo?.();for(const f of e.free??[])f.dispose();e.rain?.dispose();e.batch?.dispose()}crumbGeometry.dispose();plume.dispose();object.removeFromParent()}}
 }

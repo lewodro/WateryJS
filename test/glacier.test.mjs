@@ -19,6 +19,7 @@ const state=g=>{
     if(!o.visible)return
     out.push(...o.matrix.elements,o.count??0)
     if(o.isInstancedMesh)out.push(...o.instanceMatrix.array.subarray(0,16*o.count))
+    if(o.isBatchedMesh)out.push(...o._matricesTexture.image.data)
     if(/Sheet|falls|Melt/.test(o.name))out.push(...o.geometry.attributes.position.array)
     if(/front|scar/.test(o.name))out.push(o.geometry.index.array.reduce((s,v)=>s+v,0))
   })
@@ -90,7 +91,7 @@ test('cold closes the cove from the wall outwards and is reversible',async()=>{
   g.update(1,{freeze:0});assert.deepEqual(state(g),open)
   for(const freeze of [-.1,1.1,NaN])assert.throws(()=>g.update(1,{freeze}),RangeError)
   assert.throws(()=>g.update(NaN),RangeError)
-  await assert.rejects(createGlacier({bergs:-1}),RangeError);await assert.rejects(createGlacier({detail:9}),RangeError);await assert.rejects(createGlacier({sea:{}}),TypeError)
+  await assert.rejects(createGlacier({bergs:-1}),RangeError);await assert.rejects(createGlacier({detail:9}),RangeError);await assert.rejects(createGlacier({sea:{}}),TypeError);await assert.rejects(createGlacier({sunlit:1}),TypeError)
   g.dispose()
 })
 test('the sea upload packs the same half floats as three.js',()=>{

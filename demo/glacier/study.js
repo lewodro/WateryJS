@@ -4,6 +4,7 @@ import {createGlacier} from '../../src/ice/glacier.js'
 import {createOpenSea} from '../../src/offshore/index.js'
 import {skyRadiance} from '../../src/offshore/ocean-shader.js'
 import {displayed} from '../grade.js'
+import {noise,smooth} from '../seed.js'
 import {createLand} from './land.js'
 
 const shots={
@@ -15,15 +16,22 @@ const shots={
 // ?eye=x,y,z,x,y,z places the camera by hand.
 export async function build({r,scene,camera,params,seed,inputs}){
   const gpu=!!r.isWebGPURenderer
-  const sunlight=[1,.49,.17],sun=[-.80,.185,.52],optics={calm:1,fog:.00021,sun,sunlight,intensity:1.9,
+  const sunlight=[1,.52,.20],sun=[-.80,.185,.52],optics={calm:1,fog:.00021,sun,sunlight,intensity:1.9,
     horizon:[.95,.70,.62,5.2],zenith:[.085,.20,.49,.55],volume:[.003,.068,.112],density:.8}
   const sea=await createOpenSea({renderer:r,seed,optics,scene:true,physicsGrid:64,windGain:.34,swellGain:.16,
     grid:{step:.3,growth:.034}})
-  const glacier=await createGlacier({renderer:r,seed,sea,events:[{at:5,where:-18,size:.9},{at:42,where:-104,size:.6},{at:80,where:52,size:.7}]})
+  // The upper ice still burns, the foot lies in blue shade. The border wanders
+  // and frays; what turns to the sun or stands out catches light further down.
+  const sunlit=([x,y,z],n,front)=>{
+    const edge=15+18*(noise(x/58+3,z/90)-.5)+11*(noise(x/17,y/24+z/30)-.5)+5*(noise(x/5,y/7+z/6)-.5)
+    const up=y-edge+8*(n[0]*-.84+n[2]*.54-.35)+Math.max(-4,Math.min(7,.55*(z-front.line(x))))
+    return smooth(-15,19,up)
+  }
+  const glacier=await createGlacier({renderer:r,seed,sea,sunlit,events:[{at:5,where:-18,size:.9},{at:42,where:-104,size:.6},{at:80,where:52,size:.7}]})
   const land=createLand(glacier.front,{seed:seed%7})
   scene.add(sea.object,land.mesh,glacier.object)
   const direction=new T.Vector3(...sun).normalize()
-  const key=new T.DirectionalLight(new T.Color(...sunlight),7.6)
+  const key=new T.DirectionalLight(new T.Color(...sunlight),6.6)
   key.position.copy(direction).multiplyScalar(900).add(new T.Vector3(0,30,-40))
   key.target.position.set(0,30,-40)
   key.castShadow=true
@@ -33,13 +41,13 @@ export async function build({r,scene,camera,params,seed,inputs}){
   key.shadow.autoUpdate=false;key.shadow.needsUpdate=true
   const fill=new T.HemisphereLight(new T.Color(.34,.60,1),new T.Color(.12,.28,.50),1.9)
   scene.add(key,key.target,fill)
-  // The far shore stands before the sun. Its shadow has climbed the lower
-  // wall; the upper ice still burns. The ridge itself is never drawn.
+  // The far shore stands before the sun. Its shadow lies on the water, the
+  // brash and the foot of the wall. The ridge itself is never drawn.
   const far=new T.Shape(),across=new T.Vector3(sun[2],0,-sun[0]).normalize(),D=390,slope=direction.y/Math.hypot(direction.x,direction.z)
   // One pass in it lets a beam through to the blue berg.
   const lit=glacier.bergs[1]??glacier.bergs[0],gap=lit?lit.x*across.x+lit.z*across.z:70
   far.moveTo(-520,-120);far.lineTo(-520,60)
-  for(let i=0;i<=52;i++){const x=-520+i*20;far.lineTo(x,D*slope+21+7*Math.sin(i*.9+1)+5*Math.sin(i*2.3)-75*Math.exp(-(((x-gap)/30)**4)))}
+  for(let i=0;i<=52;i++){const x=-520+i*20;far.lineTo(x,D*slope+3+5*Math.sin(i*.9+1)+4*Math.sin(i*2.3)-65*Math.exp(-(((x-gap)/30)**4)))}
   far.lineTo(520,-120)
   const ridge=new T.Mesh(new T.ShapeGeometry(far),new T.MeshBasicMaterial({colorWrite:false,depthWrite:false,side:T.DoubleSide}))
   ridge.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(across,new T.Vector3(0,1,0),new T.Vector3().crossVectors(across,new T.Vector3(0,1,0))))
@@ -77,11 +85,13 @@ export async function build({r,scene,camera,params,seed,inputs}){
     const haze=fogAt(look)
     // Air between here and the rock is in shade: cooler than the far horizon.
     haze.forEach((v,i)=>{haze[i]=v*.45+[.40,.52,.74][i]*.55})
-    scene.fog.color.setRGB(...haze)
+    scene.fog.color.setRGB(...haze);scene.fog.density=.00036
     glacier.simple(true)
     sea.capture(scene,camera,{skip})
     glacier.simple(false)
     // WebGL 2 adds fog behind the tone mapping on the way to the screen.
+    // Blended there, air lifts dark rock less, so it has to be denser.
+    if(!gpu)scene.fog.density=.00052
     if(!gpu)scene.fog.color.setRGB(...displayed(haze,r.toneMappingExposure))
     r.render(scene,camera)
   }

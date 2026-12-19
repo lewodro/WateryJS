@@ -143,7 +143,7 @@ export async function createCove({front,renderer,material,walls,floats,height,se
     map.offset.y=(t*.62)%1
     for(const f of falls){
       const open=1-ramp(.1,.8,freeze),a=f.mesh.geometry.attributes.position
-      f.mesh.visible=open>.01&&!f.lost
+      f.mesh.visible=f.shown=open>.01&&!f.lost
       if(freeze===last)continue
       for(let i=0;i<=rows;i++)for(const e of [0,1]){const o=3*(2*i+e),x=f.line[i][0];a.array[o]=x+(f.flat[o]-x)*open}
       a.needsUpdate=true
@@ -187,5 +187,7 @@ export async function createCove({front,renderer,material,walls,floats,height,se
     for(const c of combs){c.set({freeze,seconds:t});c.object.visible=freeze>0&&!lost(c.x,gone)}
     last=freeze
   }
-  return {object:group,update,plates,dispose(){group.removeFromParent();for(const f of free)f.dispose();for(const c of combs)c.dispose();map.dispose();melt.dispose()}}
+  // Thin water on the wall does not show in the mirror of the sea.
+  function simple(on){for(const f of falls)f.mesh.visible=on?false:f.shown}
+  return {object:group,update,simple,plates,dispose(){group.removeFromParent();for(const f of free)f.dispose();for(const c of combs)c.dispose();map.dispose();melt.dispose()}}
 }

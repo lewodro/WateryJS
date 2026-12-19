@@ -94,16 +94,20 @@ export const packTint=`
     for(var i:i32=0;i<6;i=i+1){
       let q:vec4f=packAt(labelXZ+lean*depth,packLod,packRect,TEXARG(packMap));
       let ledge:f32=(.30+.42*q.y)*smoothstep(.0,.34,depth)*(1.-smoothstep(.30*q.y+.2,1.05*q.y+.21,depth));
-      let hit:f32=smoothstep(-.07-.5*pitch,.08+.5*pitch,q.x+ledge)*(1.-seen)*
+      // Deeper parts blur: the light that shows them has scattered on the way.
+      let blur:f32=.06+.5*pitch+.34*depth;
+      let hit:f32=smoothstep(-blur,blur,q.x+ledge)*(1.-seen)*
         max(smoothstep(.6,.9,q.y),1.-smoothstep(.14,.34,depth));
       let path:f32=depth*(1.+length(lean));
       let through:vec3f=exp(-vec3f(1.5,.30,.17)*path);
       // Bright where the shelf is shallow, deep blue-green further down.
-      foot=foot+hit*through*mix(vec3f(.10,.66,.74),vec3f(.04,.50,.70),smoothstep(.2,1.1,depth))*(.82+.36*film.b)*mix(.55,1.1,fract(q.z*13.7));
+      foot=foot+hit*through*mix(vec3f(.10,.66,.74),vec3f(.04,.50,.70),smoothstep(.2,1.1,depth))*(.82+.36*film.b)*mix(.62,1.08,q.z);
       seen=seen+hit;
       depth=depth*1.62;
     }
-    let deepBlue:vec3f=volume.rgb*vec3f(.4,.80,1.2)*(.55+.45*diffuse);
+    // Wavelets facing the light carry it into the water, the others stay dark.
+    let chop:f32=clamp(.5+2.6*dot(normal.xz,sun.xz)+.9*(film.b-.5),.0,1.);
+    let deepBlue:vec3f=volume.rgb*mix(vec3f(.24,.58,.96),vec3f(.62,1.35,1.75),chop)*(.55+.45*diffuse);
     let calmSea:f32=smoothstep(-8.,14.,packDeep);
     var body:vec3f=mix(underwater,deepBlue,calmSea);
     body=mix(body,foot*vec3f(.40,1.08,1.36)*(.10+dot(flatLight,vec3f(.35,.4,.25))),seen)*(1.-.45*shade*(1.-.5*seen));

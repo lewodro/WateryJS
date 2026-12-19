@@ -262,7 +262,7 @@ export function floeSolid(f,{thickness,noise,wind,detail=1}){
         const r=k<reach.length?Math.max(.1,R[i]-set(i,k)):inward(i,(k-reach.length+1)/K)
         const x=cx*r,z=cz*r,d=k<reach.length?R[i]-r:last+size*(k-reach.length+1)/K,t=top(x,z,d)
         // Bare ice in front of the snow.
-        if(k<2){t.y=board*(1+.12*noise(x/.9+f.x,z/.9+f.z))*(1-.6*t.pond);t.snow=0}
+        if(k<2){t.y=board*((k?1.06:.70)+.12*noise(x/.9+f.x,z/.9+f.z))*(1-.6*t.pond);t.snow=0}
         if(i%skip){
           const near=j=>{const [ux,uz]=dir(j),q=inward(j,(k-reach.length+1)/K);return top(ux*q,uz*q,last+size*(k-reach.length+1)/K)}
           const a=near(i-i%skip),b=near(i-i%skip+skip),u=i%skip/skip
