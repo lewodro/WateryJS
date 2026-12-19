@@ -15,15 +15,15 @@ const shots={
 // ?eye=x,y,z,x,y,z places the camera by hand.
 export async function build({r,scene,camera,params,seed,inputs}){
   const gpu=!!r.isWebGPURenderer
-  const sunlight=[1,.61,.37],sun=[-.80,.185,.52],optics={calm:1,fog:.00021,sun,sunlight,intensity:1.9,
-    horizon:[.84,.69,.72,5.6],zenith:[.10,.235,.52,.50],volume:[.003,.068,.112],density:.8}
+  const sunlight=[1,.49,.17],sun=[-.80,.185,.52],optics={calm:1,fog:.00021,sun,sunlight,intensity:1.9,
+    horizon:[.95,.70,.62,5.2],zenith:[.085,.20,.49,.55],volume:[.003,.068,.112],density:.8}
   const sea=await createOpenSea({renderer:r,seed,optics,scene:true,physicsGrid:64,windGain:.34,swellGain:.16,
     grid:{step:.3,growth:.034}})
   const glacier=await createGlacier({renderer:r,seed,sea,events:[{at:5,where:-18,size:.9},{at:42,where:-104,size:.6},{at:80,where:52,size:.7}]})
   const land=createLand(glacier.front,{seed:seed%7})
   scene.add(sea.object,land.mesh,glacier.object)
   const direction=new T.Vector3(...sun).normalize()
-  const key=new T.DirectionalLight(new T.Color(...sunlight),6.7)
+  const key=new T.DirectionalLight(new T.Color(...sunlight),7.6)
   key.position.copy(direction).multiplyScalar(900).add(new T.Vector3(0,30,-40))
   key.target.position.set(0,30,-40)
   key.castShadow=true
@@ -31,8 +31,21 @@ export async function build({r,scene,camera,params,seed,inputs}){
   Object.assign(key.shadow.camera,{left:-430,right:430,top:210,bottom:-210,near:100,far:1700})
   key.shadow.bias=-.0012;key.shadow.normalBias=2.5
   key.shadow.autoUpdate=false;key.shadow.needsUpdate=true
-  const fill=new T.HemisphereLight(new T.Color(.36,.62,1),new T.Color(.10,.24,.42),1.5)
+  const fill=new T.HemisphereLight(new T.Color(.34,.60,1),new T.Color(.12,.28,.50),1.9)
   scene.add(key,key.target,fill)
+  // The far shore stands before the sun. Its shadow has climbed the lower
+  // wall; the upper ice still burns. The ridge itself is never drawn.
+  const far=new T.Shape(),across=new T.Vector3(sun[2],0,-sun[0]).normalize(),D=390,slope=direction.y/Math.hypot(direction.x,direction.z)
+  // One pass in it lets a beam through to the blue berg.
+  const lit=glacier.bergs[1]??glacier.bergs[0],gap=lit?lit.x*across.x+lit.z*across.z:70
+  far.moveTo(-520,-120);far.lineTo(-520,60)
+  for(let i=0;i<=52;i++){const x=-520+i*20;far.lineTo(x,D*slope+21+7*Math.sin(i*.9+1)+5*Math.sin(i*2.3)-75*Math.exp(-(((x-gap)/30)**4)))}
+  far.lineTo(520,-120)
+  const ridge=new T.Mesh(new T.ShapeGeometry(far),new T.MeshBasicMaterial({colorWrite:false,depthWrite:false,side:T.DoubleSide}))
+  ridge.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(across,new T.Vector3(0,1,0),new T.Vector3().crossVectors(across,new T.Vector3(0,1,0))))
+  ridge.position.set(direction.x,0,direction.z).normalize().multiplyScalar(D)
+  ridge.castShadow=true;ridge.frustumCulled=false;ridge.name='Far ridge'
+  scene.add(ridge)
   const fogAt=d=>skyRadiance([d.x,.02,d.z],{horizon:optics.horizon,zenith:optics.zenith,light:[...sunlight,1],sun:direction.toArray()})
   scene.fog=new T.FogExp2(0xffffff,.00036)
   camera.near=.4;camera.far=7000
@@ -73,5 +86,5 @@ export async function build({r,scene,camera,params,seed,inputs}){
     r.render(scene,camera)
   }
   return {water:sea,glacier,draw,hint:'↑ / ↓ freeze and melt · Drag to orbit · Scroll to zoom',timeline:{duration:view=>view==='calve'?loop:0,loop:()=>true},proof:()=>({study:'glacier',...glacier.stats,renderer:sea.stats.renderer}),
-    dispose(){glacier.dispose();land.dispose();sea.dispose();key.shadow.dispose();scene.remove(key,key.target,fill,land.mesh);scene.fog=null}}
+    dispose(){glacier.dispose();land.dispose();sea.dispose();key.shadow.dispose();scene.remove(ridge);ridge.geometry.dispose();ridge.material.dispose();scene.remove(key,key.target,fill,land.mesh);scene.fog=null}}
 }

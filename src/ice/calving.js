@@ -35,7 +35,7 @@ export function hideCells(lod,cells,gone){
   if(dirty)lod.geometry.index.needsUpdate=true
 }
 
-export function createCalving({front,light,paint,material,sea,height,step=[1.5,2.2,1.5]}){
+export function createCalving({front,light,paint,material,sea,height,near=()=>1,step=[1.5,2.2,1.5]}){
   const {size,waterline,salt}=front,object=new Group(),events=[],plume=createPlume({capacity:5200})
   object.name='Calving';object.add(plume.mesh)
   const row=(r,c)=>front.cells.find(x=>x.row===r&&x.column===c)
@@ -52,16 +52,16 @@ export function createCalving({front,light,paint,material,sea,height,step=[1.5,2
 
   // The front-most towers still standing at that time around one place.
   function pick(at,where,count){
-    const taken=new Set(events.filter(e=>e.at<at).flatMap(e=>e.cells)),list=[]
-    const near=front.cells.filter(c=>c.row<2&&!taken.has(c)&&(c.row===0||[...taken].some(t=>t.row===0&&Math.abs(t.x-c.x)<14*size)))
-      .sort((a,b)=>Math.abs(a.x-where)+a.row*9*size-Math.abs(b.x-where)-b.row*9*size)
-    for(const c of near)if(list.length<count&&(!list.length||list.some(o=>Math.abs(o.x-c.x)<24*size)))list.push(c)
+    const taken=new Set(events.filter(e=>e.at<=at).flatMap(e=>e.cells)),list=[]
+    const near=front.cells.filter(c=>c.row<2&&!taken.has(c)&&(c.row===0||[...taken].some(t=>t.row===0&&Math.abs(t.x-c.x)<25*size)))
+      .sort((a,b)=>Math.abs(a.x-where)+a.row*14*size-Math.abs(b.x-where)-b.row*14*size)
+    for(const c of near)if(list.length<count&&(!list.length||list.some(o=>Math.abs(o.x-c.x)<34*size)))list.push(c)
     return list
   }
 
   // The costly part, in small steps, so that a host never waits for it.
   function* plan(event,where,style){
-    const {at,size:power,cells}=event
+    const {at,size:power,cells}=event,before=events.slice(0,events.indexOf(event))
     const id=Math.round(at*16)+Math.round(where)*31+salt,h=(k,q=0)=>hash01(id,k,q)
     const cx=cells.reduce((s,c)=>s+c.x,0)/cells.length,top=Math.max(...cells.map(c=>c.top)),tall=top-waterline
     // Small events take the upper part, large ones break near the sea bed.
@@ -75,7 +75,7 @@ export function createCalving({front,light,paint,material,sea,height,step=[1.5,2
       if(rest&&base>front.bottom+.5)stubs.push(rest)
       if(off)solids.push(off)
     }
-    const volume=solids.reduce((v,s)=>v+measure(s).volume,0),goal=mix(50,105,power)
+    const volume=solids.reduce((v,s)=>v+measure(s).volume,0),goal=mix(26,58,power)
     const ready=solids.flatMap((s,i)=>shatter(s,{seed:id+i*7,piece:volume/goal,limit:Math.max(2,Math.ceil(2.1*goal*measure(s).volume/volume))}))
     const lean=style==='lean'?1:style==='drop'?.12:.15+.75*h(1)
     const slip=.62*(1-.45*lean),pivot=[cx,base,edge-5*size],axis=new Vector3(Math.cos(yaw),0,-Math.sin(yaw)).normalize()
@@ -142,9 +142,9 @@ export function createCalving({front,light,paint,material,sea,height,step=[1.5,2
     }
     // The wound: the stumps and the towers behind show deep, wet, new ice.
     const scar=createMesher(front.shape,paint),ranges=new Map(),raw=f=>({...f,kind:faces.fresh})
-    const behind=new Set(cells.flatMap(c=>front.cells.filter(b=>!cells.includes(b)&&!events.some(e=>e.at<at&&e.cells.includes(b))&&
-      b.row<=c.row+1&&Math.abs(b.x-c.x)<17*size&&Math.abs(b.z-c.z)<19*size)))
-    const lost=[...cells,...events.filter(e=>e.at<at).flatMap(e=>e.cells)]
+    const behind=new Set(cells.flatMap(c=>front.cells.filter(b=>!cells.includes(b)&&!before.some(e=>e.cells.includes(b))&&
+      b.row<=c.row+1&&Math.abs(b.x-c.x)<30*size&&Math.abs(b.z-c.z)<27*size)))
+    const lost=[...cells,...before.flatMap(e=>e.cells)]
     for(const b of behind){
       yield
       const start=scar.index.length
@@ -153,7 +153,7 @@ export function createCalving({front,light,paint,material,sea,height,step=[1.5,2
         if(f.kind===faces.top||f.hidden)return f
         let x=0,y=0,z=0,n=f.pts.length/3
         for(let i=0;i<f.pts.length;i+=3){x+=f.pts[i]/n;y+=f.pts[i+1]/n;z+=f.pts[i+2]/n}
-        const open=lost.some(c=>(c.x-x)*f.n[0]+(c.z-z)*f.n[2]>1.5*size&&Math.hypot(c.x-x,c.z-z)<15*size)
+        const open=lost.some(c=>(c.x-x)*f.n[0]+(c.z-z)*f.n[2]>1.5*size&&Math.hypot(c.x-x,c.z-z)<26*size)
         return open&&y>base-12*size?raw(f):f
       }),b.row<2?step.map(v=>v*size):[3*size,4*size,3*size])
       ranges.set(b,[start,scar.index.length-start])
@@ -167,7 +167,7 @@ export function createCalving({front,light,paint,material,sea,height,step=[1.5,2
     const crumbs=[],amount=Math.round(mix(60,230,power))
     for(let i=0;i<amount;i++){
       const j=k=>hash01(id+9173,i,k),early=i<amount*.3
-      const x=cx+(j(1)-.5)*(cells.length*13)*size,y=mix(base+.1*tall,top,j(2)**.7)
+      const x=cx+(j(1)-.5)*(cells.length*22)*size,y=mix(base+.1*tall,top,j(2)**.7)
       const start=at+(early?-3+3.2*j(3):.1+2.4*j(3)),r=size*(.18+.75*j(4)**3)
       const z=front.line(x)+(1+2*j(5))*size,vz=(early?.6:2)+5*j(6)*(early?.3:1),vx=4*(j(7)-.5),vy=2*(j(8)-.3)
       const fall=(vy+Math.sqrt(vy*vy+2*g*(y-waterline)))/g
@@ -175,56 +175,58 @@ export function createCalving({front,light,paint,material,sea,height,step=[1.5,2
       crumbs.push({fx:x+vx*fall+(j(14)-.5)*reach*1.6,fz:Math.max(z+vz*fall,front.line(x)+3*size)+reach*.8,phase:6.283*j(15),start,end:start+fall,x,y,z,vx,vy,vz,r,ax:new Vector3(j(9)-.5,j(10)-.5,j(11)-.5).normalize(),w:2+6*j(12)})
     }
     const rain=new InstancedMesh(crumbGeometry,material,Math.max(1,amount))
-    rain.frustumCulled=false;rain.name='Ice crumbs';rain.receiveShadow=true
+    rain.frustumCulled=false;rain.renderOrder=1;rain.name='Ice crumbs';rain.receiveShadow=true
     group.add(rain)
 
     // Puffs. Dust from the cracks first, then the columns and the base surge.
     const puffs=[],puff=o=>puffs.push({drag:.8,fall:3,size:2,grow:2,alpha:.5,turn:0,lit:.8,cell:0,floor:waterline-2,...o})
     const normal=[Math.sin(yaw),Math.cos(yaw)]
     for(let i=0,n=Math.round(mix(60,240,power));i<n;i++){
-      const j=k=>hash01(id+51,i,k),s=-3+6.4*j(1),drop=Math.max(0,s),x=cx+(j(2)-.5)*cells.length*14*size,y=mix(base+.05*tall,top,j(3))-.5*g*slip*drop*drop
+      const j=k=>hash01(id+51,i,k),s=-3+6.4*j(1),drop=Math.max(0,s),x=cx+(j(2)-.5)*cells.length*22*size,y=mix(base+.05*tall,top,j(3))-.5*g*slip*drop*drop
       if(y<waterline+size)continue
       puff({at:at+s,life:2.5+4*j(4),x,y,z:front.line(x)+size*(1+(s>0?5*j(5):0)),vx:3*(j(6)-.5),vy:-1-3*j(7),vz:(s<0?.8:3.5)*j(8)+.4,drag:.55,fall:s<0?2.2:1.5,
-        size:size*(s<0?.9+1.5*j(9):1.4+2.2*j(9)),grow:1.6+1.6*j(10),alpha:(s<0?.2:.24)*(.4+.6*j(11)),turn:6.283*j(12),lit:.3+.5*j(13),cell:Math.floor(4*j(14))})
+        size:size*(s<0?.9+1.5*j(9):1.4+2.2*j(9)),grow:1.6+1.6*j(10),alpha:(s<0?.15:.09)*(.4+.6*j(11)),turn:6.283*j(12),lit:.3+.5*j(13),cell:Math.floor(4*j(14))})
     }
     sources.sort((a,b)=>b.m-a.m)
     const total=sources.reduce((s,a)=>s+a.m,0),budget=mix(340,2100,power)
-    const strength=mix(.62,1.12,power),wide=Math.max(12*size,cells.length*8*size)
+    const strength=mix(.62,1.12,power),wide=Math.max(12*size,cells.length*14*size)
     // Light comes over one shoulder: that side of the cloud glows, the other
     // one and the inside stay blue.
     const side=(x,z,k)=>Math.max(.04,Math.min(1,.40+.42*((x-cx)/wide*-.85+(z-edge)/wide*.35)+.5*(k-.5)))
     for(const [i,a] of sources.entries()){
       const j=(k,q)=>hash01(id+i*977+3,k,q),big=Math.min(1,a.r/(3.2*size)),n=budget*a.m/total
-      // Crown: fingers of water. All puffs of a finger share its direction
-      // and differ in speed, so it tears into a streak with a fine tip.
-      const fingers=Math.max(1,Math.round(n*.72/13))
-      for(let f=0;f<fingers;f++){
-        const angle=6.283*j(f,1),cos=Math.cos(angle),sin=Math.sin(angle),up=(15+27*j(f,2)**1.5)*strength*(.6+.6*big),o=2.5+12*j(f,3)**1.3
-        const x=a.x+cos*a.r*j(f,4),z=a.z+sin*a.r*j(f,4),at0=a.t+.45*j(f,5),shine=j(f,6)
-        for(let k=0;k<13;k++){
-          const u=1-.72*(k/12)**.8,w=q=>hash01(id+i*977+f*31,k,40+q),px=x+cos*o*u
-          puff({at:at0+.05*w(1),life:(2.9-.5*u)*(.8+.4*w(2)),x:x+(w(3)-.5)*a.r*.5,y:waterline,z:z+(w(4)-.5)*a.r*.5,vx:cos*o*u+(w(5)-.5),vy:up*u,vz:sin*o*u+2*u+(w(6)-.5),
-            drag:.22,fall:8.8,size:size*(.75+.8*(k/12))*(.7+.6*w(7))*(.7+.5*big),grow:1.1+1.4*(1-u),alpha:.72-.5*u*u,turn:6.283*w(8),cell:Math.floor(4*w(9)),lit:Math.min(1.15,side(px,z,.5*shine+.5*w(10))*(.75+.65*u)),long:k<9?1.5+2.6*u*w(11):0})
+      // Dense water: jets of drops on their own way through the air. Each is
+      // a thin bright streak along its speed, so ice shows between them.
+      const jets=Math.max(1,Math.round(n/9))
+      for(let f=0;f<jets;f++){
+        const angle=6.283*j(f,1),cos=Math.cos(angle),sin=Math.sin(angle),up=(10+20*j(f,2)**1.7)*strength*(.6+.55*big),o=3+13*j(f,3)
+        const rim=a.r*(.8+.5*j(f,4)),x=a.x+cos*rim,z=a.z+sin*rim,at0=a.t+.35*j(f,5),shine=j(f,6)
+        for(let k=0;k<11;k++){
+          const u=1-.62*(k/10)**.9,w=q=>hash01(id+i*977+f*31,k,40+q)
+          puff({at:at0+.04*w(1),life:(2.2+1.1*u)*(.8+.4*w(2)),x:x+(w(3)-.5)*.8*size,y:waterline,z:z+(w(4)-.5)*.8*size,vx:cos*o*u+.6*(w(5)-.5),vy:up*u,vz:sin*o*u+1.5*u+.6*(w(6)-.5),
+            drag:.12,fall:g,size:size*(.42+.62*(k/10))*(.7+.6*w(7))*(.7+.5*big),grow:.5+.5*(1-u),alpha:.8-.42*u*u,turn:6.283*w(8),cell:Math.floor(4*w(9)),
+            lit:.55+.5*side(x,z,.5*shine+.5*w(10)),long:1.5+2.1*u,floor:waterline-1,late:.62})
         }
       }
-      for(let k=0;k<n*.3;k++){
-        // Base surge: a low wall of spray that rolls outward and drags.
-        const w=q=>j(k,20+q),angle=6.283*w(1),cos=Math.cos(angle),sin=Math.sin(angle),o=(8+13*w(6))*strength
-        puff({at:a.t+.15+.6*w(8),life:2.8+2.6*w(9),x:a.x+cos*a.r,y:waterline+size*.4,z:a.z+sin*a.r,vx:cos*o,vy:1+4*w(7),vz:Math.abs(sin)*o*.9+2,drag:.7,fall:4,
-          size:size*(.8+1.5*w(10)),grow:1.4+1.4*w(11),alpha:.26+.2*w(12),turn:6.283*w(3),cell:Math.floor(4*w(4)),lit:side(a.x+cos*8,a.z+sin*8,w(5))})
+      // A low skirt of white water where the block went in. It stays below
+      // the blocks' shoulders.
+      for(let k=0;k<n*.34;k++){
+        const w=q=>j(k,20+q),angle=6.283*w(1),cos=Math.cos(angle),sin=Math.sin(angle),o=(6+11*w(6))*strength
+        puff({at:a.t+.1+.5*w(8),life:1.8+1.8*w(9),x:a.x+cos*a.r,y:waterline+size*.3,z:a.z+sin*a.r,vx:cos*o,vy:1+9*w(7)**1.5,vz:Math.abs(sin)*o*.9+2,drag:.7,fall:7,
+          size:size*(.7+1.3*w(10)),grow:1.1+w(11),alpha:.26+.24*w(12),turn:6.283*w(3),cell:Math.floor(4*w(4)),lit:side(a.x+cos*8,a.z+sin*8,w(5))})
       }
     }
-    // What hangs in the air afterwards: veils, each a torn string of small
-    // puffs with its own height and way. They sink, drift apart and thin out.
-    const when=sources.reduce((s,a)=>s+a.t*a.m,0)/total,veils=Math.round(mix(8,26,power))
+    // Thin mist comes later and slower: torn strings of faint puffs that
+    // hang low, sink and drift apart.
+    const when=sources.reduce((s,a)=>s+a.t*a.m,0)/total,veils=Math.round(mix(6,20,power))
     for(let f=0;f<veils;f++){
-      const j=q=>hash01(id+7717,f,q),x=cx+(j(1)-.5)*wide*2.1,z=edge+size*(1+20*j(2)**1.6),y=waterline+size*(2+30*strength*j(3)**1.4)
-      const way=-.5+2.3*j(4),speed=1.2+6.5*j(5)**1.5,ax=Math.cos(6.283*j(6)),ay=.9*(j(7)-.35),run=size*(6+15*j(8)),n=Math.round(9+9*j(9)),at0=when+.5+2.2*j(10)
+      const j=q=>hash01(id+7717,f,q),x=cx+(j(1)-.5)*wide*2.4,z=edge+size*(2+26*j(2)),y=waterline+size*(1+15*strength*j(3)**1.8)
+      const way=-.5+2.3*j(4),speed=1+4.5*j(5)**1.5,ax=Math.cos(6.283*j(6)),ay=.6*(j(7)-.4),run=size*(7+16*j(8)),n=Math.round(9+9*j(9)),at0=when+1.4+3*j(10)
       for(let k=0;k<n;k++){
         const w=q=>hash01(id+7717+f*57,k,q),u=k/(n-1)-.5,thin=1-2.2*Math.abs(u)**1.5
-        puff({at:at0+.5*w(1),life:(3.2+6.5*j(11))*(.6+.5*w(2)),x:x+ax*u*run+size*2*(w(3)-.5),y:Math.max(waterline+size,y+ay*u*run+size*3*(noise(f*7.1,k*.45,.5)-.5)),z:z+size*3*(w(4)-.5),
-          vx:Math.sin(way)*speed+1.6+3*u*ax+(w(5)-.5),vy:1.6*j(12)-.4,vz:Math.cos(way)*speed+(w(6)-.5),drag:.28,fall:.25+.55*j(13),size:size*(.9+1.9*w(7)),grow:1.3+1.5*w(8),
-          alpha:.23*Math.max(.12,thin)*(.35+.65*w(9)),turn:6.283*w(10),cell:Math.floor(4*w(11)),lit:side(x,z,w(12)),floor:waterline})
+        puff({at:at0+.8*w(1),life:(4+6*j(11))*(.6+.5*w(2)),x:x+ax*u*run+size*2*(w(3)-.5),y:Math.max(waterline+size,y+ay*u*run+size*3*(noise(f*7.1,k*.45,.5)-.5)),z:z+size*3*(w(4)-.5),
+          vx:Math.sin(way)*speed+1.4+3*u*ax+(w(5)-.5),vy:.8*j(12)-.3,vz:Math.cos(way)*speed+(w(6)-.5),drag:.28,fall:.2+.4*j(13),size:size*(1+2*w(7)),grow:1.4+1.6*w(8),
+          alpha:.17*Math.max(.12,thin)*(.35+.65*w(9)),turn:6.283*w(10),cell:Math.floor(4*w(11)),lit:side(x,z,w(12)),floor:waterline})
       }
     }
     plume.puffs.push(...puffs)
@@ -241,7 +243,7 @@ export function createCalving({front,light,paint,material,sea,height,step=[1.5,2
       throw RangeError('Invalid calving event')
     // An event only knows what is already lost when it is planned.
     if(events.length&&at<events.at(-1).at)throw RangeError('Add calving events in order of time')
-    const cells=pick(at,where,power>.8?3:power>.5?2:1)
+    const cells=pick(at,where,power>.75?2:1)
     if(!cells.length)throw RangeError('Nothing is left to calve there')
     const e={at,where:cells.reduce((s,c)=>s+c.x,0)/cells.length,size:power,style,cells}
     e.work=plan(e,where,style);events.push(e)
@@ -275,6 +277,8 @@ export function createCalving({front,light,paint,material,sea,height,step=[1.5,2
     a.mesh.matrixWorldNeedsUpdate=true
   }
   const covered=new Map()
+  // While rings cross the bay everything that floats has to follow them.
+  const rough=t=>events.some(e=>e.impact&&t>e.impact.t-1&&t<e.impact.t+48)
   function update(t,{camera,gone,sun,shade}={}){
     for(const e of events){
       const s=t-e.at,on=s>=-3.2
@@ -288,14 +292,18 @@ export function createCalving({front,light,paint,material,sea,height,step=[1.5,2
       // Once afloat a piece gives up its small shadow, so the map can rest.
       for(const a of e.pieces){place(e,a,s,t);a.mesh.castShadow=s<13}
       e.rain.castShadow=false
+      // Landed debris out of reach of any wave sleeps: its place is final.
+      const asleep=s>40&&!rough(t)&&near(e.impact.x,e.impact.z+30*size)===0&&e.crumbs.every(c=>!near(c.fx,c.fz))
+      if(asleep&&e.asleep)continue
+      e.asleep=asleep
       let n=0
       for(const c of e.crumbs){
         if(t<c.start)continue
         const f=t-c.start
         if(t>c.end){
           // What has rained down stays on the water as fresh brash.
-          const u=t-c.end,d=1-Math.exp(-u/5),x=mix(c.x+c.vx*(c.end-c.start),c.fx,d),z=mix(c.z+c.vz*(c.end-c.start),c.fz,d)
-          q.setFromAxisAngle(c.ax,c.w*(c.end-c.start)+c.w*.8*(1-Math.exp(-1.2*u))+.15*Math.sin(1.4*t+c.phase))
+          const u=asleep?1e3:t-c.end,w=near(c.fx,c.fz)+(1-near(c.fx,c.fz))*Math.exp(-u/9),d=1-Math.exp(-u/5),x=mix(c.x+c.vx*(c.end-c.start),c.fx,d),z=mix(c.z+c.vz*(c.end-c.start),c.fz,d)
+          q.setFromAxisAngle(c.ax,c.w*(c.end-c.start)+c.w*.8*(1-Math.exp(-1.2*u))+.15*w*Math.sin(1.4*t+c.phase))
           e.rain.setMatrixAt(n++,m.compose(v.set(x,height(x,z,t)-c.r*.45-1.6*c.r*Math.exp(-u)*Math.cos(2.2*u),z),q,scale.setScalar(c.r)))
           continue
         }
@@ -308,7 +316,7 @@ export function createCalving({front,light,paint,material,sea,height,step=[1.5,2
     // A later event takes or redraws what an earlier one had laid bare.
     for(const e of events)if(e.group?.visible){
       covered.clear()
-      for(const o of events)if(o.at>e.at&&o.group?.visible)for(const c of e.behind)if(o.cells.includes(c)||o.behind.includes(c))covered.set(c,o)
+      for(const o of events.slice(events.indexOf(e)+1))if(o.group?.visible)for(const c of e.behind)if(o.cells.includes(c)||o.behind.includes(c))covered.set(c,o)
       hideCells(e.wound,e.behind,covered)
     }
     if(camera)plume.update(t,camera,{sun,shade})
@@ -319,8 +327,6 @@ export function createCalving({front,light,paint,material,sea,height,step=[1.5,2
     for(const [i,e] of events.entries()){const s=t-e.at;if(s>=-3.2)key+=(s<13?1+s:1e4)*(i+1)}
     return key
   }
-  // While rings cross the bay everything that floats has to follow them.
-  const rough=t=>events.some(e=>e.impact&&t>e.impact.t-1&&t<e.impact.t+70)
   // Small fragments are lost in a half-size mirror. Spare their draws.
   function simple(on){for(const e of events)for(const a of e.pieces??[])a.mesh.visible=!on||a.r>2*size}
   return {object,add,update,stamp,rough,simple,events,plume,

@@ -63,6 +63,13 @@ test('calving is a function of time, whichever way time is reached',async()=>{
   assert.throws(()=>a.calve(20,{where:900}),RangeError);assert.throws(()=>a.calve(20,{size:0}),RangeError);assert.throws(()=>a.calve(NaN),RangeError)
   a.dispose();a.dispose();b.dispose();assert.throws(()=>a.update(0),/disposed/)
 })
+test('events at one moment never take the same tower',async()=>{
+  const at=[6,6,6,9],g=await createGlacier({...small,bergs:0,brash:0,events:at.map((at,i)=>({at,where:i<3?0:4,size:i?.4:.9}))})
+  const cells=g.events.flatMap(e=>e.cells)
+  assert.equal(new Set(cells).size,cells.length)
+  g.update(12);assert.ok(g.events.every(e=>e.pieces.length))
+  g.dispose()
+})
 test('cold closes the cove from the wall outwards and is reversible',async()=>{
   const g=await createGlacier(small),sheet=g.object.getObjectByName('Sheet ice'),falls=g.object.getObjectByName('Frozen falls'),melt=g.object.getObjectByName('Meltwater')
   const area=()=>{const p=sheet.geometry.attributes.position.array,x=sheet.geometry.index.array;let s=0
