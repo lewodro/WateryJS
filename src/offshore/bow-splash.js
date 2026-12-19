@@ -11,6 +11,7 @@ import {
 import { shaderPair } from './dialect.js'
 import { skyHelpers } from './ocean-shader.js'
 import { hash01, clamp } from './random.js'
+import { fanSpeed } from './bow-wave.js'
 
 const STRANDS = 54, DROPS = 40, VEILS = 12, EACH = STRANDS + DROPS + VEILS, SEGMENTS = 12, LIFE = 2.9, FACTS = 7
 
@@ -38,10 +39,16 @@ const vertex = `${header('splashVertex', splashVertexInputs)}
   let r: vec3f = splashAt(corner.y + 0.06, ia, ib, ic, air, now);
   let run: vec3f = q - r + ib.xyz * 0.0005;
   let to: vec3f = eye.xyz - p;
-  let side: vec3f = normalize(cross(run, to) + vec3f(0.000001, 0.0, 0.0));
+  // Across the flight as seen, but a strand flying at the eye keeps its breadth
+  // along the crest: there the fan shows its face, not a bundle of curls.
+  let seen: vec3f = cross(normalize(run), normalize(to));
+  let crest: vec3f = normalize(cross(vec3f(0.0, 1.0, 0.0), ib.xyz) + vec3f(0.000001, 0.0, 0.0));
+  let faced: f32 = 1.0 - smoothstep(0.25, 0.85, length(seen));
+  let side: vec3f = normalize(seen + crest * (faced * (step(0.0, dot(seen, crest)) * 2.0 - 1.0)) + vec3f(0.000001, 0.0, 0.0));
   // Narrow at the head, broad where the sheet still hangs together.
   let body: f32 = sqrt(max(0.0, sin(3.14159265 * (0.04 + 0.92 * corner.y))));
-  let wide: f32 = ic.x * body * (0.45 + 1.5 * min(age, 1.0));
+  let wide: f32 = ic.x * body * (0.3 + 0.35 * corner.y + 1.3 * min(max(age, 0.0), 1.0)) * (0.3 + 0.7 * smoothstep(0.04, 0.3, length(seen)));
+  // Seen end-on it has no length to show, and full breadth would be a bar.
   // Never thinner than a pixel and a half: the fragment fades it instead.
   let pixel: f32 = length(to) / max(lens.y, 1.0);
   let on: f32 = step(0.0, age) * step(age, ic.z);
@@ -64,7 +71,7 @@ const fragment = `${header('splashShade', splashFragmentInputs)}
   let lod: f32 = clamp(log2(max(length(fwidth(st)) * 256.0, 1.0)), 0.0, 4.0);
   let a: vec4f = SAMPLE(foamTex, st, lod);
   let b: vec4f = SAMPLE(foamTex, vec2f(st.x * 1.9 + 0.31, st.y * 4.5 + 0.17), lod);
-  let mass: f32 = 0.5 + 1.25 * (0.55 * a.z + 0.45 * b.z - 0.5) + 0.16 * (1.0 - x * x) - 0.05 * uv.y;
+  let mass: f32 = 0.5 + 1.25 * (0.55 * a.z + 0.45 * b.z - 0.5) + 0.16 * (1.0 - x * x) + 0.10 * (uv.y - 0.5);
   let eaten: f32 = 0.46 + 0.44 * smoothstep(0.0, 0.9, age);
   let soft: f32 = 0.07 + 0.05 * age;
   // A thin film stays between the threads while the sheet is young.
@@ -72,10 +79,12 @@ const fragment = `${header('splashShade', splashFragmentInputs)}
   let y: f32 = uv.y * 2.0 - 1.0;
   let r: f32 = length(vec2f(x, y) + (a.xy - vec2f(0.5)) * 0.5);
   let haze: f32 = 0.15 * (1.0 - smoothstep(0.1, 0.85, r)) * smoothstep(0.3, 0.7, a.z) * (1.0 - smoothstep(0.75, 1.0, length(vec2f(x, y)))) * smoothstep(0.1, 0.4, age) * (1.0 - smoothstep(0.45, 0.95, age));
-  var alpha: f32 = smoothstep(eaten - soft, eaten + soft, mass) * 0.8 + 0.2 * smoothstep(eaten - 0.22, eaten, mass) * (1.0 - age);
-  alpha = alpha * (1.0 - x * x * x * x) * smoothstep(0.0, 0.1, uv.y) * (1.0 - smoothstep(0.72, 1.0, uv.y));
+  var alpha: f32 = smoothstep(eaten - soft, eaten + soft, mass) * 0.8;
+  let film: f32 = (0.44 + 0.46 * uv.y) * smoothstep(eaten - 0.26, eaten, mass) * (1.0 - smoothstep(0.25, 0.8, age));
+  alpha = alpha + (1.0 - alpha) * film;
+  alpha = alpha * (1.0 - x * x * x * x) * smoothstep(0.0, 0.16, uv.y) * (1.0 - smoothstep(0.8, 1.0, uv.y));
   alpha = mix(alpha, haze, veil);
-  alpha = alpha * (1.0 - smoothstep(0.6, 1.0, age)) * smoothstep(0.0, 0.07, age) * clamp(world.w / 0.75, 0.0, 1.0) * lens.z;
+  alpha = alpha * (1.0 - smoothstep(0.5, 0.95, age)) * smoothstep(0.0, 0.13, age) * clamp(world.w / 0.75, 0.0, 1.0) * lens.z;
   if (alpha < 0.004) {
     discard;
   }
@@ -84,7 +93,7 @@ const fragment = `${header('splashShade', splashFragmentInputs)}
   let amb: vec3f = (zenith.rgb * 0.62 + horizon.rgb * 0.38) * light.w;
   // Thin water lets the sea tint through, the torn threads are bright.
   let bright: f32 = smoothstep(0.0, 0.3, mass - eaten);
-  var col: vec3f = amb * mix(vec3f(0.68, 0.78, 0.84), vec3f(1.22, 1.22, 1.2), bright) + light.rgb * (sun.w * (0.16 + 0.12 * bright + 0.45 * fwd));
+  var col: vec3f = amb * mix(vec3f(0.40, 0.50, 0.56), vec3f(1.2, 1.2, 1.18), bright) + light.rgb * (sun.w * (0.06 + 0.22 * bright + 0.45 * fwd));
   let dist: f32 = max(dot(world.xyz - eye.xyz, view.xyz), 0.0);
   let fd: f32 = eye.w * dist;
   col = mix(col, seaSky(normalize(vec3f(-V.x, 0.0001, -V.z)), sun, light, horizon, zenith), 1.0 - exp(-fd * fd));
@@ -150,27 +159,27 @@ export async function createBowSplash({ ocean, bow, wind = [0, 0], flow = [0, 0]
   object.visible = false
   const filled = bow.events.map(() => -Infinity)
 
-  // All strands of one slam. Neighbours share a tongue, so the fan has three
-  // to five fingers instead of an even fringe.
+  // All strands of one slam: squeezed out sideways, low over the water and
+  // swept aft. The lobes of the fan come from the strength and seed of the slam.
   function fill(n, e) {
     const key = Math.round(e.seed * 1e6), power = e.strength * strength, root = Math.sqrt(power), knots = e.line.length / FACTS - 1
-    const fingers = Array.from({ length: 6 }, (_, f) => .55 + .6 * hash01(key, f, 3)), lean = .3 * (hash01(key, 1, 8) - .5)
     for (let j = 0; j < EACH; j++) {
       const r = k => hash01(key, j, k), drop = j >= STRANDS, veil = j >= STRANDS + DROPS, i = n * EACH + j
-      const at = drop ? r(2) : (j + .7 * r(2)) / STRANDS, g = at * 5, f = Math.min(4, Math.floor(g)), w = g - f
-      const finger = (fingers[f] + (fingers[f + 1] - fingers[f]) * w * w * (3 - 2 * w)) * (.5 + .5 * Math.sin(Math.PI * Math.min(1, .14 + at * .95)))
-      const g2 = Math.min(knots - .001, at * knots), k = Math.floor(g2), m = g2 - k, l = o => e.line[k * FACTS + o] * (1 - m) + e.line[k * FACTS + FACTS + o] * m
+      const at = drop ? r(2) : (j + .9 * r(2)) / STRANDS, lobe = fanSpeed(e, at) * strength
+      const g = Math.min(knots - .001, at * knots), k = Math.floor(g), m = g - k, l = o => e.line[k * FACTS + o] * (1 - m) + e.line[k * FACTS + FACTS + o] * m
       // Weaker slams throw fewer strands, and dry plating throws none.
-      const gone = r(1) > (.45 + .7 * power) * Math.sqrt(l(5)) || k + 2 > e.count
-      const nx = l(3), nz = l(4), up = (1.5 + 10 * root) * finger * (drop ? .8 + .45 * r(3) : .84 + .24 * r(3)), out = (2.2 + 4.6 * root) * (.75 + .4 * finger) * (.85 + .35 * r(4))
-      const fan = (at - .5) * 2 + lean + .25 * (r(5) - .5)
+      const gone = k + 2 > e.count || r(1) > (.7 + .5 * power) * Math.sqrt(l(5)) || lobe < 2
+      const nx = l(3), nz = l(4), speed = lobe * (veil ? .5 + .3 * r(3) : drop ? .72 + .5 * r(3) : .62 + .42 * r(3) ** .7)
+      // 25 to 40 degrees above the water, drops a little more scattered.
+      const rise = (drop ? .4 + .34 * r(4) : .46 + .26 * r(4)), up = speed * Math.sin(rise), out = speed * Math.cos(rise), aft = .8 + 2.6 * at + 1.2 * (r(5) - .5)
       // One interval late: by then both launch points beside it are known.
-      const born = l(6) + e.line[k * FACTS + FACTS + 6] - e.line[k * FACTS + 6] + .05 * r(6) + (drop ? .08 + .12 * r(7) : 0)
-      ia.array.set([l(0) + .15 * (r(8) - .5), l(1) - .25, l(2) + .15 * (r(9) - .5), born], i * 4)
-      ib.array.set([nx * out + nz * fan * out * .5 * (e.side ? 1 : -1) + flow[0] * .45, up, nz * out - nx * fan * out * .5 * (e.side ? 1 : -1) + flow[1] * .45, r(10) + (veil ? 1 : 0)], i * 4)
-      ic.array.set(veil ? [(.8 + .7 * r(11)) * (.5 + .5 * root), .3 + .25 * r(12), gone ? 0 : 1 + .4 * r(13), .34 + .2 * r(14)]
-        : drop ? [.035 + .05 * r(11) ** 2, .035 + .05 * r(12), gone ? 0 : .7 + .6 * r(13), .22 + .2 * r(14)]
-        : [(.3 + .4 * r(11)) * (.6 + .4 * root), .24 + .2 * r(12), gone ? 0 : (.9 + .4 * r(13)) * (.75 + .3 * root), .07 + .1 * r(14)], i * 4)
+      const born = l(6) + e.line[k * FACTS + FACTS + 6] - e.line[k * FACTS + 6] + .16 * r(6) + (drop ? .05 + .1 * r(7) : 0)
+      const back = Math.hypot(flow[0], flow[1]) || 1
+      ia.array.set([l(0) + .3 * (r(8) - .5), l(1) - .3, l(2) + .3 * (r(9) - .5), born], i * 4)
+      ib.array.set([nx * out + flow[0] * (.35 + aft / back), up, nz * out + flow[1] * (.35 + aft / back), r(10) + (veil ? 1 : 0)], i * 4)
+      ic.array.set(veil ? [(.5 + .5 * r(11)) * (.5 + .5 * root), .2, gone ? 0 : 1 + .5 * r(13), .34 + .2 * r(14)]
+        : drop ? [.03 + .05 * r(11) ** 2, .035 + .05 * r(12), gone ? 0 : .75 + .5 * r(13), .18 + .15 * r(14)]
+        : [(.28 + .4 * r(11)) * (.6 + .4 * root) * clamp(lobe / 6, .4, 1), .2 + .16 * r(12), gone ? 0 : 1 + .35 * r(13), .05 + .08 * r(14)], i * 4)
     }
     filled[n] = e.start + e.count
   }

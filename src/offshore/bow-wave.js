@@ -54,6 +54,18 @@ function shape(plan) {
   } }
 }
 
+/** Launch speed (m/s) of a slam's fan at 0..1 from stem to shoulder: three
+ * lobes of unequal length that overlap and run out at both ends. */
+export function fanSpeed(e, at) {
+  const key = Math.round(e.seed * 1e6), long = Math.floor(hash01(key, 1, 41) * 3)
+  let lobe = 0
+  for (let f = 0; f < 3; f++) {
+    const size = f === long ? 1 : .58 + .3 * hash01(key, f, 42), x = (at - (.2 + .26 * f + .12 * (hash01(key, f, 43) - .5))) / (.17 + .05 * hash01(key, f, 44))
+    lobe = Math.max(lobe, size * Math.exp(-x * x * .8))
+  }
+  return (5.6 + 7.2 * Math.sqrt(e.strength)) * lobe
+}
+
 /**
  * `sim` is a createShipSimulation result. Call `update(seconds, ahead)` for a
  * frame before `ocean.uploadField()`. Scenes that restore a simulation
@@ -91,7 +103,9 @@ export function createBowWave({ sim, height = 1.9, reach = 4.4, wash = .95 }) {
   const along = way => (.78 + .22 * ss(0, 4.5, way)) * (1 - ss(9, 23, way))
   const rough = (q, way, t) => .8 + .4 * noise((way - RUN * t) * .33, 3, q * 5)
   // Launch points run from beside the stem to the shoulder.
-  const reachOf = (e, k) => 1.4 + (2.4 + 3 * e.strength) * k / (KNOTS - 1)
+  const reachOf = (e, k) => 1.8 + (3 + 3.6 * e.strength) * k / (KNOTS - 1)
+  // Squeezed out while the crest comes up, a little later further aft.
+  const leaves = (e, k) => .2 + .88 * reachOf(e, k) / RUN
   const stand = way => .55 + reach * way / 16
 
   const pw = [0, 0, 0]
@@ -129,12 +143,21 @@ export function createBowWave({ sim, height = 1.9, reach = 4.4, wash = .95 }) {
       // point is taken where and when the water has got there.
       if (state.due[q]) {
         const e = events[state.due[q] - 1], k = e.count, way = reachOf(e, k), p = map.line.find(p => p.way >= way), x = plan.half - p.s
-        if (t >= e.start + way / RUN + .12) {
-          const i = sides[q].reduce((a, b) => Math.abs(ring[b].x - x) < Math.abs(ring[a].x - x) ? b : a), size = surge(q, way, t) * along(way)
-          hull.point(x, immersion(q, x) + height * size * rough(q, way, t) * .9, side * (p.z + stand(way)), pw)
+        if (t >= e.start + leaves(e, k)) {
+          // The crest is still rising here: launch from where the slam takes it,
+          // or a strong pile would swallow its own fan.
+          const i = sides[q].reduce((a, b) => Math.abs(ring[b].x - x) < Math.abs(ring[a].x - x) ? b : a), size = Math.max(surge(q, way, t), .2 + .75 * e.strength) * along(way)
+          hull.point(x, immersion(q, x) + height * size * rough(q, way, t), side * (p.z + stand(way)), pw)
           e.line.set([pw[0], pw[1], pw[2], c.nx[i], c.nz[i], ss(.25, .6, size) * ss(form.keel(x), form.keel(x) + .8, immersion(q, x)), t], k * FACTS)
           if (++e.count === KNOTS) state.due[q] = 0
         }
+      }
+      // Where the fan comes down again the sea keeps a little torn foam.
+      for (const e of events) if (e.side === q && e.count > 1) for (let k = 0; k < e.count; k++) {
+        const o = k * FACTS, at = k / (KNOTS - 1), age = t - e.line[o + 6], throwOf = fanSpeed(e, at)
+        if (age < .95 || age >= .95 + STEP * 6 || e.line[o + 5] < .2) continue
+        const out = throwOf * (.45 + .35 * hash01(k, sim.tick, 23)), froth = .075 * e.strength * e.line[o + 5] * ss(2, 7, throwOf)
+        field.splat(e.line[o] + e.line[o + 3] * out + sim.flow[0] * .9, e.line[o + 2] + e.line[o + 4] * out + sim.flow[1] * .9, 0, froth, froth * .8)
       }
       state.under[q] = under
       // The breaking crest leaves foam that the passing water then carries.
