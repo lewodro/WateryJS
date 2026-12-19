@@ -22,7 +22,7 @@ fn iciclePoint(a:f32,t:f32,root:vec4f,form:vec4f,lean:vec4f,cut:vec4f,state:vec4
   let r:f32=form.y*(.13*min(1.,g*9.)+.87*pow(smoothstep(.1,1.,g),.8));
   let d:f32=t*l;
   let s:f32=root.w*6.2832;
-  let lobes:f32=1.+.13*cos(2.*a+s)+.08*cos(3.*a-1.7*s+4.*t)+(.075*sin(d*88.+3.*s+.6*cos(a))+.05*sin(d*171.-s+cos(a+s)))*(1.-.6*t)*(1.-.7*cut.z);
+  let lobes:f32=1.+.13*cos(2.*a+s)+.08*cos(3.*a-1.7*s+4.*t)+(.075*sin(d*88.+3.*s+.6*cos(a))+.05*sin(d*171.-s+cos(a+s)))*(1.-.6*t)*(1.-.7*cut.z)*(1.-.9*max(0.,-cut.x));
   // A broken spike stops while it is still thick. A blade keeps its width
   // down to a scalloped edge and only closes in depth.
   let keep:f32=1.-t*(1.-.62*max(abs(cut.x),cut.z));
