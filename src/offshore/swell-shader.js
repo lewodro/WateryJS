@@ -171,9 +171,9 @@ fn oceanPixel(pos:vec3f,labelXZ:vec2f,side:f32,${args(keys.shade)},TEX(tiles),TE
   let recent:f32=max(peak*.91,coverage*(.96-.19*smoothstep(.12,2.4,age)));
   let patches:f32=smoothstep(.25,.98,recent*lace+.18*recent);
   ${when('var','let')} white:f32=mix(patches,.64*recent,smoothstep(.13,1.54,pitch));
-  ${when(`let collar:f32=smoothstep(.12,.75,hit.w*(.45+.9*lace));
-  white=max(white,collar);
-  let air:f32=clamp(white+.16*coverage+.5*hit.w,0.,1.);`,'let air:f32=clamp(white+.16*coverage,.0,1.);')}
+  ${when(`let collar:f32=smoothstep(.16,.95,hit.w*(.12+1.25*lace));
+  white=max(white,.9*collar);
+  let air:f32=clamp(white+.16*coverage+.3*hit.w,0.,1.);`,'let air:f32=clamp(white+.16*coverage,.0,1.);')}
   if(time.y>.5){
     if(time.y<1.5){return vec4f(vec3f(.5)+vec3f(h0.y*.38,h1.y*2.7,h2.y*13.),1.);}
     if(time.y<2.5){return vec4f(clamp(1.-det,.0,1.),clamp(.4*det,.0,1.),peak,1.);}

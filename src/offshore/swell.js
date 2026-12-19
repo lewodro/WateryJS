@@ -190,7 +190,17 @@ export async function createOpenSea({renderer,seed=6138,n,backend='auto',spectru
     out.labelX-=ox;out.labelZ-=oz
     return out
   }
-  const heightAt=(x,z,t=time)=>query(x,z,sample,t).surface
+  function heightAt(x,z,t=time){
+    if(!probes)return query(x,z,sample,t).surface
+    alive()
+    // The same height without the slopes: a third of the transforms.
+    const y=level+probes.heightAt(x+ox,z+oz,t)
+    if(!bursts)return y
+    if(t!==time)bursts.update(t,ox,oz)
+    bursts.sample(x,z,ring)
+    if(t!==time)bursts.update(time,ox,oz)
+    return y+ring.height
+  }
   function columnAt(x,y,z,t=time,out={}){
     if(!Number.isFinite(y))throw RangeError('Expected finite height')
     const top=heightAt(x,z,t)
@@ -218,12 +228,13 @@ export async function createOpenSea({renderer,seed=6138,n,backend='auto',spectru
     sky.position.copy(point);sky.scale.setScalar(camera.far*.91)
   }
   /** With `scene`: draw what stands in and above the water for this camera,
-   * once below the surface and once mirrored. Call it after update(). */
-  function capture(host,camera,{scale=.5}={}){
+   * once below the surface and once mirrored. `skip` lists objects that have no
+   * part below the surface. Call it after update(). */
+  function capture(host,camera,{scale=.5,skip=[]}={}){
     alive()
     if(!scene)throw Error('Create the sea with scene: true')
     if(!camera?.isPerspectiveCamera||!(scale>0&&scale<=1))throw TypeError('Expected a perspective camera and a scale up to 1')
-    const before=renderer.getRenderTarget(),auto=renderer.autoClear,shown=object.visible,alpha=renderer.getClearAlpha(),back=host.background
+    const before=renderer.getRenderTarget(),auto=renderer.autoClear,shown=object.visible,hidden=skip.filter(o=>o.visible),alpha=renderer.getClearAlpha(),back=host.background
     renderer.getClearColor(clear)
     if(before)size.set(before.width,before.height)
     else renderer.getDrawingBufferSize(size)
@@ -238,9 +249,12 @@ export async function createOpenSea({renderer,seed=6138,n,backend='auto',spectru
       renderer.setClearColor(0,0);renderer.autoClear=true
       target.setSize(w,h)
       renderer.setRenderTarget(target)
+      for(const o of hidden)o.visible=false
       renderer.render(host,camera)
+      for(const o of hidden)o.visible=true
       seen=mirror.capture(host,camera,level,w,h)
     }finally{
+      for(const o of hidden)o.visible=true
       object.visible=shown;host.background=back
       renderer.setClearColor(clear,alpha);renderer.autoClear=auto
       renderer.setRenderTarget(before)

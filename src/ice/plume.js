@@ -9,7 +9,7 @@ function clouds(n=128){
   for(let k=0;k<4;k++)for(let j=0;j<n;j++)for(let i=0;i<n;i++){
     const x=(i+.5)/n*2-1,y=(j+.5)/n*2-1,s=k*17.3
     const f=.5*noise(x*2.2+s,y*2.2,1.5)+.28*noise(x*5+s,y*5,4.5)+.15*noise(x*11+s,y*11,7.5)+.07*noise(x*23,y*23+s,9.5)
-    const r=Math.hypot(x,y),a=ramp(.16,.78,1.18-r+1.25*(f-.5))*ramp(1,.72,r)
+    const r=Math.hypot(x,y),a=ramp(.2,.8,1.1-r+1.9*(f-.5))*ramp(1,.72,r)
     const o=4*((j+(k>>1)*n)*w+i+(k&1)*n),lit=.74+.5*(f-.35)
     data[o]=data[o+1]=data[o+2]=Math.max(0,Math.min(255,255*lit));data[o+3]=255*a
   }
@@ -30,7 +30,7 @@ export function createPlume({capacity=3000}={}){
   const mesh=new Mesh(geometry,material)
   mesh.frustumCulled=false;mesh.renderOrder=20;mesh.visible=false;mesh.name='Ice spray'
   const puffs=[],order=[]
-  function update(t,camera,{sun=[1,.8,.6],shade=[.5,.68,.9]}={}){
+  function update(t,camera,{sun=[.92,.78,.60],shade=[.27,.47,.69]}={}){
     order.length=0
     const e=camera.matrixWorld.elements
     for(const p of puffs){
@@ -46,11 +46,18 @@ export function createPlume({capacity=3000}={}){
     const n=Math.min(capacity,order.length),from=order.length-n
     for(let i=0;i<n;i++){
       const p=order[from+i],q=p.s/p.life,r=p.size*(1+p.grow*(1-Math.exp(-1.7*p.s)))
-      const c=Math.cos(p.turn)*r,d=Math.sin(p.turn)*r
+      // Fast water draws streaks along its way across the screen.
+      let cos=Math.cos(p.turn),sin=Math.sin(p.turn),long=1
+      if(p.long){
+        const k=p.drag,g=p.fall/k,f=Math.exp(-k*p.s),vx=p.vx*f,vy=(p.vy+g)*f-g,vz=p.vz*f
+        const a=vx*e[0]+vy*e[1]+vz*e[2],b=vx*e[4]+vy*e[5]+vz*e[6],l=Math.hypot(a,b)
+        long=1+p.long*ramp(2,16,l);if(l>.01){cos=a/l;sin=b/l}
+      }
+      const lx=cos*r*long,ly=sin*r*long,wx=cos*r/Math.sqrt(long),wy=sin*r/Math.sqrt(long)
       let a=p.alpha*ramp(0,.07,q)*(1-ramp(.35,1,q))
       a*=ramp(1.5,9,-p.d)
       for(let j=0;j<4;j++){
-        const x=j===1||j===2?1:-1,y=j>1?1:-1,u=x*c-y*d,v=x*d+y*c,o=12*i+3*j,m=16*i+4*j,w=8*i+2*j
+        const x=j===1||j===2?1:-1,y=j>1?1:-1,u=x*lx-y*wy,v=x*ly+y*wx,o=12*i+3*j,m=16*i+4*j,w=8*i+2*j
         position[o]=p.X+e[0]*u+e[4]*v;position[o+1]=p.Y+e[1]*u+e[5]*v;position[o+2]=p.Z+e[2]*u+e[6]*v
         for(let l=0;l<3;l++)color[m+l]=shade[l]+sun[l]*p.lit
         color[m+3]=a

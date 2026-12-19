@@ -1,27 +1,18 @@
 // A glacier that ends in the sea: the broken front, the ice behind it and the
 // bergs before it. Calving lives in calving.js. No clock of its own: every
 // call of update(t) is a function of t, the list of events and `freeze`.
-import {BufferAttribute,BufferGeometry,Group,InstancedMesh,Matrix4,Mesh,Quaternion,Vector3} from 'three'
+import {Group,InstancedMesh,Matrix4,Mesh,Quaternion,Vector3} from 'three'
 import {hash01} from '../offshore/random.js'
 import {bounds,box,clip,createMesher,measure,split,support,unit} from './convex.js'
 import {chips,createFront,faces,noise,ramp,skyline} from './front.js'
 import {createIceMaterial} from './solid.js'
-import {createCalving} from './calving.js'
+import {createCove} from './cove.js'
+import {createCalving,hideCells,iceGeometry} from './calving.js'
 
 const sat=x=>x<0?0:x>1?1:x,mix=(a,b,t)=>a+(b-a)*t
-export function iceGeometry(g){
-  const out=new BufferGeometry()
-  out.setAttribute('position',new BufferAttribute(new Float32Array(g.position),3))
-  out.setAttribute('normal',new BufferAttribute(new Float32Array(g.normal),3))
-  out.setAttribute('ice',new BufferAttribute(new Float32Array(g.ice),4))
-  out.setAttribute('color',new BufferAttribute(new Float32Array(g.color),3))
-  out.setIndex(new BufferAttribute(new Uint32Array(g.index),1))
-  out.computeBoundingSphere()
-  return out
-}
 // Light reaches a crack only after a way through ice: shade turns blue.
 export function iceShade(open,dirt,out,at=4){
-  const a=.26+.74*sat(open*1.15)
+  const a=.15+.85*sat(open*1.2-.04)
   out[at]=a**1.5*mix(1,.27,dirt);out[at+1]=a**.95*mix(1,.25,dirt);out[at+2]=a**.62*mix(1,.25,dirt)
   return out
 }
@@ -29,21 +20,25 @@ function painter(front,light){
   const v=new Float32Array(8),{waterline,size}=front
   return (p,q,n,face)=>{
     const [x,y,z]=p,h=y-waterline
-    const open=light.open(q[0],q[1],q[2],n)
-    const band=front.blue(x,y,z),rough=noise(x/6,y/9,z/6)
+    const rough=noise(x/6,y/9,z/6)
+    // Whole bays have stood in the sun for years. They read first from afar.
+    const pale=ramp(.47,.62,noise(x/58/size+3.7,h/47/size,2.5)+.12*(rough-.5))*(face.kind===faces.crack?.35:1),band=front.blue(x,y,z)*(1-.8*pale)
     const raw=face.kind===faces.fresh?1:0
+    // A fresh face was buried when the light was baked.
+    const seen=light.open(q[0],q[1],q[2],n),open=raw?Math.max(.40+.2*rough,.8*seen):seen
     let thick,crack
-    if(face.kind===faces.crack){thick=.5+1.5*(1-open);crack=.34*open}
+    if(face.kind===faces.crack){thick=.6+2*(1-open);crack=.3*open}
     else{thick=.12+.2*rough;crack=.36+.2*rough}
     thick=mix(thick,1.25+.5*rough,band);crack=mix(crack,.06,band)
+    thick*=1-.55*pale;crack+=.22*pale
     // The foot is washed and wet, and the sea has taken the white off it.
     const foot=1-ramp(1*size,11*size,h+6*(rough-.5))
     thick=mix(thick,1.15+.4*rough,.85*foot);crack=mix(crack,.1,.8*foot)
-    thick=mix(thick,1.7+.8*rough,raw);crack=mix(crack,.05+.1*rough,raw)
+    thick=mix(thick,1.5+1.5*rough,raw);crack=mix(crack,.05+.1*rough,raw)
     const flat=face.kind===faces.top||face.kind===faces.chip
     const dirt=front.dirt(x,y,z)*(1-.75*raw)*(flat&&n[1]>.6?.3:1)
     v[0]=Math.max(.02,thick*(1-.3*dirt));v[1]=crack*(1-dirt)
-    v[2]=flat||n[1]>.5?ramp(.3,.75,n[1])*(1-.8*raw):0
+    v[2]=flat||n[1]>.5?ramp(.3,.62,n[1])*(1-.8*raw):0
     v[3]=Math.max(.95*(1-ramp(.6,3.5+2*rough,h)),.55*raw)
     return iceShade(open,dirt,v)
   }
@@ -85,6 +80,18 @@ function iceField(front){
   g.setIndex(index)
   g.computeVertexNormals()
   return g
+}
+
+// Solid ice behind the second row closes every slit to the land beyond.
+function backing(front){
+  const {size,width,bottom,waterline}=front,position=[],normal=[],ice=[],color=[],index=[],n=Math.ceil(width/(9*size)),m=5,v=[]
+  for(let i=0;i<=n;i++)for(let j=0;j<=m;j++){
+    const x=(i/n-.5)*width,z=front.line(x)-25*size,top=Math.min(front.surface(x,z),waterline+front.crest(x))-11*size
+    position.push(x,mix(bottom,top,j/m),z-j*size+4*size*(noise(x/17,j*.9,3.3)-.5));normal.push(0,0,1)
+    ice.push(1.6,.05,0,0);iceShade(.12+.2*j/m,0,v,0);color.push(v[0],v[1],v[2])
+    if(i&&j){const c=i*(m+1)+j,a=c-m-1;index.push(a-1,c-1,c,a-1,c,a)}
+  }
+  return iceGeometry({position,normal,ice,color,index})
 }
 
 // Floating ice. The body is cut first, then weighed, so its draught is right.
@@ -145,7 +152,7 @@ const place=new Matrix4(),spin=new Quaternion(),where=new Vector3(),one=new Vect
  */
 export async function createGlacier({renderer,material,seed=6138,width=720,height=56,depth=1800,waterline=0,sea=null,
   bergs=7,brash=900,events=null,detail=1}={}){
-  if(!Number.isInteger(bergs)||bergs<0||bergs>40||!Number.isInteger(brash)||brash<0||brash>6000||!(detail>=.5&&detail<=3))
+  if(!Number.isInteger(bergs)||bergs<0||bergs>40||!Number.isInteger(brash)||brash<0||brash>4500||!(detail>=.5&&detail<=3))
     throw RangeError('Invalid glacier detail')
   if(sea&&typeof sea.heightAt!=='function')throw TypeError('Expected a sea with heightAt')
   const front=createFront({seed,width,height,depth,waterline}),light=skyline(front),{size,rows,columns}=front
@@ -162,9 +169,10 @@ export async function createGlacier({renderer,material,seed=6138,width=720,heigh
     return m
   }
   mesh(iceField(front),'Glacier field')
+  mesh(backing(front),'Glacier core')
 
   // Sections of the front with three meshes each. Steps in metres by row.
-  const levels=[[.72,1.5,3,3],[2,2.6,3,4],[6,6,6,7]].map(l=>l.map(v=>v*size/detail)),reach=[75*size,620*size,Infinity]
+  const levels=[[1,1.9,3,4],[2.2,3,3.8,5],[6,7,7,8]].map(l=>l.map(v=>v*size/detail)),reach=[75*size,620*size,Infinity]
   const span=Math.max(3,Math.round(columns/10)),sections=[],grouped=new Map()
   for(const c of front.cells){
     const k=Math.min(Math.floor(c.column/span),Math.ceil(columns/span)-1)
@@ -188,20 +196,7 @@ export async function createGlacier({renderer,material,seed=6138,width=720,heigh
     free.push(geometry)
     return section.lods[level]={geometry,ranges,full:geometry.index.array.slice(),hidden:new Set()}
   }
-  // Cells that have calved collapse to nothing in the index of their section.
-  function hide(lod,cells){
-    let dirty=false
-    for(const c of cells){
-      const want=gone.has(c),has=lod.hidden.has(c)
-      if(want===has)continue
-      const [a,n]=lod.ranges.get(c),index=lod.geometry.index
-      if(want){index.array.fill(0,a,a+n);lod.hidden.add(c)}
-      else{index.array.set(lod.full.subarray(a,a+n),a);lod.hidden.delete(c)}
-      dirty=true
-    }
-    if(dirty)lod.geometry.index.needsUpdate=true
-  }
-  for(const s of sections){s.mesh=mesh(build(s,1).geometry,'Glacier front');s.level=1;build(s,2)}
+  for(const s of sections){s.mesh=mesh(build(s,1).geometry,'Glacier front');s.level=1}
   const eye=new Vector3()
   let triangles=0
   function select(camera){
@@ -213,7 +208,8 @@ export async function createGlacier({renderer,material,seed=6138,width=720,heigh
         level=d<reach[0]?0:d<reach[1]?1:2
       }
       const lod=build(s,level)
-      hide(lod,s.cells)
+      hideCells(lod,s.cells,gone)
+      if(!level)hideCells(s.lods[1],s.cells,gone)
       s.level=level;s.mesh.geometry=lod.geometry
     }
   }
@@ -224,14 +220,14 @@ export async function createGlacier({renderer,material,seed=6138,width=720,heigh
     const j=k=>hash01(seed+311,tries,k),length=size*(i<2?30-7*i:7+13*j(1)**2)
     const x=(i<2?(i?.17:-.16)+.1*(j(2)-.5):j(2)-.5)*width*.8,z=front.line(x)+length+size*(i<2?62+40*j(3):26+170*j(3)**1.3)
     if(floats.some(f=>Math.hypot(f.x-x,f.z-z)<(f.length+length)*.9))continue
-    const b=berg({seed:seed+i*101,length,blue:i===1?.95:.25+.4*j(4),step:Math.max(.45,length/19)/detail})
+    const b=berg({seed:seed+i*101,length,blue:i===1?.95:.25+.4*j(4),step:Math.max(.6,length/15)/detail})
     floats.push({...b,x,z,yaw:6.283*j(5),phase:6.283*j(6),mesh:mesh(b.geometry,'Iceberg')})
     i++
   }
   // Brash: many small pieces in a loose band along the wall.
   const kinds=[],pieces=[]
   if(brash){
-    for(let k=0;k<5;k++)kinds.push(berg({seed:seed+900+k*37,length:2,blue:[.1,.9,.3,.6,.2][k],step:.42}).geometry)
+    for(let k=0;k<5;k++)kinds.push(berg({seed:seed+900+k*37,length:2,blue:[.1,.9,.3,.6,.2][k],step:1.2}).geometry)
     for(let i=0,tries=0;i<brash&&tries<brash*6;tries++){
       const j=k=>hash01(seed+77,tries,k),x=(j(1)-.5)*width*.96,d=size*(3+95*j(2)**2.1)
       const z=front.line(x)+d,r=size*(.22+1.35*j(3)**4)
@@ -257,7 +253,9 @@ export async function createGlacier({renderer,material,seed=6138,width=720,heigh
   }
   const calving=createCalving({front,light,paint,material,renderer,sea,ride,height:height0})
   group.add(calving.object)
-  const q={}
+  const cove=await createCove({front,renderer,material,walls:sections.map(s=>s.lods[1].geometry),floats,height:height0,seed})
+  group.add(cove.object)
+  const q={},amount=own?material.userData.uniforms.amount.value:null
   let time=0,frozen=0,disposed=false,stamp=-1
   function update(t,{camera=null,freeze=frozen,sun,shade}={}){
     if(disposed)throw Error('Glacier has been disposed')
@@ -266,8 +264,10 @@ export async function createGlacier({renderer,material,seed=6138,width=720,heigh
     time=t;frozen=freeze
     gone.clear()
     calving.update(t,{camera,gone,sun,shade})
+    cove.update(t,freeze,gone,calving.events)
+    if(amount)amount.y=.26+.16*freeze
     select(camera)
-    const still=1-freeze
+    const still=1-freeze,rough=calving.rough(t)
     for(const f of floats){
       ride(f.x,f.z,f.radius*.6,t,q)
       const heave=mix(waterline,q.y,.85),rock=.016*still
@@ -279,33 +279,45 @@ export async function createGlacier({renderer,material,seed=6138,width=720,heigh
       f.mesh.matrix.compose(where.set(f.x,heave+.06*still*Math.sin(t*.7+f.phase),f.z),lean,one);f.mesh.matrixWorldNeedsUpdate=true
     }
     for(const {mesh:m,list} of fields){
+      let moved=false
       for(const [i,p] of list.entries()){
+        // Centimetres of heave are under a pixel out there: let it lie still.
+        const rest=camera&&!rough&&(p.x-eye.x)**2+(p.z-eye.z)**2>(100*size)**2
+        if(rest&&p.rest)continue
+        p.rest=rest;moved=true
+        if(rest){
+          lean.setFromAxisAngle(axis.set(Math.cos(p.phase),0,Math.sin(p.phase)),p.tilt).multiply(spin.setFromAxisAngle(axis.set(0,1,0),p.yaw))
+          m.setMatrixAt(i,place.compose(where.set(p.x,waterline,p.z),lean,axis.set(p.r,p.r,p.r)))
+          continue
+        }
         const y=height0(p.x,p.z,t)
         lean.setFromAxisAngle(axis.set(Math.cos(p.phase),0,Math.sin(p.phase)),p.tilt+.13*still*Math.sin(1.3*t+p.phase))
         lean.multiply(spin.setFromAxisAngle(axis.set(0,1,0),p.yaw))
         m.setMatrixAt(i,place.compose(where.set(p.x,y,p.z),lean,axis.set(p.r,p.r,p.r)))
       }
-      m.instanceMatrix.needsUpdate=true
+      if(moved)m.instanceMatrix.needsUpdate=true
     }
     triangles=0
     group.traverse(o=>{if(o.isMesh&&o.visible)triangles+=(o.geometry.index?.count??0)/3*(o.isInstancedMesh?o.count:1)})
     // Shadows stand still unless ice moves.
-    const next=calving.stamp(t)
+    const next=calving.stamp(t)+1e6*freeze
     const changed=next!==stamp
     stamp=next
     return changed
   }
+  /** Lighter meshes for small passes such as the mirror of the sea. */
+  function simple(on){calving.simple(on);for(const s of sections)if(!s.level)s.mesh.geometry=s.lods[on?1:0].geometry}
   /** Break a piece off: `at` in seconds, `where` in metres along the front, size 0..1. */
   const calve=(at,options)=>calving.add(at,options)
   for(const e of events??[])calve(e.at,e)
   function dispose(){
     if(disposed)return
-    disposed=true;group.removeFromParent();calving.dispose()
+    disposed=true;group.removeFromParent();calving.dispose();cove.dispose()
     for(const g of new Set(free))g.dispose()
     for(const f of fields)f.mesh.dispose()
     if(own)material.dispose()
   }
-  return {object:group,material,front,bergs:floats,update,calve,dispose,
+  return {object:group,material,front,bergs:floats,update,calve,simple,dispose,
     get events(){return calving.events},
     get stats(){return {triangles,sections:sections.map(s=>s.level),bergs:floats.length,brash:pieces.length,time,freeze:frozen}}}
 }

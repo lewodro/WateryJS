@@ -84,16 +84,17 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
     }
     return cut
   }
+  // Ice creeps faster at the top: towers lean and curl, each place its own way.
   function shape(p,out,face){
-    const [x,y,z]=p,top=face?.kind===faces.top?.35:1
+    const [x,y,z]=p,bend=size*ramp(.22*height,1.15*height,y-waterline),top=face?.kind===faces.top?.35:1
     const inner=face&&face.kind===faces.crack?.55:1
     const slab=plates(x/7.5+.02*y,y/11+z*.045,salt),flake=chips(x/3.1+.1*z,y/3.4+z*.1,salt+31)
     const broad=noise(x/13,y/21,z/13+s)-.5,fold=noise(x/4.2+s,y/9,z/4.2)-.5
     const push=size*top*inner*(2.9*slab+1.5*flake+1.5*broad+.5*fold)
     const ledge=size*top*.4*(noise(x*.03,y*1.1+.12*x*.2,2.5)-.5)
-    out[0]=x+size*top*inner*(1.15*(noise(y/17,z/7,x/9+s)-.5)+.8*(chips(z/4.1+.2*x/4.1,y/7.5,salt+77)))
+    out[0]=x+bend*13*(noise(x/21/size+s,3.1,z/17/size)-.5)+size*top*inner*(1.15*(noise(y/17,z/7,x/9+s)-.5)+.8*(chips(z/4.1+.2*x/4.1,y/7.5,salt+77)))
     out[1]=y+size*.8*(noise(x/5,z/5,s+3.5)-.5)*(face?.kind===faces.top?1.4:.5)
-    out[2]=z+push+ledge-notch(x,y)
+    out[2]=z+bend*(2+11*(noise(z/17/size+9,1.7,x/21/size+s)-.5))+push+ledge-notch(x,y)
     return out
   }
   // Dirt lies in old snow layers that were tilted and folded on the way, and
@@ -102,9 +103,9 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
   const dirt=(x,y,z)=>{
     const h=y-waterline+5*noise(x/60,2.5,z/60)+.09*x*size+4*(noise(x/17,y/30,s)-.5)
     let sum=0
-    for(const [at,w,g] of [[.2,.8,.85],[.33,.4,.7],[.55,1.3,.95],[.61,.35,.8],[.8,.6,.7]]){
+    for(const [at,w,g] of [[.17,1.8,.9],[.33,1.5,.75],[.56,2.8,1],[.66,1.3,.85],[.86,1.7,.8]]){
       const c=(h-at*height*1.05)/(w*size)
-      if(c*c<4)sum=Math.max(sum,g*Math.exp(-c*c*c*c)*ramp(.33,.55,noise(x/37+at*91,at*17,z/20)))
+      if(c*c<4)sum=Math.max(sum,g*Math.exp(-c*c*c*c)*ramp(.36,.5,noise(x/47+at*91,at*17,z/20)))
     }
     const m=(x-lane+6*(noise(y/14,3.5,s)-.5))/(7*size)
     return Math.min(1,sum+(m*m<9?.55*Math.exp(-m*m)*(.35+noise(x/1.7,y/6,z/2)):0))
@@ -128,7 +129,7 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
     const {r,c,x,z,j}=a,lead=r===0
     const roof=lead?waterline+crest(x):surface(x,z)
     // Standing needles, sunken blocks and whole bays give the skyline rhythm.
-    let top=roof+size*(lead?15:17)*(j(3)-.45)+(j(4)>.86?size*8:0)-(j(4)<.13?size*12:0)
+    let top=roof+size*(lead?15:17)*(j(3)-.45)+(j(4)>.84?size*9:0)-(j(4)<.2?size*13:0)
     top=Math.max(top,waterline+height*.22)
     let solid=box(x-34*size,r<2?bottom:Math.max(bottom,top-(r<4?24:15)*size),z-34*size,x+34*size,top+6*size,z+34*size,faces.crack)
     for(const f of solid)f.hidden=f.n[1]<0
@@ -139,7 +140,7 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
       const dx=b.x-x,dz=b.z-z,l=Math.hypot(dx,dz),lo=Math.min(r*columns+c,b.r*columns+b.c),hi=r*columns+c+b.r*columns+b.c
       const h=hash01(salt^lo,hi,17),wide=h>.74?1:0
       // Wide at the top, closed at depth.
-      const open=size*(.12+.35*h+wide*(.7+2.2*hash01(salt^lo,hi,18))),flare=.004+.018*h+wide*.03
+      const open=size*(.12+.35*h+wide*(.9+2.8*hash01(salt^lo,hi,18))),flare=.012+.04*h+wide*.07
       const n=unit(dx/l,flare,dz/l),y0=waterline+3*size
       const px=x+dx*(.5-.5*open/l),pz=z+dz*(.5-.5*open/l)
       solid=clip(solid,n,n[0]*px+n[1]*y0+n[2]*pz,faces.crack)
@@ -154,10 +155,18 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
     // The outermost towers end at the rock.
     if(!solid)continue
     for(let k=0;k<2;k++){
-      const t=2*Math.PI*j(10+k),tilt=(k?.35+.95*j(12):.1+.34*j(13))
+      const t=2*Math.PI*j(10+k),tilt=(k?.55+1.3*j(12):.16+.5*j(13))
       const n=unit(Math.cos(t)*tilt,1,Math.sin(t)*tilt+(lead&&!k?.14:0))
       const d=n[0]*x+n[1]*top+n[2]*z
       solid=clip(solid,n,d+(k?size*2*j(14):0),faces.top)||solid
+    }
+    // Melt and wind sharpen what stands free: steep cuts from all sides turn
+    // a column into a blade, a tooth or a wedge with a broken crest.
+    const sharp=r<5?3+Math.floor(2.4*j(70)):0,round=6.283*j(71),narrow=j(72)
+    for(let k=0;k<sharp;k++){
+      const t=round+(k&1?Math.PI:0)+(k>>1)*1.35+.8*(j(73+k)-.5),e=.22+.75*j(80+k)**1.4,n=unit(Math.cos(t),e,Math.sin(t))
+      const reach=size*(k<2?1+4.2*narrow:3.5+5*j(87+k))
+      solid=clip(solid,n,n[0]*(x+Math.cos(t)*reach)+n[1]*(top-size*(1+9*j(94+k)))+n[2]*(z+Math.sin(t)*reach),j(101+k)<.2?faces.chip:n[1]>.5?faces.top:faces.weathered)||solid
     }
     // Shoulders: a large part of the top has slid off towards the sea.
     if(lead&&j(15)<.42){
@@ -167,12 +176,12 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
     }
     // Slabs: the tower peels along steep joints, mostly parallel to the face.
     let slabs=[solid]
-    const cuts=lead?2+Math.floor(3*j(20)):r<3?1+Math.floor(2*j(20)):Math.floor(1.7*j(20))
+    const cuts=lead?2+Math.floor(3*j(20)):r<3?1+Math.floor(2.6*j(20)):Math.floor(1.7*j(20))
     for(let k=0;k<cuts;k++){
       let pick=0,most=-1
       slabs.forEach((s,i)=>{const b=bounds(s),v=(b[3]-b[0])*(b[5]-b[2])*(b[4]-b[1]);if(v>most){most=v;pick=i}})
       const b=bounds(slabs[pick]),peel=lead?j(30+k)<.45:j(30+k)<.5
-      const a=(j(40+k)-.5)*.9,t=(j(50+k)-.5)*.42
+      const a=lead?(j(40+k)-.5)*1.1:2.6*j(40+k),t=(j(50+k)-.5)*(lead?.42:.7)
       const n=peel?unit(Math.sin(a),t,Math.cos(a)):unit(Math.cos(a),t*1.3,Math.sin(a))
       const q=.3+.4*j(60+k),d=n[0]*mix(b[0],b[3],q)+n[1]*mix(b[1],b[4],.6)+n[2]*mix(b[2],b[5],q)
       const halves=split(slabs[pick],n,d,faces.crack)
@@ -184,8 +193,8 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
       const try_=(n,d,kind)=>{const c=clip(s,n,d,kind);if(c&&c.length>3)s=c}
       if(slabs.length>1){
         // Neighbouring slabs broke off at their own heights and stand back.
-        const t=2*Math.PI*k(1),n=unit(.5*Math.cos(t)*k(2),1,.5*Math.sin(t)*k(2)+.12)
-        const drop=size*(lead?13:8)*k(3)**2.2
+        const t=2*Math.PI*k(1),n=unit(.9*Math.cos(t)*k(2),1,.9*Math.sin(t)*k(2)+.12)
+        const drop=size*(lead?14:13)*k(3)**1.7
         try_(n,n[0]*mx+n[1]*(b[4]-drop)+n[2]*mz,faces.top)
         if(lead){
           const a=.5*(k(4)-.5),f=unit(Math.sin(a),.1*(k(5)-.5),Math.cos(a))
@@ -193,7 +202,7 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
         }
       }
       // Broken corners.
-      const count=lead?7:r<3?3:1
+      const count=lead?7:r<3?4:1
       for(let q=0;q<count;q++){
         const t=2*Math.PI*k(20+q),n=unit(Math.cos(t),.25+1.1*k(30+q)*(q&1?1:-.35),Math.sin(t)+(lead?.35:0))
         try_(n,support(s,n)-size*(.4+3.4*k(40+q)**2),k(50+q)<(lead?.24:.1)?faces.fresh:faces.chip)
@@ -231,7 +240,7 @@ export function skyline(front,cell=1.25*front.size){
     if(i<0||i>=nx||j<0)return front.surface(x,z)-6
     return map[j*nx+i]
   }
-  const ways=Array.from({length:8},(_,i)=>[Math.cos((i+.5)*Math.PI/4),Math.sin((i+.5)*Math.PI/4)])
+  const ways=Array.from({length:6},(_,i)=>[Math.cos((i+.5)*Math.PI/3),Math.sin((i+.5)*Math.PI/3)])
   /** Share of the sky a surface point sees, 0..1. */
   function open(x,y,z,n){
     let sum=0,all=0
@@ -239,7 +248,7 @@ export function skyline(front,cell=1.25*front.size){
     for(const [a,b] of ways){
       const w=Math.max(.06,.55*n[1]+.5+.75*(a*n[0]+b*n[2]))
       let t=0
-      for(const r of [1.2,3,6.5,13,27])t=Math.max(t,(at(ox+a*r,oz+b*r)-oy)/r)
+      for(const r of [1.3,4,10,25])t=Math.max(t,(at(ox+a*r,oz+b*r)-oy)/r)
       sum+=w*(1-t/Math.sqrt(1+t*t));all+=w
     }
     return sum/all

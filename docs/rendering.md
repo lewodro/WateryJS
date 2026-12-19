@@ -223,6 +223,23 @@ row.set({ freeze, seconds: t }) // the same values always give the same picture
 row.dispose()
 ```
 
+### Glacier front
+
+`createGlacier` builds a calving ice wall with its field, bergs and brash. `height` and `width` are metres, the wall faces +Z and stands at `waterline`. Give it a `sea` from `createOpenSea({scene: true})` and all floating ice rides that sea. `events` or `calve(at, {where, size, style})` break towers off at a given second. Add them in order of time. An event is prepared in small steps during the 14 seconds before it, or at once after a jump. `where` is metres along the wall, `size` runs to 1 and `style` is `auto`, `drop` or `lean`. The course is closed form, so any time can be shown directly. `freeze` closes sheet ice from the wall outwards, stops the meltwater and grows icicles. A falling tower breaks the sheet and pushes it aside. `update` returns true when a static shadow map must be drawn again.
+
+With `scene: true` the sea also reflects and refracts solid objects: call `sea.capture(scene, camera)` after `sea.update`. Its option `skip` lists objects with no part below the surface. `glacier.simple(true)` before and `glacier.simple(false)` after the capture use lighter meshes for it. `sea.burst({x, z, at, height, length, speed, foam})` sends out a ring wave and returns a function that takes it back. The last three bursts are drawn.
+
+```js
+import { createGlacier } from 'wateryjs/ice'
+
+const glacier = await createGlacier({ renderer, sea, seed: 7, events: [{ at: 5, where: -18, size: 0.9 }] })
+scene.add(glacier.object)
+sea.advance(t)
+if (glacier.update(t, { camera, freeze: 0 })) light.shadow.needsUpdate = true
+sea.update(camera, t)
+sea.capture(scene, camera)
+```
+
 For the ship and skiff, `advance(t)` runs a fixed number of ticks. A rewind restarts deterministic replay, including the ship's initial settling interval. The default `maxSteps` is 36,000 per call. Checkpoint external controls separately if they change with time. For the independent beach solver use `primeAt(t)` for a long seek. Its normal replay limit is 16,384 steps. The ocean, swash and lagoon keep render data on the GPU where supported. Explicit asynchronous measurements can require readback. The ocean's cropped pressure grid omits short wavelengths and reports its RMS estimate.
 
 ## Optical controls and budgets

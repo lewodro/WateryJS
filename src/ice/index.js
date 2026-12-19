@@ -10,6 +10,7 @@ export {fractureGraph,edgeResponse,shardPose} from './fracture.js'
 export {createIceSheet} from './sheet.js'
 export {createIceLeadGeometry} from './lead.js'
 export {createIceContact} from './contact.js'
+export {createGlacier} from './glacier.js'
 export {createIceMaterial,dressIce} from './solid.js'
 export {createIcicles,planIcicles,iceCrust} from './icicles.js'
 
