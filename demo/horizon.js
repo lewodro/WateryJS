@@ -151,7 +151,7 @@ export function horizon(scene, style, intensity) {
   const width = 2048, height = width / 2
   const ctx = canvas(width, height)
   const world = ctx.createLinearGradient(0, 0, 0, height * 0.515)
-  const colours = style==='slate' ? ['#2c68ab','#6ea6d6','#b9d9e8','#f6e8d2','#c9d6d6'] :
+  const colours = style==='haze' ? ['#2c68ab','#6ea6d6','#b7d5ea','#f0e8dc','#ccd7e1'] : style==='slate' ? ['#2c68ab','#6ea6d6','#b9d9e8','#f6e8d2','#c9d6d6'] :
     rain ? ['#2f536d','#5b8097','#8fb0bb','#cdd8cf','#8fa9a8'] :
     style === 'open' ? ['#1c66ae','#4f9dd8','#a4d6ee','#f3ecd6','#b9dfe2'] :
     ['#2a78ac','#73b3d8','#bfe2ec','#eff0d2','#bddcbc']
@@ -175,6 +175,12 @@ export function horizon(scene, style, intensity) {
     mountain(ctx,width,sunX,66,.251,.056,'#7698b6',0,'#bcd5dc')
     mountain(ctx,width,sunX,2,.254,.041,'#5f8794',.0021,'#a9c8c6')
     mountain(ctx,width,sunX,7,.255,.03,'#3d6353',.0028,'#86aa92')
+  } else if (style === 'haze') {
+    // The same ridges as slate in clean air: distance turns them blue-grey, not green.
+    mountain(ctx,width,sunX,37,.249,.077,'#a9c0d8',0,'#cfdce6')
+    mountain(ctx,width,sunX,66,.251,.056,'#88a3bd',0,'#bccddb')
+    mountain(ctx,width,sunX,2,.254,.041,'#6e8ba6',.0021,'#adc1d1')
+    mountain(ctx,width,sunX,7,.255,.03,'#546f88',.0028,'#9ab0c2')
   } else if (style !== 'open') {
     // Bare ridges only: standing wood closes the view in front of them.
     mountain(ctx, width, sunX, 61, 0.25, 0.046, rain ? '#5d737a' : '#8ba6b3', 0, rain ? '#7f9aa3' : '#b3c8ce')

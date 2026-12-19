@@ -189,7 +189,10 @@ vec4 waTrace(vec3 origin,vec3 ray,float travel,float waterLevel){
       // the receiver grows with the way back, mostly upright: crisp at a wall's foot, soft
       // towards its top. Look for the skyline to either side and above.
       vec2 blur=min(vec2(.15,1.)*waLens.xy*(.05*b/max(.1,depth)),vec2(.03,.05));
-      float open=min(waSkyline(uv,vec2(blur.x,.0)),waSkyline(uv,vec2(-blur.x,.0)));
+      // Sideways one row up: on the lower edge of a slab the sky shows through
+      // every pixel step of that edge, and each step would print a thin line.
+      vec2 row=uv+vec2(.0,1.5*waClip.w);
+      float open=min(waSkyline(row,vec2(blur.x,.0)),waSkyline(row,vec2(-blur.x,.0)));
       open=min(open,waSkyline(uv,vec2(.0,blur.y)));
       ok*=smoothstep(.0,1.,open);
       vec2 side=blur*.45*open;
@@ -1046,6 +1049,12 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     // reach an immersed hull, keep the colour the camera actually saw.
     if(waTouch.x>.5)blend*=1.-wcCover(at.xz,down);
     blend*=mix(1.,smoothstep(.013,.083,raw),contactZone);
+    if(waReservoirDepth.x>.0&&interfaceHit.w>=.0){
+      // One survey serves basins one above the other. A bed far below the
+      // floor of this one belongs to the pool underneath.
+      float own=interfaceHit.w<.5?waReservoirDepth.x:interfaceHit.w<1.5?waReservoirDepth.y:interfaceHit.w<2.5?waReservoirDepth.z:waReservoirDepth.w;
+      if(own>.0)blend*=1.-smoothstep(.08,.2,at.y-survey.y-own);
+    }
     if(blend>.0){
       bed=mix(bed,read_waBed(waBedUV(survey.xz),0.).rgb,blend);
       depth=mix(depth,at.y-survey.y,blend);
