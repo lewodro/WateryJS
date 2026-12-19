@@ -802,6 +802,7 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   if(waTouch.x>.5&&(waPort.x<=.0||mode==1.||mode==17.))hullRest=wcRest(p);
   vec4 rest=vec4(.0,.0,.0,1.);
   if(masked<.5)rest=waRestAt(p);
+  else if(waChart.x>2.5)rest.w=waRestAt(p).w;
   float height=history.x+hullRest+rest.x*waOpt.y+(swell.z*(.00032+.00038*wind)+ripple.z*.00012)*waOpt.y*shore;
   float shift=clamp(height/min(-.012,dot(sight,up)),-.32,.32);
   if(waPort.x<=.0)range+=shift*(1.-masked);
@@ -1051,6 +1052,9 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   float aWidth=1./(1.+broad*variance);
   float bWidth=1./(1.+sharp*variance);
   float spec=pow(cosine,broad*aWidth)*(.72*aWidth)+pow(cosine,sharp*bWidth)*(9.*bWidth);
+  // The cushion at a stone is a lens: one smooth slope turns the sun into a
+  // blank white crescent. Keep a sheen where the water presses on stone.
+  if(waRest.x>.0)spec/=1.+3.4*spec;
   vec3 lit=mix(inside,reflection,fresnel);
   if(curl>.5){
     // Rays reflected down by an overturned sheet see the inner face and
@@ -1100,8 +1104,11 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     vec2 second=warp-flow*((age.y-.5)*.81)+(1.-still)*(fract(id.y*vec2(.7548777,.5698403))-vec2(.5));
     vec2 third=warp-flow*((age.z-.5)*.81)+(1.-still)*(fract(id.z*vec2(.7548777,.5698403))-vec2(.5));
     vec2 gain=inversesqrt(vec2(.5)+.5*still*exp(-length(flow)*vec2(3.4,14.3)));
+    // Crossing streaks of the three samples weave a cloth on fast water.
+    float soft=.0;
+    if(waChart.x>2.5)soft=1.6;
     float clump=dot(share,vec3(read_waNoise(first*.57,lod).a,read_waNoise(second*.57,lod).a,read_waNoise(third*.57,lod).a));
-    float bubbles=dot(share,vec3(read_waNoise(first*2.4,lod+1.).a,read_waNoise(second*2.4,lod+1.).a,read_waNoise(third*2.4,lod+1.).a));
+    float bubbles=dot(share,vec3(read_waNoise(first*2.4,lod+1.+soft).a,read_waNoise(second*2.4,lod+1.+soft).a,read_waNoise(third*2.4,lod+1.+soft).a));
     clump=.493+gain.x*(clump-.493);
     bubbles=.493+gain.y*(bubbles-.493);
     float crest=clamp(.5+.011*ripple.z,.0,1.);

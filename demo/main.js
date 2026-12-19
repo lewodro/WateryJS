@@ -169,7 +169,7 @@ async function start() {
     mode = name
     if(!replant)rig.change(name,site,fixed)
     if (!fixed && mode === 'shore') seconds = 1.84
-    spray=createWaterSpray({emitters:params.get('spray')==='0'?[]:site.emitters,track:site.track,seed,budget:mode==='falls'?3100:mode==='shore'?2800:240})
+    spray=createWaterSpray({emitters:params.get('spray')==='0'?[]:site.emitters,track:site.track,seed,budget:mode==='falls'?3100:mode==='shore'?2800:mode==='rapids'?72:240})
     if(site.settings.sheet)site.settings.sheet.mist=params.get('spray')!=='0'
     scene.add(spray.object)
     if(!replant)auto = true

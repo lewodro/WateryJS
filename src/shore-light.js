@@ -195,7 +195,17 @@ vec3 waWetGround(vec3 rgb,vec3 p,vec3 view){
   if(band<.5&&memory<.5)return rgb;
   float grain=read_waNoise(p.xz*.87+vec2(p.y*.54),.45).a;
   float film=.0;
-  if(band>.5)film=waWetMask(p,bank,grain);
+  vec4 rest=waRestAt(p.xz);
+  if(band>.5){
+    if(waRest.x<=.0)film=waWetMask(p,bank,grain);
+    else{
+      // The current has piled the level up here and keeps lapping. The dark
+      // band rides on that level with a wide, uneven upper edge.
+      float uneven=read_waNoise(p.xz*.31+vec2(p.y*.2),.0).a;
+      float top=rest.x+.014+.2*abs(rest.x)+.1*uneven*uneven;
+      film=(1.-smoothstep(top-.009,top+.009,p.y-waEye.w+.016*(grain-.5)))*(1.-smoothstep(.15,.43,abs(bank.x)));
+    }
+  }
   float fresh=.0;
   if(memory>.5){
     // Never wet above the highest run-up. Retained film dries per cell

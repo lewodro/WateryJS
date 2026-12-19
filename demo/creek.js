@@ -10,6 +10,7 @@ import { riparian } from './riparian.js'
 import { piece } from './land/piece.js'
 import * as hydrology from '../src/reach.js'
 import { currentMap, stoneCurrent, sampleCurrent, shoreField, shoreStages, basinChart } from '../src/index.js'
+import { stoneHead } from '../src/stone-head.js'
 import { mineral } from './mineral.js'
 import { horizon } from './horizon.js'
 import { random, ridge, smooth, turn } from './seed.js'
@@ -294,13 +295,16 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
   const bank=falls ? null : study ? shoreStages({...shoreGrid,levels:barLevels,obstacles:sectionsAt,level:0}) :
     shoreField({...shoreGrid,obstacles})
   if(mode==='creek')field=stoneCurrent({field,bank,obstacles,shedding,depthAt:(x,z)=>-bed(x,z)})
-  const sheet = falls ? createCascade({spill,bed,center}) : fast ? createRapids({field,bed,center,flow:1.12,obstacles,columns:176,rows:320}) : null
+  // The sheet bakes its own level. The shading still needs to know where a
+  // stone is wet and which share of its edge carries foam.
+  if(mode==='rapids')field.head=stoneHead({field,bank,obstacles,depthAt:(x,z)=>-bed(x,z)})
+  const sheet = falls ? createCascade({spill,bed,center}) : fast ? createRapids({field,bed,center,flow:1.12,obstacles,columns:176,rows:320,calm:.85,bow:1.1,lap:.02}) : null
   const emitters = sheet?.emitters??[]
   if (!falls && fast) {
     for(const o of obstacles) {
       if(o.radius<0.24 || o.s < -4 || o.s>1.3) continue
       for(const x of [o.bounds.minY-0.045,o.bounds.maxY+0.045]){
-        if(bed(x,o.s)<-0.08)emitters.push({x,z:o.s,y:0.014,vz:0.48,speed:0.59+rand()*0.43,radius:0.09,size:0.0029})
+        if(bed(x,o.s)<-0.08)emitters.push({x,z:o.s,y:0.014,vz:0.48,speed:0.59+rand()*0.43,radius:0.05,size:0.0039})
       }
     }
   }
@@ -308,8 +312,8 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
     bank, foamDrift:mode==='creek'?2150:0, scattering:lake?.61:1.04, shoreFoam:lake?1.04:1.10,runup:lake?1.2:.81,
     wetSand: false, horizon:[0.82,1.07,1.23],
     sheet, sheetOnly: fast,
-    environment: map, field, sun: direction, wind: lake ? 0.57 : fast ? 0.54 : rain ? 0.25 : 0.19,
-    flow: fast ? 1.12 : lake ? 1 : 0.92, density: lake ? 1.15 : rain ? 1.52 : 0.82, caustics: rain ? 0 : lake ? 1.8 : 1.32,
+    environment: map, field, sun: direction, wind: lake ? 0.57 : mode==='rapids' ? .34 : fast ? 0.54 : rain ? 0.25 : 0.19,
+    flow: fast ? 1.12 : lake ? 1 : 0.92, density: lake ? 1.15 : rain ? 1.52 : 0.82, caustics: rain ? 0 : lake ? 1.8 : mode==='rapids' ? .8 : 1.32,
     tint: lake ? [0.012,0.081,0.077] : [0.005,0.079,0.068], haze: lake ? 0.006 : 0.006,
     rain: rain ? 0.84 : 0, intensity: rain ? 0.04 : lake ? 3.2 : 1,
     // Estimated share of direct sun in the opaque radiance of open ground.

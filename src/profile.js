@@ -16,29 +16,45 @@ float waGridBand(vec2 p){
   float b=mix(waGridHash(q+vec2(.0,1.)),waGridHash(q+vec2(1.)),f.x);
   return mix(a,b,f.y);
 }
-float waGridFroth(vec2 p){
-  return .67*waGridBand(3.86*p+vec2(.91*p.y,-.91*p.x))+.33*waGridBand(8.34*p+vec2(-3.32*p.y,3.32*p.x));
+// Calm water has wider folds and next to no fine octave.
+float waGridFroth(vec2 p,float calm){
+  vec2 q=p*(1.-.36*calm);
+  float fine=.33-.23*calm;
+  return (1.-fine)*waGridBand(3.86*q+vec2(.91*q.y,-.91*q.x))+fine*waGridBand(8.34*q+vec2(-3.32*q.y,3.32*q.x));
+}
+// Water climbs a stone in .2 s and drains off it in .8 s, then rests.
+// The beat wanders along the contour, so no two sides rise together.
+float waGridLap(vec2 p,float seconds){
+  float at=seconds/1.55+.9*waGridBand(1.7*p);
+  float n=floor(at);
+  float f=at-n;
+  float size=.5+.5*fract((n-128.*floor(n/128.))*.7548777);
+  return size*smoothstep(.0,.13,f)*(1.-smoothstep(.13,.66,f));
 }
 // One of three samples drifting a third of a cycle apart. Raised cosines
 // keep the sum and the energy of their weights constant. Two samples would
 // beat twice per cycle. Each pass reads a fresh piece, so nothing loops.
-float waGridParcel(vec2 p,vec2 flow,float fresh,float clock,float i){
+float waGridParcel(vec2 p,vec2 flow,float fresh,float clock,float i,float calm){
   float at=clock+i*.33333333;
   float age=fract(at);
   float n=floor(at);
   float id=3.*(n-128.*floor(n/128.))+i;
   vec2 q=p-flow*((age-.5)*.81)+fresh*(fract(id*vec2(.7548777,.5698403))-vec2(.5));
-  return waGridFroth(q)*(1.-cos(6.2831853*age));
+  return waGridFroth(q,calm)*(1.-cos(6.2831853*age));
 }
 vec4 waDisplace(vec4 p,vec4 a,vec4 clockData,vec4 shape){
   if(clockData.w>.5)return p;
   float at=clockData.x/.81;
   float s=dot(a.xy,a.xy);
   float fresh=.9*(1.-exp(-8.*s));
-  float grain=waGridParcel(p.xz,a.xy,fresh,at,.0)+waGridParcel(p.xz,a.xy,fresh,at,1.)+waGridParcel(p.xz,a.xy,fresh,at,2.);
+  float grain=waGridParcel(p.xz,a.xy,fresh,at,.0,shape.x)+waGridParcel(p.xz,a.xy,fresh,at,1.,shape.x)+waGridParcel(p.xz,a.xy,fresh,at,2.,shape.x);
   grain*=.33333333/sqrt(.5+.5*exp(-10.5*s));
-  float y=p.y+a.z+a.w*(grain+.43*grain*grain-.038);
-  float air=clamp(p.w*(.88+.77*grain)+max(.0,grain-.29)*a.w*3.1,.0,1.);
+  // A negative amplitude marks the contact with a stone: no relief there,
+  // the water only climbs and drains.
+  float relief=max(.0,a.w);
+  float y=p.y+a.z+relief*(grain+.43*grain*grain-.038);
+  if(a.w<.0)y-=a.w*waGridLap(p.xz,clockData.x);
+  float air=clamp(p.w*(.88+.77*grain)+max(.0,grain-.29)*relief*3.1,.0,1.);
   return vec4(p.x,y,p.z,air);
 }
 `

@@ -32,7 +32,8 @@ function contourDistance(rings,x,z,out){
  * between them and the level drops through the gap. The flow separates in
  * the lee: base suction replaces the rise of the ideal flow.
  * sample(x,z,out) returns head in metres and the foam roles bow, shear, lee
- * and near, each 0–1. Optional `depthAt(x,z)` (metres below the level) keeps
+ * and near, each 0–1, plus `gap` in metres to the closest contour (negative
+ * inside a stone) with its outward normal nx, nz. Optional `depthAt(x,z)` (metres below the level) keeps
  * the drawdown inside a shallow margin.
  */
 export function obstacleHead({field,obstacles=[],flow=1,strength=1,limit=.08,smallest=0,depthAt=null}={}){
@@ -86,7 +87,7 @@ export function obstacleHead({field,obstacles=[],flow=1,strength=1,limit=.08,sma
   }
   const hit={}
   function sample(x,z,out={}){
-    let sum=0,ux=0,uz=0,dx=0,dz=0,base=0,lee=0,bow=0,shear=0,eddy=0,near=0
+    let sum=0,ux=0,uz=0,dx=0,dz=0,base=0,lee=0,bow=0,shear=0,eddy=0,near=0,gap=Infinity,gx=0,gz=0
     for(const o of sites){
       const rx=x-o.x,rz=z-o.z
       if(Math.abs(rx)>o.span||Math.abs(rz)>o.span)continue
@@ -101,7 +102,11 @@ export function obstacleHead({field,obstacles=[],flow=1,strength=1,limit=.08,sma
         nx=.6*nx+.4*hit.nx;nz=.6*nz+.4*hit.nz
         const l=Math.hypot(nx,nz)||1
         nx/=l;nz/=l
-      }else d=Math.hypot(rx,rz)-o.radius
+        if(d<gap){gap=d;gx=hit.nx;gz=hit.nz}
+      }else{
+        d=Math.hypot(rx,rz)-o.radius
+        if(d<gap){const l=d+o.radius||1;gap=d;gx=rx/l;gz=rz/l}
+      }
       d=Math.max(0,d)
       const fade=1-smooth((d/o.size-1.3)/1.5)
       if(!fade)continue
@@ -129,9 +134,15 @@ export function obstacleHead({field,obstacles=[],flow=1,strength=1,limit=.08,sma
     }
     h=limit*Math.tanh(h/limit)
     // A thin film thins further but does not drain off the gravel.
-    if(h<0&&depthAt)h=Math.max(h,-.4*Math.max(0,depthAt(x,z)))
+    // Nor does a pile stand on it: without depth there is no discharge, and
+    // the two sides of a stone at the bank would meet in a step.
+    if(depthAt){
+      const depth=Math.max(0,depthAt(x,z))
+      h=h<0?Math.max(h,-.4*depth):h*smooth(depth/.1)
+    }
     out.head=h
     out.bow=bow;out.shear=shear;out.lee=eddy;out.near=near
+    out.gap=gap;out.nx=gx;out.nz=gz
     return out
   }
   return {sites,sample}
@@ -154,10 +165,11 @@ export function stoneHead({field,bank,obstacles=[],strength=1,depthAt=null}={}){
   const {minX,minZ,maxX,maxZ,width,height}=bank,n=width*height
   const dx=(maxX-minX)/(width-1),dz=(maxZ-minZ)/(height-1)
   const flow=obstacleHead({field,obstacles,strength,depthAt,smallest:Math.max(dx,dz)})
-  const raw=new Float32Array(n),foam=new Float32Array(n).fill(1),out={}
+  const raw=new Float32Array(n),foam=new Float32Array(n).fill(1),soft=new Float32Array(n),out={}
   for(let j=0,k=0;j<height;j++)for(let i=0;i<width;i++,k++){
     flow.sample(minX+i*dx,minZ+j*dz,out)
     raw[k]=out.head;foam[k]=stoneFoam(out)
+    soft[k]=1-smooth((out.gap+.01)/.04)
   }
   // Half a cell of blur hides the kinks along the stone's axes.
   const level=raw.slice(),sx=new Float32Array(n),sz=new Float32Array(n)
@@ -165,6 +177,15 @@ export function stoneHead({field,bank,obstacles=[],strength=1,depthAt=null}={}){
     const k=j*width+i
     level[k]=.36*raw[k]+.12*(raw[k-1]+raw[k+1]+raw[k-width]+raw[k+width])+
       .04*(raw[k-width-1]+raw[k-width+1]+raw[k+width-1]+raw[k+width+1])
+  }
+  // Bow and lee meet across a slender tip. Under the stone the level is
+  // free, so let it even out there instead of showing a step beside it.
+  for(let pass=0;pass<24;pass++){
+    raw.set(level)
+    for(let j=1;j<height-1;j++)for(let i=1;i<width-1;i++){
+      const k=j*width+i
+      if(soft[k])level[k]+=.8*soft[k]*(.25*(raw[k-1]+raw[k+1]+raw[k-width]+raw[k+width])-raw[k])
+    }
   }
   let peak=1e-6,slope=1e-6
   for(let j=1;j<height-1;j++)for(let i=1;i<width-1;i++){
