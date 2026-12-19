@@ -228,6 +228,8 @@ row.dispose()
 
 `createGlacier` builds a calving ice wall with its field, bergs and brash. `height` and `width` are metres, the wall faces +Z and stands at `waterline`. Give it a `sea` from `createOpenSea({scene: true})` and all floating ice rides that sea. `events` or `calve(at, {where, size, style})` break towers off at a given second. Add them in order of time. An event is prepared in small steps during the 14 seconds before it, or at once after a jump. `where` is metres along the wall, `size` runs to 1 and `style` is `auto`, `drop` or `lean`. The course is closed form, so any time can be shown directly. `freeze` closes sheet ice from the wall outwards, stops the meltwater and grows icicles. A falling tower breaks the sheet and pushes it aside. `update` returns true when a static shadow map must be drawn again.
 
+`sunlit(position, normal, front)` returns the share of direct sun from 0 to 1 and is baked into the colour of the wall: warm and pale at 1, turquoise between, deep blue at 0. Use it for the soft shadow of distant relief, which a shadow map draws with one hard edge.
+
 With `scene: true` the sea also reflects and refracts solid objects: call `sea.capture(scene, camera)` after `sea.update`. Its option `skip` lists objects with no part below the surface. `glacier.simple(true)` before and `glacier.simple(false)` after the capture use lighter meshes for it. `sea.burst({x, z, at, height, length, speed, foam})` sends out a ring wave and returns a function that takes it back. The last three bursts are drawn.
 
 ```js
