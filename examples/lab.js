@@ -7,6 +7,7 @@ import {createHullForm} from '../src/skiff/hull.js'
 import {buildBoat} from '../demo/skiff/boat.js'
 import {landscape,grain,bed} from './cove.js'
 import {bowSpray} from './spray.js'
+import {createOpening} from './opening.js'
 import {createRipples} from './ripples.js'
 import {vertex,surface,screen,scenePlate,finish} from './light.js'
 
@@ -27,7 +28,7 @@ opaque.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
 const ripple=createRipples(renderer,bed)
 const u=createWaterUniforms({preset:'lagoon',windDir:[.6,-.8]},T)
 for(const [key,value] of Object.entries({craft:new T.Vector4(),res:new T.Vector2(),waves:ripple.texture,ahead:0,
-  absorb:v(),silt:0,wet:1,glacier:0,below:0,lightTint:v(1,.74,.46),grain:grain(seed),reflected:reflected.texture,
+  absorb:v(),silt:0,wet:1,glacier:0,below:0,dusk:0,lightTint:v(1,.74,.46),grain:grain(seed),reflected:reflected.texture,
   reflectionVP:new T.Matrix4(),invView:new T.Matrix4(),mirror:0,substrate:opaque.texture,depthMap:opaque.depthTexture,hdr:final.texture}))u[key]={value}
 const sunCam=new T.OrthographicCamera(-51,51,49,-49,.25,210)
 sunCam.position.set(36,42,-99);sunCam.lookAt(0,0,-12);sunCam.updateMatrixWorld()
@@ -53,6 +54,8 @@ u.hullInverse={value:new T.Matrix4()}
 scene.add(boat.group)
 boat.group.traverse(o=>{
  if(!o.material)return
+ // This hull is narrower than the benches and frames were cut for.
+ if(o.material.roughness===.8)o.scale.x=.86;else if(o.material.roughness===.62)o.scale.x=.955
  const c=o.material.color
  if(o.material.roughness===.8)c.setHex(0xa16235)
  else if(o.material.roughness===.86)c.setHex(0x543a2a)
@@ -159,6 +162,7 @@ function run(t){
  boat.frame.updateWorldMatrix(true,false);u.hullInverse.value.copy(boat.frame.matrixWorld).invert()
  u.craft.value.set(x,z,.432*cos(.36*t),-4.05)
 }
+const opening=params.has('opening')?createOpening(scene,u,light,renderer):null
 const up=v(0,1,0),look=v(),eye=v()
 function direct(t){
  const pos=boat.group.position
@@ -188,6 +192,7 @@ function direct(t){
    look.set(0.,.48+.38*a,-1.5)
    fov=54-1.53*a
  }
+ if(opening)fov=opening.camera(t-start,eye,look)
  eye.add(pos);look.add(pos)
  if(camera.aspect<1){
    // Stay in the channel on narrow screens. Pulling back along the full
@@ -211,6 +216,7 @@ function direct(t){
  u.uSunDir.value.set(.235-.012*t,.136+1.47*high,-1.).normalize()
  u.lightTint.value.set(1.,.67+.27*high,.325+.5*high)
  light.position.copy(u.uSunDir.value);light.color.copy(new T.Color().setRGB(...u.lightTint.value.toArray()))
+ opening?.light(t-start,pos)
  // A wider view than the eye's, or the mirror ends in pale bands at the sides.
  reflectCam.copy(camera);reflectCam.fov=2*Math.atan(1.16*Math.tan(camera.fov*Math.PI/360))*180/Math.PI;reflectCam.updateProjectionMatrix();reflectCam.position.y=-eye.y;reflectCam.up.set(0,-1,0)
  reflectCam.lookAt(look.x,-look.y,look.z);reflectCam.updateMatrixWorld()

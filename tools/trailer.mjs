@@ -11,7 +11,7 @@ const film='promo/WateryJS-Launch.mp4', work='test-results/trailer'
 const total=900, every=draft?10:1, [width,height]=draft?[640,360]:[1920,1080]
 // query, first second, frames at 60 fps, camera move over the shot.
 const shots=[
-  ['examples/lab.html?capture',.2,102],
+  ['examples/lab.html?capture&opening',.6,102],
   ['?scene=rapids&env=original',3.2,60,m=>[53,[.015-.42*m,.385+.32*m,1.52-1.04*m],[.04,-.075,-.48-.65*m]]],
   ['?study=offshore&view=bow',9.15,99],
   ['?scene=shore&study=barrel&view=ride',1.95,59],

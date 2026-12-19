@@ -8,7 +8,7 @@ import { mkdir, rm } from 'node:fs/promises'
 const draft=process.argv.includes('draft')
 const fps=15, work='test-results/loop'
 const loop=[
-  ['examples/lab.html?capture&water=lagoon',.6,1.7],
+  ['examples/lab.html?capture&opening',.6,1.7],
   ['?scene=rapids&env=original',3.2,1.6],
   ['?scene=shore&study=barrel&view=ride',1.45,1.6],
   ['?study=offshore&view=bow',8.9,1.8],
@@ -81,6 +81,6 @@ await server.close()
 if(!draft){
   const ff=(...args)=>{const r=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-y',...args],{stdio:'inherit'});if(r.status)throw new Error('ffmpeg failed')}
   ff('-framerate',String(fps),'-i',work+'/%04d.png','-c:v','libwebp_anim','-quality','34','-compression_level','6','-loop','0','docs/media/launch.webp')
-  ff('-i',work+'/0012.png','-q:v','3','docs/media/launch.jpg')
+  ff('-i',work+'/0003.png','-q:v','3','docs/media/launch.jpg')
   for(const [name] of stills)ff('-i',`${work}/${name}.png`,'-vf','scale=864:486:flags=lanczos','-quality','84','docs/media/'+name+'.webp')
 }
