@@ -65,6 +65,7 @@ export function createWaterMirror(renderer, { type = HalfFloatType, filtered = t
         renderer.autoClear = clear
       }
     },
+    get texture() { return target.texture },
     dispose() { if (!disposed) target.dispose(); disposed = true }
   }
 }

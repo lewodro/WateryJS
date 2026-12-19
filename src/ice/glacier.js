@@ -1,0 +1,306 @@
+// A glacier that ends in the sea: the broken front, the ice behind it and the
+// bergs before it. Calving lives in calving.js. No clock of its own: every
+// call of update(t) is a function of t, the list of events and `freeze`.
+import {BufferAttribute,BufferGeometry,Group,InstancedMesh,Matrix4,Mesh,Quaternion,Vector3} from 'three'
+import {hash01} from '../offshore/random.js'
+import {bounds,box,clip,createMesher,measure,split,support,unit} from './convex.js'
+import {createFront,faces,noise,ramp,skyline} from './front.js'
+import {createIceMaterial} from './solid.js'
+import {createCalving} from './calving.js'
+
+const sat=x=>x<0?0:x>1?1:x,mix=(a,b,t)=>a+(b-a)*t
+export function iceGeometry(g){
+  const out=new BufferGeometry()
+  out.setAttribute('position',new BufferAttribute(new Float32Array(g.position),3))
+  out.setAttribute('normal',new BufferAttribute(new Float32Array(g.normal),3))
+  out.setAttribute('ice',new BufferAttribute(new Float32Array(g.ice),4))
+  out.setAttribute('color',new BufferAttribute(new Float32Array(g.color),3))
+  out.setIndex(new BufferAttribute(new Uint32Array(g.index),1))
+  out.computeBoundingSphere()
+  return out
+}
+// Light reaches a crack only after a way through ice: shade turns blue.
+export function iceShade(open,dirt,out,at=4){
+  const a=.26+.74*sat(open*1.15)
+  out[at]=a**1.5*mix(1,.27,dirt);out[at+1]=a**.95*mix(1,.25,dirt);out[at+2]=a**.62*mix(1,.25,dirt)
+  return out
+}
+function painter(front,light){
+  const v=new Float32Array(8),{waterline,size}=front
+  return (p,q,n,face)=>{
+    const [x,y,z]=p,h=y-waterline
+    const open=light.open(q[0],q[1],q[2],n)
+    const band=front.blue(x,y,z),rough=noise(x/6,y/9,z/6)
+    const raw=face.kind===faces.fresh?1:0
+    let thick,crack
+    if(face.kind===faces.crack){thick=.5+1.5*(1-open);crack=.34*open}
+    else{thick=.14+.2*rough;crack=.6+.25*rough}
+    thick=mix(thick,1.25+.5*rough,band);crack=mix(crack,.06,band)
+    // The foot is washed and wet, and the sea has taken the white off it.
+    const foot=1-ramp(1*size,11*size,h+6*(rough-.5))
+    thick=mix(thick,1.15+.4*rough,.85*foot);crack=mix(crack,.1,.8*foot)
+    thick=mix(thick,1.7+.8*rough,raw);crack=mix(crack,.05+.1*rough,raw)
+    const flat=face.kind===faces.top||face.kind===faces.chip
+    const dirt=front.dirt(x,y,z)*(1-.75*raw)*(flat&&n[1]>.6?.3:1)
+    v[0]=Math.max(.02,thick*(1-.3*dirt));v[1]=crack*(1-dirt)
+    v[2]=flat||n[1]>.5?ramp(.3,.75,n[1])*(1-.8*raw):0
+    v[3]=Math.max(.95*(1-ramp(.6,3.5+2*rough,h)),.55*raw)
+    return iceShade(open,dirt,v)
+  }
+}
+
+// The sheet behind the towers: a bent river of ice with arched crevasses.
+function iceField(front){
+  const {size,depth,rows}=front,at=-(rows-1.5)*11.5*size
+  const position=[],ice=[],color=[],index=[],v=[0,0,0,0,0,0,0],across=110
+  const steps=[]
+  for(let d=-at;d<depth;)steps.push(d),d+=size*Math.min(34,3.1+Math.max(0,d+at)*.028)
+  const height=(x,z,w)=>{
+    const d=Math.max(0,front.line(x)-z),c=front.valley(z),u=(x-c.x)/c.half
+    const arch=d+46*size*u*u+9*size*(noise(x/34,z/60,3.5)-.5),near=1-ramp(80,420,d)
+    const fall=Math.max(near,ramp(230,290,d)*(1-ramp(420,560,d)),ramp(790,850,d)*(1-ramp(1020,1200,d)))
+    const L=size*mix(26,11.5,fall),k=arch/L,f=Math.abs(k-Math.floor(k)-.5)*2
+    const cut=(1-ramp(0,.46,f))*mix(2.2,8.5,fall)*(.35+noise(x/24,Math.floor(k)*3.7,1.5))
+    const l=(x+.35*arch)/(size*17),g=Math.abs(l-Math.floor(l)-.5)*2
+    const side=(1-ramp(0,.4,g))*6*near*(.3+noise(Math.floor(l)*2.3,z/30,5.5))
+    const deep=size*(cut+side)
+    if(w)w.deep=sat(deep/(size*7))
+    return front.surface(x,z)-deep-size*2*ramp(70,0,d)
+  }
+  const w={deep:0}
+  for(const [j,d] of steps.entries())for(let i=0;i<=across;i++){
+    const u=i/across*2-1,s=front.valley(-d),x=s.x+u*(s.half+14*size),z=-d+front.line(x)*ramp(260,40,d)
+    position.push(x,height(x,z,w),z)
+    const rock=.5*ramp(.82,1,Math.abs(u))*noise(x/9,z/14,2.5)+.3*ramp(.9,1,1-Math.abs(u-.22)*9)*noise(x/6,z/20,8)
+    ice.push(.2+1.9*w.deep,.6,1-.8*ramp(.35,.9,w.deep),0)
+    iceShade(1-.62*w.deep,rock,v);color.push(v[4],v[5],v[6])
+    if(i&&j){
+      const c=position.length/3-1,a=c-across-2
+      index.push(a,c-1,a+1,a+1,c-1,c)
+    }
+  }
+  const g=iceGeometry({position,normal:position,ice,color,index})
+  // Seen from above, +y is the front side.
+  for(let i=0;i<index.length;i+=3){const t=index[i+1];index[i+1]=index[i+2];index[i+2]=t}
+  g.setIndex(index)
+  g.computeVertexNormals()
+  return g
+}
+
+// Floating ice. The body is cut first, then weighed, so its draught is right.
+export function berg({seed,length=20,blue=.5,step=1.2,density=.89}){
+  const j=k=>hash01(seed,k,7),a=length*.5,b=length*(.34+.14*j(1)),c=length*(.3+.16*j(2))
+  let s=box(-a,-c,-b,a,c,b,faces.weathered)
+  for(let k=0;k<13;k++){
+    const t=2*Math.PI*j(10+k),e=-.6+1.35*j(30+k),n=unit(Math.cos(t)*Math.sqrt(1-Math.min(.9,e*e)),e,Math.sin(t)*Math.sqrt(1-Math.min(.9,e*e)))
+    s=clip(s,n,support(s,n)-length*(.02+.17*j(50+k)),e>.55?faces.top:j(70+k)<blue?faces.fresh:faces.weathered)
+  }
+  // A saddle or a spire: cut one wedge out by splitting and dropping a part.
+  const parts=[]
+  const n=unit(Math.cos(6*j(3)),.12,Math.sin(6*j(3))),cut=split(s,n,(j(4)-.5)*.3*length,faces.crack)
+  if(length>7&&cut[0]&&cut[1]){
+    parts.push(cut[0])
+    const low=unit(.5*(j(5)-.5),1,.5*(j(6)-.5))
+    parts.push(clip(cut[1],low,support(cut[1],low)-length*(.1+.16*j(8)),faces.top))
+  }else parts.push(s)
+  const total=parts.reduce((v,p)=>v+measure(p).volume,0)
+  let lo=-length,hi=length
+  for(let k=0;k<30;k++){
+    const y=(lo+hi)/2,under=parts.reduce((v,p)=>{const q=clip(p,[0,1,0],y);return v+(q?measure(q).volume:0)},0)
+    if(under/total<density)lo=y;else hi=y
+  }
+  const line=(lo+hi)/2,m=length/22
+  const shape=(p,q)=>{
+    const [x,y,z]=p,l=Math.hypot(x,y,z)+1e-6,h=(y-line)/m
+    // Waves cut a groove. Below it the body swells out, smooth from melting.
+    const groove=1.1*Math.exp(-((h/.95)**2))-.5*ramp(-.5,-3,h),sharp=h>0?1:.45
+    const k=m*(sharp*1.5*(noise(x/m/3.1+seed%97,y/m/4,z/m/3.1)-.5)+2.4*(noise(x/m/8,y/m/8+seed%31,z/m/8)-.5)-groove)
+    q[0]=x+x/l*k;q[1]=y-line+m*(h>0?.5:.9)*(noise(x/m/3,z/m/3,seed%13)-.5);q[2]=z+z/l*k
+    return q
+  }
+  const v=new Float32Array(8)
+  const g=createMesher(shape,(p,q,n,face)=>{
+    const h=q[1]/m,raw=face.kind===faces.fresh?1:face.kind===faces.crack?.7:0,r=noise(p[0]/m/3,p[1]/m/3,p[2]/m/3+seed%7)
+    const under=1-ramp(-1.2,1.4,h),band=ramp(.6,.72,noise(p[0]/m/11,p[1]/m/2.4+p[0]/m/9,p[2]/m/11))
+    const deep=Math.max(raw*.9,under,band*.8,blue>.8?.75:0)
+    v[0]=mix(.16+.2*r,1.15+.8*r,deep);v[1]=mix(.68,.07,deep)
+    v[2]=face.kind===faces.top&&h>.6?ramp(.35,.75,n[1]):h>1.5?ramp(.7,.9,n[1]):0
+    v[3]=Math.max(1-ramp(.2,1.6,h),.4*raw)
+    return iceShade(sat(.62+.38*n[1]+.1*h),0,v)
+  })
+  for(const p of parts)g.add(p,step)
+  return {geometry:iceGeometry(g),draught:line+c,freeboard:parts.reduce((v,p)=>Math.max(v,bounds(p)[4]),-1e9)-line,submerged:density,
+    radius:length/2,length}
+}
+
+const place=new Matrix4(),spin=new Quaternion(),where=new Vector3(),one=new Vector3(1,1,1),lean=new Quaternion(),axis=new Vector3()
+/**
+ * Glacier front in a cove. `sea` is a createOpenSea instance or any object
+ * with heightAt(x,z,t); floating ice rides it, bursts go into it if it can.
+ */
+export async function createGlacier({renderer,material,seed=6138,width=720,height=56,depth=1800,waterline=0,sea=null,
+  bergs=7,brash=900,events=null,detail=1}={}){
+  if(!Number.isInteger(bergs)||bergs<0||bergs>40||!Number.isInteger(brash)||brash<0||brash>6000||!(detail>=.5&&detail<=3))
+    throw RangeError('Invalid glacier detail')
+  if(sea&&typeof sea.heightAt!=='function')throw TypeError('Expected a sea with heightAt')
+  const front=createFront({seed,width,height,depth,waterline}),light=skyline(front),{size,rows,columns}=front
+  const own=!material
+  material??=await createIceMaterial({renderer,seed,scale:9*size,depth:1.05,thickness:.6,frost:.08,bubbles:.35,cracks:.38,leak:.35,
+    tint:[.085,.56,.80]})
+  material.vertexColors=true
+  const group=new Group();group.name='Glacier'
+  const paint=painter(front,light),free=[]
+  const mesh=(geometry,name,parent=group)=>{
+    const m=new Mesh(geometry,material)
+    m.name=name;m.castShadow=m.receiveShadow=true
+    parent.add(m);free.push(geometry)
+    return m
+  }
+  mesh(iceField(front),'Glacier field')
+
+  // Sections of the front with three meshes each. Steps in metres by row.
+  const levels=[[1.1,1.7,3,3],[2,2.6,3,4],[6,6,6,7]].map(l=>l.map(v=>v*size/detail)),reach=[95*size,620*size,Infinity]
+  const span=Math.max(3,Math.round(columns/10)),sections=[],grouped=new Map()
+  for(const c of front.cells){
+    const k=Math.min(Math.floor(c.column/span),Math.ceil(columns/span)-1)
+    if(!grouped.has(k))grouped.set(k,[])
+    grouped.get(k).push(c)
+  }
+  for(const cells of grouped.values()){
+    const x=cells.reduce((s,c)=>s+c.x,0)/cells.length
+    sections.push({cells,x,z:front.line(x)-6,y:waterline+height*.4,lods:[],mesh:null,level:-1})
+  }
+  const gone=new Map()
+  function build(section,level){
+    if(section.lods[level])return section.lods[level]
+    const g=createMesher(front.shape,paint),ranges=new Map()
+    for(const c of section.cells){
+      const h=levels[level][Math.min(3,c.row)],start=g.index.length
+      for(const s of c.slabs)g.add(s,[h,h*1.5,h])
+      ranges.set(c,[start,g.index.length-start])
+    }
+    const geometry=iceGeometry(g)
+    free.push(geometry)
+    return section.lods[level]={geometry,ranges,full:geometry.index.array.slice(),hidden:new Set()}
+  }
+  // Cells that have calved collapse to nothing in the index of their section.
+  function hide(lod,cells){
+    let dirty=false
+    for(const c of cells){
+      const want=gone.has(c),has=lod.hidden.has(c)
+      if(want===has)continue
+      const [a,n]=lod.ranges.get(c),index=lod.geometry.index
+      if(want){index.array.fill(0,a,a+n);lod.hidden.add(c)}
+      else{index.array.set(lod.full.subarray(a,a+n),a);lod.hidden.delete(c)}
+      dirty=true
+    }
+    if(dirty)lod.geometry.index.needsUpdate=true
+  }
+  for(const s of sections){s.mesh=mesh(build(s,1).geometry,'Glacier front');s.level=1;build(s,2)}
+  const eye=new Vector3()
+  let triangles=0
+  function select(camera){
+    if(camera)camera.getWorldPosition(eye)
+    for(const s of sections){
+      let level=s.level
+      if(camera){
+        const half=width/sections.length/2,d=Math.hypot(Math.max(0,Math.abs(eye.x-s.x)-half),Math.max(0,Math.abs(eye.y-s.y)-height*.4),eye.z-s.z)
+        level=d<reach[0]?0:d<reach[1]?1:2
+      }
+      const lod=build(s,level)
+      hide(lod,s.cells)
+      s.level=level;s.mesh.geometry=lod.geometry
+    }
+  }
+
+  // Bergs keep clear of each other and of the wall.
+  const floats=[]
+  for(let i=0,tries=0;i<bergs&&tries<400;tries++){
+    const j=k=>hash01(seed+311,tries,k),length=size*(i<2?30-7*i:7+13*j(1)**2)
+    const x=(i<2?(i?.17:-.16)+.1*(j(2)-.5):j(2)-.5)*width*.8,z=front.line(x)+length+size*(i<2?62+40*j(3):26+170*j(3)**1.3)
+    if(floats.some(f=>Math.hypot(f.x-x,f.z-z)<(f.length+length)*.9))continue
+    const b=berg({seed:seed+i*101,length,blue:i===1?.95:.25+.4*j(4),step:Math.max(.45,length/19)/detail})
+    floats.push({...b,x,z,yaw:6.283*j(5),phase:6.283*j(6),mesh:mesh(b.geometry,'Iceberg')})
+    i++
+  }
+  // Brash: many small pieces in a loose band along the wall.
+  const kinds=[],pieces=[]
+  if(brash){
+    for(let k=0;k<5;k++)kinds.push(berg({seed:seed+900+k*37,length:2,blue:[.1,.9,.3,.6,.2][k],step:.42}).geometry)
+    for(let i=0,tries=0;i<brash&&tries<brash*6;tries++){
+      const j=k=>hash01(seed+77,tries,k),x=(j(1)-.5)*width*.96,d=size*(3+95*j(2)**2.1)
+      const z=front.line(x)+d,r=size*(.22+1.35*j(3)**4)
+      // Wind rows: bands with open water between them.
+      if(noise(x/46,z/13,seed%53)+.35*(1-d/(98*size))<.52+.22*j(4))continue
+      if(floats.some(f=>Math.hypot(f.x-x,f.z-z)<f.length*.62))continue
+      pieces.push({x,z,r,yaw:6.283*j(5),phase:6.283*j(6),kind:i%5,tilt:.25*(j(7)-.5)});i++
+    }
+  }
+  const fields=kinds.map((geometry,k)=>{
+    const list=pieces.filter(p=>p.kind===k),m=new InstancedMesh(geometry,material,Math.max(1,list.length))
+    m.count=list.length;m.name='Brash ice';m.castShadow=false;m.receiveShadow=true;m.frustumCulled=false
+    group.add(m);free.push(geometry)
+    return {mesh:m,list}
+  })
+
+  const height0=(x,z,t)=>sea?sea.heightAt(x,z,t):waterline
+  // A body feels the mean surface below it, not each ripple.
+  const ride=(x,z,r,t,out)=>{
+    const a=height0(x+r,z,t),b=height0(x-r,z,t),c=height0(x,z+r,t),d=height0(x,z-r,t)
+    out.y=(a+b+c+d)/4;out.sx=(a-b)/(2*r);out.sz=(c-d)/(2*r)
+    return out
+  }
+  const calving=createCalving({front,light,paint,material,renderer,sea,ride,height:height0})
+  group.add(calving.object)
+  const q={}
+  let time=0,frozen=0,disposed=false,stamp=-1
+  function update(t,{camera=null,freeze=frozen,sun,shade}={}){
+    if(disposed)throw Error('Glacier has been disposed')
+    if(!Number.isFinite(t))throw RangeError('Expected finite elapsed seconds')
+    if(!(freeze>=0&&freeze<=1))throw RangeError('freeze runs from 0 to 1')
+    time=t;frozen=freeze
+    gone.clear()
+    calving.update(t,{camera,gone,sun,shade})
+    select(camera)
+    const still=1-freeze
+    for(const f of floats){
+      ride(f.x,f.z,f.radius*.6,t,q)
+      const heave=mix(waterline,q.y,.85),rock=.016*still
+      lean.setFromAxisAngle(axis.set(q.sz,0,-q.sx).normalize(),Math.min(.12,.55*Math.hypot(q.sx,q.sz)))
+      if(!Number.isFinite(lean.x))lean.identity()
+      spin.setFromAxisAngle(axis.set(Math.cos(f.phase),0,Math.sin(f.phase)),rock*Math.sin(t*.52+f.phase))
+      lean.multiply(spin).multiply(spin.setFromAxisAngle(axis.set(0,1,0),f.yaw+.03*still*Math.sin(t*.043+f.phase)))
+      f.mesh.matrixAutoUpdate=false
+      f.mesh.matrix.compose(where.set(f.x,heave+.06*still*Math.sin(t*.7+f.phase),f.z),lean,one);f.mesh.matrixWorldNeedsUpdate=true
+    }
+    for(const {mesh:m,list} of fields){
+      for(const [i,p] of list.entries()){
+        const y=height0(p.x,p.z,t)
+        lean.setFromAxisAngle(axis.set(Math.cos(p.phase),0,Math.sin(p.phase)),p.tilt+.13*still*Math.sin(1.3*t+p.phase))
+        lean.multiply(spin.setFromAxisAngle(axis.set(0,1,0),p.yaw))
+        m.setMatrixAt(i,place.compose(where.set(p.x,y,p.z),lean,axis.set(p.r,p.r,p.r)))
+      }
+      m.instanceMatrix.needsUpdate=true
+    }
+    triangles=0
+    group.traverse(o=>{if(o.isMesh&&o.visible)triangles+=(o.geometry.index?.count??0)/3*(o.isInstancedMesh?o.count:1)})
+    // Shadows stand still unless ice moves.
+    const next=calving.stamp(t)
+    const changed=next!==stamp
+    stamp=next
+    return changed
+  }
+  /** Break a piece off: `at` in seconds, `where` in metres along the front, size 0..1. */
+  const calve=(at,options)=>calving.add(at,options)
+  for(const e of events??[])calve(e.at,e)
+  function dispose(){
+    if(disposed)return
+    disposed=true;group.removeFromParent();calving.dispose()
+    for(const g of new Set(free))g.dispose()
+    for(const f of fields)f.mesh.dispose()
+    if(own)material.dispose()
+  }
+  return {object:group,material,front,bergs:floats,update,calve,dispose,
+    get events(){return calving.events},
+    get stats(){return {triangles,sections:sections.map(s=>s.level),bergs:floats.length,brash:pieces.length,time,freeze:frozen}}}
+}
