@@ -41,120 +41,156 @@ function area(poly){
   return {area:a/2,x:x/(3*a||1),z:z/(3*a||1)}
 }
 
-/** Laguerre cells round circles packed from large to small: straight seams, no
- * gaps, and a power law between the plates and the rubble. */
+/** Fracture plan: coarse plates, each split again and again by straight cracks
+ * from a few directions. Both sides of a crack share its line, width and
+ * jaggedness, so neighbours fit like broken glass. */
 export function partition({seed,width,depth,x,z,size,edge,concentration}){
   const random=mulberry32(seed^0x1CE),noise=createNoise(seed^77)
-  const sites=[],biggest=size,smallest=size*.15
   const left=x-width/2,right=x+width/2,back=z-depth/2,front=z+depth/2
-  const grid=size*1.2,bins=new Map(),key=(i,j)=>i*4096+j
-  const put=s=>{const k=key(Math.floor((s.x-left)/grid),Math.floor((s.z-back)/grid));bins.has(k)?bins.get(k).push(s):bins.set(k,[s])}
-  // Packed closer along one axis than the other: long and odd cells, no discs.
-  const lean=(s,px,pz)=>{const a=Math.atan2(pz-s.z,px-s.x);return .80+.17*Math.cos(2*a+3*noise(s.x/size*.3,s.z/size*.3)*Math.PI)}
-  const free=(px,pz,r)=>{
-    const i=Math.floor((px-left)/grid),j=Math.floor((pz-back)/grid)
-    for(let a=-2;a<3;a++)for(let b=-2;b<3;b++)for(const s of bins.get(key(i+a,j+b))??[])
-      if((s.x-px)**2+(s.z-pz)**2<((s.r+r)*lean(s,px,pz))**2)return false
-    return true
+  const slack=clamp((1-concentration)/.22,0,3.5),cracks=[]
+  const crack=(nx,nz,c,mid,span,gap)=>{
+    const open=1+1.5*Math.exp(-Math.max(0,packInside(mid[0],mid[1],edge))/16)
+    const q={id:cracks.length,nx,nz,c,gap:gap*open,s:mid[1]*nx-mid[0]*nz,taper:(random()*2-1)*1.3/Math.max(span,1),a:[],b:[]}
+    cracks.push(q);return q
   }
-  const steps=9
-  for(let n=0;n<steps;n++){
-    const r0=biggest*(smallest/biggest)**(n/(steps-1))
-    const tries=Math.round(.75*width*depth/(r0*r0)*(n<3?.22:1))
-    for(let i=0;i<tries;i++){
-      const px=left+width*random(),pz=back+depth*random(),r=r0*(.86+.28*random())
-      const inside=packInside(px,pz,edge)
-      if(inside<r*.6-1)continue
-      // Swell has broken the ice small near open water.
-      if(r>size*mix(.2,1,ease(2,size*3.4,inside)))continue
-      if(free(px,pz,r)){const s={x:px,z:pz,r};sites.push(s);put(s)}
-    }
-  }
-  // Plates drift in groups: the seams between groups are the wide dark leads.
-  const groups=[]
-  const spacing=size*3.1
+  const round=poly=>{let l=0;poly.forEach((p,i)=>{const q=poly[(i+1)%poly.length];l+=Math.hypot(p[0]-q[0],p[1]-q[1])});return 2*TAU*area(poly).area/(l*l)}
+  // The seams between the coarse plates are the wide dark leads.
+  const spacing=size*3.3,centres=[],plates=[]
   for(let i=left-spacing;i<right+spacing;i+=spacing)for(let j=back-spacing;j<front+spacing;j+=spacing)
-    groups.push([i+spacing*random(),j+spacing*random()])
-  for(const s of sites){
-    const px=s.x+size*.8*noise(s.x/size*.7,s.z/size*.7),pz=s.z+size*.8*noise(s.x/size*.7+9,s.z/size*.7+5)
-    let best=1e9
-    groups.forEach((g,i)=>{const d=(g[0]-px)**2+(g[1]-pz)**2;if(d<best){best=d;s.group=i}})
-  }
-  const slack=clamp((1-concentration)/.22,0,3.5)
-  const floes=[],ids=new Int32Array(sites.length).fill(-1)
-  sites.forEach((s,i)=>{
-    let poly=[[left,back],[right,back],[right,front],[left,front]],home=poly
-    const near=sites.map((o,j)=>({o,j,d:(o.x-s.x)**2+(o.z-s.z)**2})).filter(q=>q.j!==i&&q.d<(s.r+size*2.6)**2).sort((a,b)=>a.d-b.d)
-    // At open water no neighbour bounds the cell: break it off round the site.
-    if(packInside(s.x,s.z,edge)<size*1.4)for(let k=0,a=s.x*7;k<7;k++){
-      a+=TAU/7*(1+.35*noise(s.x+k*3.1,s.z))
-      const nx=Math.cos(a),nz=Math.sin(a)
-      poly=home=cut(home,nx,nz,nx*s.x+nz*s.z+s.r*(1.22+.22*noise(s.z+k*5.3,s.x)))
+    centres.push([i+spacing*random(),j+spacing*random()])
+  const seams=new Map()
+  centres.forEach((g,i)=>{
+    let poly=[[left,back],[right,back],[right,front],[left,front]]
+    const all=[]
+    centres.forEach((o,j)=>{
+      const l=Math.hypot(o[0]-g[0],o[1]-g[1])
+      if(j===i||!l)return
+      const nx=(o[0]-g[0])/l,nz=(o[1]-g[1])/l,c=(nx*(g[0]+o[0])+nz*(g[1]+o[1]))/2
+      poly=cut(poly,nx,nz,c);all.push({j,nx,nz,c})
+    })
+    if(poly.length<3||area(poly).area<1e-6)return
+    const sides=[]
+    for(const q of all){
+      if(poly.filter(p=>Math.abs(p[0]*q.nx+p[1]*q.nz-q.c)<1e-6).length<2)continue
+      const a=Math.min(i,q.j),b=Math.max(i,q.j),k=a+':'+b,f=i===a?1:-1
+      if(!seams.has(k)){
+        const mid=[(g[0]+centres[q.j][0])/2,(g[1]+centres[q.j][1])/2],h=random()
+        // A few stand far open, the others have almost closed again.
+        seams.set(k,crack(f*q.nx,f*q.nz,f*q.c,mid,spacing,h<.5?slack*size*mix(.26,.52,random())+.3:slack*size*mix(.03,.10,random())+.2))
+      }
+      sides.push({crack:seams.get(k),sign:f})
     }
-    const seams=[]
-    for(const {o,j,d} of near){
-      const l=Math.sqrt(d),nx=(o.x-s.x)/l,nz=(o.z-s.z)/l
-      const c=nx*s.x+nz*s.z+(d+s.r*s.r-o.r*o.r)/(2*l)
-      home=cut(home,nx,nz,c)
-      // Both sides of a seam must agree on its width.
-      const h=Math.abs(Math.sin((Math.min(i,j)*12.9898+Math.max(i,j)*78.233))*43758.5453)%1
-      const open=1+1.6*Math.exp(-Math.max(0,packInside(s.x,s.z,edge)+packInside(o.x,o.z,edge))/30)
-      const gap=s.group===o.group?slack*Math.min(s.r,o.r)*(.05+.10*h)*open+.10:slack*size*(.12+.20*h)*(.75+.25*open)+.3
-      poly=cut(poly,nx,nz,c-gap/2)
-      seams.push({j,nx,nz,c,gap})
-    }
-    if(poly.length<3||home.length<3)return
-    const m=area(poly)
-    if(m.area<smallest*smallest*.9)return
-    ids[i]=floes.length
-    floes.push({site:i,poly,home,seams,x:m.x,z:m.z,area:m.area,cell:area(home).area,seed:random()})
+    plates.push({poly,sides})
   })
+  const floes=[],turn=random()*TAU
+  const split=({poly,sides},level)=>{
+    const m=area(poly),e=Math.sqrt(m.area/Math.PI),inside=packInside(m.x,m.z,edge)
+    // Swell has broken the ice small near open water; elsewhere crushed zones
+    // lie next to whole plates.
+    const most=size*mix(.34,1.05,ease(0,size*2.6,inside)),crushed=noise(m.x/size*.42+3,m.z/size*.42)
+    const whole=e<size*.17||e<=most&&random()<.30-.75*crushed+.10*Math.min(level,3)
+    const fresh=whole&&e>size*.42&&random()<.34
+    if(!whole||fresh){
+      let best=-1,line
+      for(let n=0;n<8;n++){
+        const a=turn+Math.floor(random()*3)*1.05+(random()-.5)*.34,nx=Math.cos(a),nz=Math.sin(a)
+        const c=nx*m.x+nz*m.z+(random()-.5)*e*.85,A=cut(poly,nx,nz,c),B=cut(poly,-nx,-nz,-c)
+        if(A.length<3||B.length<3)continue
+        const q=Math.min(round(A),round(B))*(.6+.4*random())
+        if(q>best){best=q;line={nx,nz,c,A,B}}
+      }
+      if(line){
+        const {nx,nz,c}=line,h=random(),k=c-nx*m.x-nz*m.z
+        const gap=fresh?.16+.02*e:h<.62?.18+slack*e*.018:.22+slack*e*mix(.05,.20,random())
+        const q=crack(nx,nz,c,[m.x+nx*k,m.z+nz*k],e*2,gap)
+        for(const [part,sign] of [[line.A,1],[line.B,-1]]){
+          const child={poly:part,sides:[...sides,{crack:q,sign}]}
+          if(fresh)leaf(child);else split(child,level+1)
+        }
+        return
+      }
+    }
+    leaf({poly,sides})
+  }
+  const leaf=({poly:home,sides})=>{
+    const touch=({crack:q})=>home.filter(p=>Math.abs(p[0]*q.nx+p[1]*q.nz-q.c)<1e-4)
+    sides=sides.filter(q=>touch(q).length>1)
+    const whole=area(home),e=Math.sqrt(whole.area/Math.PI),inside=packInside(whole.x,whole.z,edge),luck=random(),seed=random()
+    if(inside<e*.6-1||inside<size*1.1&&luck<.26)return
+    let poly=home
+    for(const {crack:q,sign} of sides){
+      const k=.5*q.gap*q.taper
+      poly=cut(poly,sign*q.nx-k*q.nz,sign*q.nz+k*q.nx,sign*q.c-.5*q.gap+k*q.s)
+    }
+    if(poly.length<3)return
+    const m=area(poly)
+    if(m.area<(size*.09)**2)return
+    for(const {crack:q,sign} of sides){
+      const ends=touch({crack:q}).map(p=>p[1]*q.nx-p[0]*q.nz)
+      q[sign>0?'a':'b'].push({i:floes.length,from:Math.min(...ends),to:Math.max(...ends)})
+    }
+    floes.push({poly,home,sides,x:m.x,z:m.z,area:m.area,cell:whole.area,seed})
+  }
+  for(const p of plates)split(p,0)
   // Seams that really touch, once per pair.
   const pairs=[]
-  floes.forEach((f,a)=>{
-    for(const s of f.seams){
-      const b=ids[s.j]
-      if(b<=a)continue
-      const touch=f.home.filter(p=>Math.abs(p[0]*s.nx+p[1]*s.nz-s.c)<1e-3)
-      if(touch.length<2)continue
-      pairs.push({a,b,nx:s.nx,nz:s.nz,gap:s.gap,p:touch[0],q:touch[1],length:Math.hypot(touch[0][0]-touch[1][0],touch[0][1]-touch[1][1])})
+  for(const q of cracks){
+    for(const a of q.a)for(const b of q.b){
+      const s=Math.max(a.from,b.from),t=Math.min(a.to,b.to)
+      if(t-s<.25)continue
+      const at=v=>[q.nx*q.c-q.nz*v,q.nz*q.c+q.nx*v]
+      pairs.push({a:a.i,b:b.i,nx:q.nx,nz:q.nz,gap:q.gap*Math.min(1+q.taper*(s-q.s),1+q.taper*(t-q.s)),p:at(s),q:at(t),length:t-s})
     }
-    delete f.seams
-  })
+    delete q.a;delete q.b
+  }
   return {floes,pairs,left,right,back,front}
 }
 
-// Broken outline of a floe round its centre: corners knocked off, long sides
-// slightly jagged. `round` turns it into the shape of old, thawed ice.
+// Broken outline of a floe round its centre. `round` turns it into the shape of
+// old, thawed ice: corners worn, the long sides still straight.
 function outline(f,count,noise,round){
   let p=f.poly.map(q=>[q[0]-f.x,q[1]-f.z])
-  const turns=round?4:1,k=round?.25:.09
-  for(let n=0;n<turns;n++){
+  const size=Math.sqrt(f.area/Math.PI)
+  for(let n=0;n<(round?2:1);n++){
     const next=[]
     for(let i=0;i<p.length;i++){
-      const a=p[i],b=p[(i+1)%p.length]
+      const a=p[i],b=p[(i+1)%p.length],l=Math.hypot(a[0]-b[0],a[1]-b[1])||1,k=Math.min(round?.2:.1,(round?1.5:.35)/l)
       next.push([mix(a[0],b[0],k),mix(a[1],b[1],k)],[mix(a[0],b[0],1-k),mix(a[1],b[1],1-k)])
     }
     p=next
   }
+  // Which crack made a side, if any: the teeth along it belong to both floes.
+  const sides=p.map((u,j)=>{
+    const v=p[(j+1)%p.length],x=(u[0]+v[0])/2+f.x,z=(u[1]+v[1])/2+f.z
+    return f.sides.find(({crack:q,sign})=>{
+      const s=z*q.nx-x*q.nz,off=sign*(q.c-x*q.nx-z*q.nz)
+      return Math.abs(off-.5*q.gap*(1+q.taper*(s-q.s)))<.004
+    })
+  })
+  const tooth=(id,s)=>{const i=Math.floor(s),a=noise(i,id);return mix(a,noise(i+1,id),s-i)}
+  const teeth=Math.min(.5,size*.07)
   // Rays at fixed angles: both shapes of one floe share their topology, and the
   // radius at an angle answers point queries.
   const out=new Float32Array(count)
-  let mean=Math.sqrt(f.area/Math.PI)
   for(let i=0;i<count;i++){
     const a=i/count*TAU,cx=Math.cos(a),cz=Math.sin(a)
-    let r=0
+    let r=0,on=-1,end=0
     for(let j=0;j<p.length;j++){
       const u=p[j],v=p[(j+1)%p.length],ex=v[0]-u[0],ez=v[1]-u[1],det=cx*ez-cz*ex
       if(Math.abs(det)<1e-9)continue
       const t=(u[0]*ez-u[1]*ex)/det,s=(u[0]*cz-u[1]*cx)/det
-      if(t>0&&s>=-1e-6&&s<=1+1e-6)r=Math.max(r,t)
+      if(t>r&&s>=-1e-6&&s<=1+1e-6){r=t;on=j;end=Math.min(s,1-s)*Math.hypot(ex,ez)}
     }
-    const step=Math.min(1,mean/5)
-    const jag=noise(f.seed*97+cx*r/1.9,cz*r/1.9+f.seed*31)*.26+noise(f.seed*57+cx*r/5.5,cz*r/5.5)*.52+noise(i*.73+f.seed*211,f.seed*13)*.22
-    // Pieces broken out of the rim: steep on both sides, worn down by thaw.
-    const chip=noise(f.seed*71+cx*r/2.3,cz*r/2.3+f.seed*19),gap=ease(.22,.36,chip)*(.5+1.5*Math.max(0,chip))
-    out[i]=Math.max(.3*r,r*(round?.955:1)-step*(Math.abs(jag)*(round?.5:1.25)+gap*(round?.3:.8)))
+    let d=-.04
+    const side=sides[on]
+    if(side){
+      const q=side.crack,s=(cz*r+f.z)*q.nx-(cx*r+f.x)*q.nz,face=Math.max(.45,side.sign*(cx*q.nx+cz*q.nz))
+      d+=side.sign*(tooth(q.id,s/3.4)*.7+tooth(q.id+31,s/1.3)*.3)*teeth*ease(0,1.2,end)/face
+    }
+    // Pieces broken out of the rim, rare and steep.
+    const chip=noise(f.seed*71+cx*r/2.3,cz*r/2.3+f.seed*19)
+    d-=Math.min(1,size/5)*ease(.42,.54,chip)*(round?.35:.75)
+    out[i]=Math.max(.3*r,r*(round?.97:1)+d*(round?.7:1))
   }
   return out
 }
@@ -163,10 +199,12 @@ function outline(f,count,noise,round){
  * Vertex attribute `ice`: thickness, whiteness, snow, wetness. */
 export function floeSolid(f,{thickness,noise,wind,detail=1}){
   const size=Math.sqrt(f.area/Math.PI)
-  const M=8*Math.round(clamp(TAU*size/.85*detail,16,112)/8),spacing=clamp(size/10,.5,1.2)/detail
+  const M=8*Math.round(clamp(TAU*size/.85*detail,16,detail>1?152:112)/8),spacing=clamp(size/10,.5,1.2)/detail
   const K=Math.max(2,Math.round((size-1.9)/spacing))
-  const thick=thickness*mix(.62,1.25,f.seed)*mix(.62,1,ease(1,6,size))
-  const board=thick*.20,draught=thick*.86,rimHeight=mix(.08,.34,ease(1.5,9,size))*(.7+.6*f.seed)
+  // Young thin sheets lie next to old thick ones, some worn, some just broken.
+  const age=f.seed*7.31%1,worn=f.seed*13.7%1
+  const thick=thickness*mix(.48,1.5,age)*mix(.62,1,ease(1,6,size))
+  const board=thick*mix(.15,.27,worn),draught=thick*mix(.95,.74,worn),rimHeight=mix(.08,.34,ease(1.5,9,size))*(.7+.6*f.seed)
   const rim=[0,.16,.45,.95,1.8],reach=size>2.6?rim:rim.map(v=>v*size/4)
   const states=[]
   let index
@@ -195,15 +233,21 @@ export function floeSolid(f,{thickness,noise,wind,detail=1}){
       const swell=noise(wx/13+31,wz/13)*.10
       const lee=ease(.3,2.6,d)*(1-ease(2.6,7,d))
       const depth=ease(.0,1.3,d)
-      const snow=depth*(.15+.28*Math.max(-.4,drift)+.12*lee+swell)*(size>2.6?1:.4)
+      const snow=depth*(.15+.40*Math.max(-.4,drift)+.12*lee+swell)*(size>2.6?1:.4)
       const ragged=.55+.75*noise(wx/1.3+5,wz/1.3)+.35*noise(wx/4.1,wz/4.1+11)
       const ridge=rimHeight*Math.exp(-(((d-.38)/.42)**2))*Math.max(.08,ragged)*(size>2.6?1:1.25)
       if(!melt)return {y:board+cliff+snow+ridge,snow:clamp(.7+.6*drift+.5*depth,.55,1),pond:0}
       // Thaw: the snow settles, hollows between the old drifts hold water.
       const bowl=noise(wx/7.5+19,wz/7.5+3)+.45*noise(wx/3.2,wz/3.2+41)
-      const pond=ease(.02,.34,bowl)*ease(1.2,3,d)*ease(3.5,6.5,size)
-      return {y:board*(1.02-.95*pond)+cliff*(1-pond)+snow*.35*(1-pond)+ridge*.45-.10*pond,snow:clamp(.62-.9*pond-.2*depth*Math.max(0,drift),0,1),pond}
+      // Meltwater runs from hollow to hollow and out over the rim.
+      const bend=.5*noise(wx/4.3+60,wz/4.3),way=Math.abs(noise(wx/10+7+bend,wz/10+bend)),gully=1-ease(.05,.19,way)
+      const out=ease(.1,.45,noise(wx/6+f.seed*50,wz/6))
+      const pond=Math.max(ease(.04,.30,bowl)*ease(1.0,2.6,d+.9*noise(wx/1.9,wz/1.9)),gully*Math.max(out,ease(1.2,2.8,d)))*ease(3,5.5,size)
+      return {y:board*(1.02-.95*pond)+cliff*(1-pond)+snow*.35*(1-pond)+ridge*.45*(1-pond)-.10*pond,snow:clamp(.62-.9*pond-.2*depth*Math.max(0,drift),0,1),pond}
     }
+    // Old snowy ice breaks white and grey-blue; only a thin rim or a clear patch
+    // lets the light through.
+    const clearAt=(x,z,k)=>ease(.2,.65,noise((x+f.x)/3.1+51,(z+f.z)/3.1+k)+.42-.85*age)
     const dir=i=>{const a=(i%M)/M*TAU;return [Math.cos(a),Math.sin(a)]}
     // Upper face: narrow rings over the rim, even ones inside, a centre point.
     const rings=[]
@@ -218,13 +262,14 @@ export function floeSolid(f,{thickness,noise,wind,detail=1}){
         const r=k<reach.length?Math.max(.1,R[i]-set(i,k)):inward(i,(k-reach.length+1)/K)
         const x=cx*r,z=cz*r,d=k<reach.length?R[i]-r:last+size*(k-reach.length+1)/K,t=top(x,z,d)
         // Bare ice in front of the snow.
-        if(k<2){t.y=board*(1+.12*noise(x/.9+f.x,z/.9+f.z));t.snow=0}
+        if(k<2){t.y=board*(1+.12*noise(x/.9+f.x,z/.9+f.z))*(1-.6*t.pond);t.snow=0}
         if(i%skip){
           const near=j=>{const [ux,uz]=dir(j),q=inward(j,(k-reach.length+1)/K);return top(ux*q,uz*q,last+size*(k-reach.length+1)/K)}
           const a=near(i-i%skip),b=near(i-i%skip+skip),u=i%skip/skip
           for(const n of ['y','snow','pond'])t[n]=mix(a[n],b[n],u)
         }
-        ring.push(add(x,t.y,z,k<2?.34:thick,k<2?.38:mix(.15,.55,melt),t.snow,melt*(.35+.65*t.pond),0))
+        const open=clearAt(x,z,0)
+        ring.push(add(x,t.y,z,k<2?mix(1.4,.36,open):thick,k<2?mix(.7,.3,open):mix(.15,.55,melt),t.snow,melt*(.35+.65*t.pond),0))
       }
       rings.push(ring)
     }
@@ -237,8 +282,8 @@ export function floeSolid(f,{thickness,noise,wind,detail=1}){
     for(let i=0;i<M;i++)faces.push(inner[i],centre,inner[(i+1)%M])
     // Sides: a fresh break above water, a notch worn by the swash, a ledge
     // below it and a foot that runs in. Facets stay sharp.
-    const ledge=(.25+.42*draught)*(size>2.6?1:.55)
-    const side=[[null,0],[board*.5,-.05],[.05,-.24-.10*melt],[-.16,-.10],[-.40,ledge*.85],[-.52*draught-.1,ledge*.7],[-draught,-.22*size]]
+    const ledge=(.12+.50*draught)*mix(.55,1.1,worn)*(size>2.6?1:.55)
+    const side=[[null,0],[board*.5,-.05],[.05,-.06-.34*worn-.10*melt],[-.16,-.10],[-.40,ledge*.85],[-.52*draught-.1,ledge*.7],[-draught,-.22*size]]
     const levels=[]
     for(let k=0;k<side.length;k++)levels.push([])
     for(let i=0;i<M;i++)for(const e of [0,1]){
@@ -246,7 +291,8 @@ export function floeSolid(f,{thickness,noise,wind,detail=1}){
       side.forEach(([y,o],k)=>{
         const bite=k===0||k===side.length-1?0:noise((cx*r0+f.x)/1.1+k*3.7,(cz*r0+f.z)/1.1)*(k<4?.19:.12)
         const r=Math.max(.05,r0+o*(k===2?.5+.9*Math.abs(noise(cx*r0/1.6+f.x,cz*r0/1.6+k)):1)+bite)
-        levels[k].push(add(cx*r,k===0?position[3*edge.y+1]:y+bite*.5,cz*r,k<3?board*1.1+.1:draught*(.22+.1*k),k<2?.26:.13,0,k<1?.2:.8,k<4?2+i:3+M))
+        const clear=clearAt(cx*r0,cz*r0,k*.2)
+        levels[k].push(add(cx*r,k===0?position[3*edge.y+1]:y+bite*.5,cz*r,k<3?mix(1.6,board*1.1+.1,clear):draught*(.35+.1*k),k<3?mix(.56,.24,clear):.2,k<2?.55*(1-clear):0,k<1?.1:k<3?.12+.4*clear:.8,k<4?2+i:3+M))
       })
     }
     for(let k=1;k<side.length;k++)for(let i=0;i<M;i++){
@@ -259,10 +305,10 @@ export function floeSolid(f,{thickness,noise,wind,detail=1}){
     // it, so its shore is a true contour.
     if(size>3.5){
       // Deeper water in the middle of a hollow, a pale shallow at its shore.
-      const at=(x,z,d)=>{const y=top(x,z,d).y,deep=melt?Math.max(0,pondLevel-y):0;return add(x,melt?pondLevel:board*.2,z,.12+2.1*deep,.03,0,1,1)}
+      const at=(x,z,d)=>{const y=top(x,z,d).y,deep=melt?Math.max(0,pondLevel-y):0;return add(x,melt?pondLevel:board*.2,z,.34+.9*deep,.07,0,1,1)}
       const water=[]
-      for(const q of [0,.12,.26,.42,.6,.8])water.push(Array.from({length:M},(_,i)=>{
-        const [cx,cz]=dir(i),r=Math.max(.1,R[i]-1.1)*(1-q)
+      for(const q of [0,.07,.16,.28,.42,.6,.8])water.push(Array.from({length:M},(_,i)=>{
+        const [cx,cz]=dir(i),r=Math.max(.1,R[i]-.3)*(1-q)
         return at(cx*r,cz*r,R[i]-r)
       }))
       const mid=at(0,0,size)

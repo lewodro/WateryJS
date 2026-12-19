@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {MeshBasicMaterial,Raycaster,Vector3} from 'three'
+import {MeshBasicMaterial,PerspectiveCamera,Raycaster,Vector3} from 'three'
 import {createPackIce} from '../src/ice/pack.js'
 import {createPackField,packHeave} from '../src/ice/pack-field.js'
 import {partition} from '../src/ice/floes.js'
@@ -99,4 +99,34 @@ test('a sea without ice keeps its shader free of it',()=>{
   const plain=seaShaders()
   for(const k of ['vertex','line','shade'])assert.ok(!/pack/i.test(plain[k].wgsl+plain[k].glsl))
   assert.match(seaShaders(false,true).shade.glsl,/packMap/)
+})
+test('a new lens redraws a paused sheet',async()=>{
+  const pack=await make(),camera=new PerspectiveCamera(20,1,.1,500)
+  camera.position.set(0,3,30);camera.updateMatrixWorld()
+  const drawn=()=>pack.object.children.reduce((n,m)=>n+(m.isInstancedMesh?m.count:0),0)
+  pack.update(2,{freeze:.3,melt:0,camera})
+  const narrow=drawn()
+  assert.equal(pack.update(2,{freeze:.3,melt:0,camera}),false)
+  camera.fov=70;camera.aspect=2;camera.updateProjectionMatrix()
+  assert.equal(pack.update(2,{freeze:.3,melt:0,camera}),true)
+  assert.ok(drawn()>narrow*1.5,drawn()+' '+narrow)
+  pack.dispose()
+})
+test('a refused call claims neither material nor sea',async()=>{
+  for(const bad of [{swell:{period:NaN,heading:[0,-1]}},{swell:{period:8,heading:[0,0]}},{swell:{period:8}},{edge:{heading:[0,-1],offset:1e5,waviness:0}}]){
+    const water=sea(),before=water.pack.uniforms.packEdge.clone(),material=new MeshBasicMaterial()
+    await assert.rejects(make({sea:water,material,...bad}),RangeError)
+    assert.ok(water.pack.uniforms.packEdge.equals(before))
+    assert.equal(material.userData.keep,undefined)
+  }
+})
+test('cracks fit: both sides share one line and some plates stay whole',()=>{
+  const {floes,pairs}=partition({seed:5,width:200,depth:180,x:0,z:0,size:15,edge:{x:0,y:-1,z:-1e6,w:0},concentration:.82})
+  assert.ok(pairs.length>floes.length)
+  for(const p of pairs){
+    const side=i=>floes[i].x*p.nx+floes[i].z*p.nz-(p.p[0]*p.nx+p.p[1]*p.nz)
+    assert.ok(side(p.a)<0&&side(p.b)>0&&p.gap>0&&p.length>0)
+  }
+  const gaps=pairs.map(p=>p.gap).sort((a,b)=>a-b)
+  assert.ok(gaps.at(-1)>8*gaps[gaps.length>>2])
 })
