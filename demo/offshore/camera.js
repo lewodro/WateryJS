@@ -10,6 +10,8 @@ export const views = {
   beam: { target: [.44, 3.46, 0], azimuth: -2.045, elevation: .221, fit: 1.46, fov: 34, bias: .023, portraitFov: 46, portraitFit: 1.16, portraitShift: 0 },
   // Close to the weather flank at the bow: pile-up, bow wave and spray.
   bow: { target: [12.8, 2.45, -3.8], azimuth: -.86, elevation: .156, distance: 19.8, fov: 50, bias: .06 },
+  // Dead ahead and low: the water piles up at the stem and parts.
+  ahead: { target: [15, 3, 0], azimuth: .05, distance: 25, height: 2.2, fov: 40, bias: .03, portraitFov: 58 },
   // Just above the waves abeam: crests occlude the hull.
   water: { target: [0.5, 2.8, 0], azimuth: -1.89, distance: 39, height: 2.14, fov: 41, bias: -.012 }
 }

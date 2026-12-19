@@ -4,6 +4,7 @@
 // distances break the banks (no categorical cell IDs in displacement).
 // Loose stones are small separate instances placed without overlap.
 import * as T from 'three'
+import { boulder, stoneSkin } from '../boulder.js'
 import { hash12, mulberry, smoothstep, valueNoise } from '../../src/skiff/waves.js'
 
 export const lake = { cx: -10, cz: -128, ax: 122, az: 97 }
@@ -103,7 +104,8 @@ export function buildTerrain(seed) {
     // Warm and cool greys: slabs, joints, bed gravel, wet band, far slopes.
     const n = fbm(x / 4.5, z / 4.5), fine = valueNoise(x * 1.7, z * 1.7)
     const warm = 0.5 + 0.5 * (valueNoise(x / 17 + 4, z / 17) - 0.5) * 2
-    let r = 0.31 + 0.04 * warm, g = 0.305 + 0.025 * warm, b = 0.3 - 0.012 * warm
+    const iron = smoothstep(0.5, 0.72, valueNoise(x / 5.5 + 0.5 * y, z / 9 + 13))
+    let r = 0.3 + 0.06 * warm + 0.045 * iron, g = 0.302 + 0.028 * warm + 0.012 * iron, b = 0.306 - 0.03 * warm - 0.03 * iron
     const joint = 1 - smoothstep(0.015, 0.12, info.crack)
     let l = 0.84 + 0.28 * n + 0.07 * fine - 0.42 * joint * info.bank
     if (y < 0) {
@@ -145,29 +147,11 @@ export function landSamples({ minX = -96, maxX = 96, minZ = -170, maxZ = 80, wid
   return { minX, maxX, minZ, maxZ, width, height, data }
 }
 
-function stoneGeometry(seed, detail = 3) {
-  const g = new T.IcosahedronGeometry(1, detail)
-  const p = g.attributes.position, v = new T.Vector3()
-  const rnd = mulberry(seed)
-  const ox = rnd() * 50, oz = rnd() * 50, flat = 0.5 + 0.2 * rnd(), lean = rnd() * 0.3
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i)
-    const n = valueNoise(v.x * 1.3 + ox, v.z * 1.3 + v.y * 0.7 + oz)
-    const m = valueNoise(v.x * 3.1 + oz, v.y * 3.1 - ox)
-    const r = 0.82 + 0.3 * n + 0.06 * m
-    v.multiplyScalar(r)
-    v.y *= flat * (v.y < 0 ? 0.8 : 1)
-    v.x += lean * v.y
-    p.setXYZ(i, v.x, v.y, v.z)
-  }
-  g.computeVertexNormals()
-  return g
-}
-
 /** Non-intersecting loose stones on the shelf and at the waterline. */
 export function buildStones(seed) {
   const rnd = mulberry(seed ^ 0x5701e)
-  const kinds = [0, 1, 2, 3].map(k => stoneGeometry(seed * 7 + k * 131))
+  const kinds = [0, 1, 2, 3].map(k => boulder({ index: 31 + k, id: 'skiff-' + k, seed: seed * 7 + k * 131, rock: k & 1 ? 'granite' : 'limestone',
+    kind: k % 3 ? 'boulder' : 'pebble', lod: 'mid', weathering: 0.46, age: 0.74, transport: 0.69 + 0.03 * k, broken: k === 1 ? 1 : 0 }))
   const placed = []
   const cell = 1.2, grid = new Map()
   const key = (i, j) => i * 73856093 ^ j * 19349663
@@ -194,28 +178,31 @@ export function buildStones(seed) {
     if (!grid.has(key(i, j))) grid.set(key(i, j), [])
     grid.get(key(i, j)).push(st)
   }
-  const material = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0 })
+  const material = new T.MeshStandardMaterial({ ...stoneSkin({ side: 160 }), vertexColors: true, normalScale: new T.Vector2(0.8, 0.8), roughness: 0.8, metalness: 0 })
   const group = new T.Group()
   group.name = 'Skiff stones'
   const m = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), c = new T.Color()
-  kinds.forEach((geometry, k) => {
-    const list = placed.filter(s => s.kind === k)
-    const mesh = new T.InstancedMesh(geometry, material, list.length)
+  // Boulders get a fine mesh; a hand-sized stone on the bed does not need one.
+  const tiers = [[0.5, 12], [0.22, 6], [0, 3]]
+  kinds.forEach((form, k) => tiers.forEach(([least, n], tier) => {
+    const list = placed.filter(s => s.kind === k && s.r >= least && s.r < (tiers[tier - 1]?.[0] ?? 9))
+    if (!list.length) return
+    const mesh = new T.InstancedMesh(form.geometry(n, -0.2), material, list.length)
     list.forEach((s, i) => {
       q.setFromEuler(e.set(s.tilt, s.yaw, s.tilt * 0.6))
       const sink = s.r * (0.3 + 0.15 * s.tone)
-      m.compose(new T.Vector3(s.x, s.y + s.r * 0.55 - sink, s.z), q, new T.Vector3(s.r, s.r, s.r))
+      m.compose(new T.Vector3(s.x, s.y + s.r * 0.55 - sink, s.z), q, new T.Vector3(2.1 * s.r, 2.1 * s.r, 2.1 * s.r))
       mesh.setMatrixAt(i, m)
       const warm = s.tone
-      const l = 0.27 + 0.12 * hash12(s.x * 3.1, s.z * 1.7)
-      mesh.setColorAt(i, c.setRGB(l * (1.02 + 0.06 * warm), l * (1.0 + 0.02 * warm), l * (0.98 - 0.05 * warm)))
+      const l = 0.62 + 0.36 * hash12(s.x * 3.1, s.z * 1.7)
+      mesh.setColorAt(i, c.setRGB(l * (0.97 + 0.2 * warm), l, l * (1.05 - 0.25 * warm)))
     })
     mesh.instanceMatrix.needsUpdate = true
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     mesh.castShadow = mesh.receiveShadow = true
     mesh.computeBoundingSphere()
     group.add(mesh)
-  })
+  }))
   group.userData.count = placed.length
   return group
 }

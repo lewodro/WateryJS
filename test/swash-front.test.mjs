@@ -11,7 +11,7 @@ test('a run-up front moves evenly between the cells', () => {
   const s = swash(), { nx, nz, cell, minX } = s, speeds = []
   const weights = f => [.5 * (1 - f) ** 2, .5 + f - f * f, .5 * f * f]
   const i = Math.round((-.3 - minX) / cell - .5)
-  const root = j => Math.sqrt(s.depth[j * nx + i] * s.fraction + s.previousDepth[j * nx + i] * (1 - s.fraction))
+  const root = j => Math.sqrt(s.view[4 * (j * nx + i) + 1] * s.fraction + s.previousView[4 * (j * nx + i) + 1] * (1 - s.fraction))
   const film = g => { const c = Math.floor(g), w = weights(g - c); return w[0] * root(c - 1) + w[1] * root(c) + w[2] * root(c + 1) }
   let last
   for (let f = 0; f <= 9.2 * 60; f++) {
@@ -42,4 +42,33 @@ test('foam material continues across the front and sand wets gradually', () => {
   assert.ok(edges > 3, `${edges} front cells`)
   assert.ok(jump < .03, `material jumps ${jump} m at the front`)
   assert.ok(partly > 0)
+})
+
+// The bore as drawn: packed height, smoothed like the shader.
+test('an approaching bore neither waits at a cell nor skips to the next', () => {
+  for (const rate of [60]) {
+    const s = swash(), { nx, nz, cell, minX } = s, n = nx * nz, i = Math.round((-1 - minX) / cell - .5)
+    const maps = [0, 1, 2].map(() => new Float32Array(4 * n)), calm = new Float32Array(nz), at = []
+    const lift = g => {
+      const c = Math.floor(g), f = g - c, d = j => maps[0][4 * (j * nx + i)] - Math.max(calm[j], s.bed[j * nx + i])
+      return .5 * (1 - f) ** 2 * d(c - 1) + (.5 + f - f * f) * d(c) + .5 * f * f * d(c + 1)
+    }
+    for (let f = Math.round(12 * rate); f <= 14 * rate; f++) {
+      s.advance(f / rate); s.pack(...maps)
+      if (!at.length && f === Math.round(12 * rate)) for (let j = 0; j < nz; j++) calm[j] = maps[0][4 * (j * nx + i)]
+      let g = nz - 3
+      while (g > 2 && lift(g) < .02) g -= .02
+      if (f > 12.4 * rate) at.push(g * cell)
+    }
+    const v = at.slice(1).map((z, k) => (z - at[k]) * rate), w = Math.round(.08 * rate)
+    const jumps = [], speeds = []
+    for (let k = w; k < v.length - w; k++) {
+      const around = v.slice(k - w, k + w + 1), mean = around.reduce((a, b) => a + b) / around.length
+      if (mean < .4) continue
+      jumps.push((v[k] - mean) ** 2); speeds.push(mean)
+    }
+    const mean = speeds.reduce((a, b) => a + b) / speeds.length, jitter = Math.sqrt(jumps.reduce((a, b) => a + b) / jumps.length) / mean
+    assert.ok(speeds.length > .5 * rate, `${speeds.length} moving frames`)
+    assert.ok(jitter < .25, `front speed jitters by ${jitter.toFixed(2)} at ${rate} fps`)
+  }
 })

@@ -2,6 +2,7 @@ import { surfaceVariant } from './surface-variant.js'
 import { interfaceBody, sunInputs, sunWaves } from './interface.js'
 import { immersion } from './immersion.js'
 import { airInputs } from './entrainment.js'
+import { boils } from './plunge.js'
 import { shoreline, shorePonds } from './shore-light.js'
 import {detailedBands} from './spectrum.js'
 import {waterOpticsGLSL} from './optics.js'
@@ -74,7 +75,7 @@ vec3 waSkyLight(vec3 d,float level){
   if(waSky.w>0.){
     vec2 uv=vec2(atan(direction.x,-direction.z)*.159154943+.5,asin(direction.y)*.318309886+.5);
     vec3 env=read_waEnv(uv,level).rgb;
-    c=mix(c,env,waSky.w);
+    c=env*waSky.w;
   }
   return c;
 }
@@ -123,6 +124,24 @@ float waLastVisible(vec3 origin,vec3 ray,float distanceLimit){
   vec2 edge=min(nearEdge,farEdge);
   return clamp(min(edge.x,edge.y),.0,distanceLimit);
 }
+// Past the frame the outermost texels carry on for a while: a bank does not
+// end where the picture does, and a pale strip of sky along its edge shows.
+float waPast(vec2 q){
+  vec2 k=max(-q,q-vec2(1.));
+  return max(.0,max(k.x,k.y));
+}
+// Share of a step across the screen that still shows something solid.
+float waSkyline(vec2 uv,vec2 way){
+  float a=.0;
+  float b=1.;
+  if(waDistance(clamp(uv+way,waClip.zw*.5,vec2(1.)-waClip.zw*.5))<waClip.y*.996)return 1.;
+  for(int k=0;k<4;k++){
+    float mid=.5*(a+b);
+    if(waDistance(clamp(uv+way*mid,waClip.zw*.5,vec2(1.)-waClip.zw*.5))<waClip.y*.996)a=mid;
+    else b=mid;
+  }
+  return .5*(a+b);
+}
 // Resolve only geometry above the plane. Misses and occluded samples
 // fade to the host's environment rather than picking up the river bed.
 vec4 waTrace(vec3 origin,vec3 ray,float travel,float waterLevel){
@@ -130,38 +149,80 @@ vec4 waTrace(vec3 origin,vec3 ray,float travel,float waterLevel){
   if(eyeRay.z>.55||ray.y<.012||waOpt.x<.5)return vec4(0.);
   float d=.057+.006*travel;
   float last=.005;
+  vec2 rim=waClip.zw*.5;
   for(int j=0;j<13;j++){
     vec3 p=origin+ray*d;
     vec2 q=waProject(p);
-    bool clipped=min(min(q.x,q.y),min(1.-q.x,1.-q.y))<=.0;
-    if(clipped){
-      d=waLastVisible(origin,ray,d);
-      if(d<=last)break;
-      q=waProject(origin+ray*d);
-    }
+    float past=waPast(q);
+    if(past>.45)break;
+    q=clamp(q,rim,vec2(1.)-rim);
     float z=waDistance(q);
     float gap=travel-eyeRay.z*d-z;
     if(gap>0.&&z<waClip.y*.996){
       float a=last;
       float b=d;
-      for(int k=0;k<4;k++){
+      // The march doubles its stride about every other step, so a far
+      // bracket is metres long. Stop too early and the rest of it decides,
+      // pixel by pixel, between a hit and a miss.
+      for(int k=0;k<9;k++){
         float mid=.5*(a+b);
-        vec2 uv=waProject(origin+ray*mid);
+        vec2 uv=clamp(waProject(origin+ray*mid),rim,vec2(1.)-rim);
         if(travel-eyeRay.z*mid>waDistance(uv))b=mid;
         else a=mid;
       }
       vec2 uv=waProject(origin+ray*b);
+      past=waPast(uv);
+      uv=clamp(uv,rim,vec2(1.)-rim);
       float depth=waDistance(uv);
       float actual=waEye.y+waView(uv).y*depth-waterLevel;
       float error=abs(travel-eyeRay.z*b-depth);
+      // Depth texels are point samples. A receiver seen edge-on, such as the
+      // underside of a slab, climbs by more than the tolerance from one
+      // texel to the next. Its smaller one-sided step is that slope; at a
+      // silhouette, where the ray passes behind, it stays small.
+      float above=abs(waDistance(uv+vec2(.0,waClip.w))-depth);
+      float below=abs(waDistance(uv-vec2(.0,waClip.w))-depth);
+      error=max(.0,error-2.*min(above,below));
       float ok=(1.-smoothstep(.064,.39+.075*b,error))*smoothstep(-.004,.027,actual);
-      return vec4(read_waColour(uv,0.).rgb,ok*waMargin(uv));
+      if(ok<=.0)return vec4(.0);
+      // Ripples too fine for the normal spread the mirrored ray. Its print on
+      // the receiver grows with the way back, mostly upright: crisp at a wall's foot, soft
+      // towards its top. Look for the skyline to either side and above.
+      vec2 blur=min(vec2(.15,1.)*waLens.xy*(.05*b/max(.1,depth)),vec2(.03,.05));
+      float open=min(waSkyline(uv,vec2(blur.x,.0)),waSkyline(uv,vec2(-blur.x,.0)));
+      open=min(open,waSkyline(uv,vec2(.0,blur.y)));
+      ok*=smoothstep(.0,1.,open);
+      vec2 side=blur*.45*open;
+      vec3 c=.4*read_waColour(uv,0.).rgb;
+      c+=.2*read_waColour(clamp(uv+vec2(side.x,.0),rim,vec2(1.)-rim),0.).rgb;
+      c+=.2*read_waColour(clamp(uv-vec2(side.x,.0),rim,vec2(1.)-rim),0.).rgb;
+      c+=.2*read_waColour(clamp(uv+vec2(.0,side.y),rim,vec2(1.)-rim),0.).rgb;
+      return vec4(c,ok*(1.-smoothstep(.08,.45,past)));
     }
-    if(clipped)break;
     last=d;
     d=1.47*d+.037;
   }
   return vec4(0.);
+}
+// Slope of the rings a fall sends out over a still pool. Five places along
+// its foot beat on their own slow clocks. Short waves die first, so the water
+// is busy beside the foam, then regular, then a mirror.
+vec2 waFallRings(vec2 p,float width){
+  vec2 sum=vec2(.0);
+  float mid=.5*(waPlumeBox.x+waPlumeBox.y);
+  // The clock wraps after 100 s. Whole turns per wrap keep the rings running.
+  float turn=.0628318531*waClock.x;
+  for(int j=0;j<5;j++){
+    float n=float(j);
+    vec2 d=p-vec2(waPlume.x+3.5*waPlume.y+waSurge.w*(.2*n-.4+.05*sin(2.4*n)),mid+.07*sin(4.1*n));
+    float r=max(.05,length(d));
+    float k=29.+4.3*sin(1.9*n+.6);
+    float beat=.6+.4*sin(1.7*r-(13.+2.*n)*turn+2.3*n);
+    float a=cos(k*r-271.*turn+2.6*n)*exp(-.8*r)*beat*(1.-smoothstep(.04,.11,width));
+    a+=.8*cos(1.75*k*r-366.*turn+1.3*n)*exp(-1.7*r)*beat*(1.-smoothstep(.02,.06,width));
+    sum+=d/r*a;
+  }
+  return sum;
 }
 float waFresnel(float incident){
   float t=sqrt(1.-(1.-incident*incident)*.56278136);
@@ -238,9 +299,9 @@ vec4 waInterface(vec3 start,vec3 sight){
 // The measured colour stays with the host. Extend only the light path.
 vec4 waFloorHit(vec3 origin,vec3 ray,vec3 base,vec4 box,vec4 plane,vec4 stream,float depth){
   float floorY=waEye.w+plane.x-depth;
-  float error=abs(base.y-floorY-dot(base.xz-box.xy,plane.yz));
+  float error=base.y-floorY-dot(base.xz-box.xy,plane.yz);
   float drop=dot(ray.xz,plane.yz)-ray.y;
-  if(depth<=.0||error>.026||drop<.1)return vec4(.0);
+  if(depth<=.0||error<-.026||drop<.1)return vec4(.0);
   float span=(origin.y-floorY-dot(origin.xz-box.xy,plane.yz))/drop;
   if(span<=.0||span>7.)return vec4(.0);
   vec3 hit=origin+ray*span;
@@ -248,7 +309,12 @@ vec4 waFloorHit(vec3 origin,vec3 ray,vec3 base,vec4 box,vec4 plane,vec4 stream,f
   vec2 p=vec2(stream.z*rel.x+stream.w*rel.y,stream.z*rel.y-stream.w*rel.x)*box.zw;
   float radius=max(abs(p.x),abs(p.y));
   if(plane.w>.5)radius=dot(p,p);
-  return vec4(hit,(1.-smoothstep(.004,.026,error))*(1.-smoothstep(.94,1.,radius)));
+  // A low view meets the side of a pier long before the bed behind it. The
+  // refracted ray dives steeper and often lands short of that wall: both
+  // sides of the pier's edge then look at one and the same floor.
+  float spare=length(base.xz-origin.xz)-span*length(ray.xz);
+  float agree=max(1.-smoothstep(.004,.026,abs(error)),smoothstep(.0,.5,spare));
+  return vec4(hit,agree*(1.-smoothstep(.94,1.,radius)));
 }
 float waMud(vec2 p,vec2 flow,vec4 hit,vec4 lift){
   if(hit.z<.0||lift.w<=.0)return 0.;
@@ -331,7 +397,7 @@ vec4 waHull(vec2 p,vec4 body,vec4 pace,float width){
   return vec4(-n*(climb-ripple),stock,seal)*immersion;
 }
 // Deep-water ship waves behind a hull, metres. Transverse crests with
-// k = g/U², curved by stationary phase, inside the 19.5° Kelvin wedge and
+// k = g/UÂ², curved by stationary phase, inside the 19.5Â° Kelvin wedge and
 // damped with distance. The 3.4 cm shallow-water grid cannot carry them.
 float wcKelvin(vec2 p,vec4 body,vec4 pace){
   float speed=length(pace.xy);
@@ -558,18 +624,21 @@ vec4 waBoil(vec2 q,vec2 tilt,float white,float lod){
   float slab=read_waNoise(slow,lod+.6).a;
   float tatter=read_waNoise(vec2(1.7*q.x+.17*q.y,.6*(q.y-.78*run))+.24*vec2(slab-.5),lod+.7).a;
   float relief=slab-read_waNoise(slow+vec2(.035,-.014)*sign(waSun.x+.001),lod+1.).a;
+  float grain=read_waNoise(vec2(3.9*q.x-.4*q.y,1.25*(q.y-.84*run))+.3*vec2(tatter-.5),lod+1.8).a;
   float stock=.56*slab+.44*tatter;
   float cut=mix(.64,.33,smoothstep(.0,.6,white))-.2*smoothstep(.6,1.,white);
   // Some stretches of the edge are cut sharp, the others thin out.
   float soft=mix(.018,.1,smoothstep(.4,.62,slab));
   float cover=smoothstep(cut-soft,cut+soft,stock);
   float edge=cover*(1.-smoothstep(cut+.03,cut+.13,stock));
-  return vec4(cover,edge*smoothstep(.3,.6,tatter),3.4*relief+1.7*(tatter-.5)-.9*clamp(stock-cut-.1,.0,.22),slab);
+  return vec4(cover,edge*smoothstep(.3,.6,tatter),3.*relief+1.5*(tatter-.5)+.9*(grain-.5)-.9*clamp(stock-cut-.1,.0,.22),slab);
 }
 // Fresh foam is white all through and lit from every side. It has no facing.
 vec3 waBoilTint(vec4 boil,vec3 normal,float direct,float white){
   float fresh=smoothstep(.5,.95,white);
-  float shade=clamp(.16+.5*dot(normalize(mix(normal,vec3(.0,1.,.0),fresh)),waSun.xyz)+boil.z+.2*fresh,.16*fresh,1.);
+  float lift=.5*dot(normalize(mix(normal,vec3(.0,1.,.0),fresh)),waSun.xyz)+boil.z+.2*fresh-.3;
+  // Bend towards both ends. A hard limit leaves flat blue-grey cut-outs.
+  float shade=.46+.06*fresh+.74*lift/sqrt(1.+2.5*lift*lift);
   vec3 body=waSky.rgb*(.11+.28*shade)+waTone.rgb*.36+waLight.xyz*(.19*shade*direct);
   return mix(body,waSky.rgb*.49+waLight.xyz*(.1+.54*direct),boil.y);
 }
@@ -630,6 +699,17 @@ ${shorePonds}
 vec2 waWashUV(vec2 tile){
   return vec2(tile.x,(clamp(tile.y,.0,1.)*waWashState.x+1.)/(2.*waWashState.x+4.));
 }
+// Sand the run-out has reached: darker, with a sheen at grazing angles.
+vec3 waSoaked(vec3 rgb,vec3 ground,vec3 view,float covered){
+  float wet=1.-smoothstep(.0,.24,ground.y-waEye.w);
+  if(waWashBox.z>.0){
+    vec2 tile=(ground.xz-waWashBox.xy)*waWashBox.zw;
+    wet=mix(wet,read_waBank(waWashUV(tile),.0).b,waMargin(tile));
+  }
+  vec3 shine=waSkyLight(reflect(view,vec3(0.,1.,0.)),2.);
+  float glancing=waFresnel(clamp(-view.y,.0,1.));
+  return mix(rgb,mix(rgb*.51,shine,glancing*.71),max(wet,covered));
+}
 vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   vec3 start=waEye.xyz;
   vec3 sight=waView(uv);
@@ -687,18 +767,7 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
       masked=1.;
       range=sheetRange;
       if(range>=z){
-        if(waVolume.z>.5){
-          float gap=base.y-waEye.w;
-          float wet=1.-smoothstep(.0,.24,gap);
-          if(waWashBox.z>.0){
-            vec2 tile=(base.xz-waWashBox.xy)*waWashBox.zw;
-            vec4 film=read_waBank(waWashUV(tile),.0);
-            wet=mix(wet,film.b,waMargin(tile));
-          }
-          vec3 shine=waSkyLight(reflect(view,vec3(0.,1.,0.)),2.);
-          float glancing=waFresnel(clamp(-view.y,.0,1.));
-          return mix(opaque,mix(opaque*.51,shine,glancing*.71),wet);
-        }
+        if(waVolume.z>.5)return waSoaked(opaque,base,view,.0);
         return opaque;
       }
       level=start.y+range*sight.y;
@@ -777,7 +846,12 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
         aeration=max(.0,(aeration-.37)/.63);
         curtain=smoothstep(-.04,.134,travel);
         materialPoint=mix(p,vec2(p.x,1.92*travel-.20),smoothstep(-.16,.0,travel));
-      }else poolFilm=1.;
+      }else{
+        poolFilm=1.;
+        // This surface dips in and out of the still pool it stands in. Level
+        // it where they cross, or every crossing draws the edge of a lens.
+        if(waReservoirDepth.x>.0)up=normalize(mix(vec3(.0,1.,.0),up,smoothstep(.0,.045,at.y-waPlume.z)));
+      }
     }else if(waChart.x<2.5){
       curl=1.;
       materialPoint=vec2(p.x,waChart.w>1.5?materialUV:materialUV*10.-7.);
@@ -877,10 +951,12 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   if(falling>.001){
     float tongue=read_waNoise(chute*vec2(.61,.44),lod).a-.5;
     vec2 slip=chute+vec2(.13*tongue,.082*tongue+.024*ripple.x);
-    float fibre=read_waNoise(slip*vec2(2.74,.94),lod+.3).a;
+    // The faster the water falls, the longer the eye smears its threads.
+    float smear=smoothstep(.08,.42,travel);
+    float fibre=read_waNoise(slip*vec2(2.74,.94),lod+.3+.35*smear).a;
     float tear=read_waNoise(vec2(.84*slip.x+.29*slip.y,slip.y-.21*slip.x)*2.12,lod+.24).a;
     veilNoise=clamp(.24*tongue+.66*fibre+.34*tear,.0,1.);
-    strands=read_waNoise(slip*vec2(6.6,2.1),lod+.78).a;
+    strands=read_waNoise(slip*vec2(6.6,2.1),lod+.78+.6*smear).a;
     float breaks=smoothstep(.22,.79,.43*fibre+.37*tear+.32*strands+.23*tongue);
     curtainCover=smoothstep(.02,.94,curtainCover+(breaks-.57)*4.*curtainCover*(1.-curtainCover));
     atomized=smoothstep(.26,1.02,.52*aeration+.38*veilNoise+.22*tear+.21*tongue+.19*(strands-.44));
@@ -898,6 +974,7 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     }
     slope+=rings;
   }
+  if(waReservoirDepth.x>.0&&waPlume.w>.001&&falling<.001&&abs(at.y-waPlume.z)<.4)slope+=.44*waFallRings(p,width);
   slope+=response;
   vec4 hull=vec4(.0);
   if(waTouch.x>.5)hull=waHullResponse(p,width);
@@ -929,7 +1006,9 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   float path=depth/max(.37,-down.y);
   vec4 seen=waRefract(at,down,level,path,range-z);
   vec2 bent=seen.xy;
-  float trust=seen.w*smoothstep(.0,.052,raw);
+  // That search looks for a bed below the level. Behind a falling sheet it
+  // would cut whatever stands there off at the height of the film.
+  float trust=seen.w*smoothstep(.0,.052,raw)*(1.-falling);
   vec3 receiver=base;
   float hitDepth=depth;
   float extent=.0;
@@ -989,7 +1068,12 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     float fill=floorHit.w*(1.-lightingTrust);
     receiver=mix(receiver,floorHit.xyz,fill);
     path=mix(path,length(floorHit.xyz-at),fill);
-    floorLight+=fill;
+    // Nobody has seen that spot of the bed: the pixel's own colour, far from it,
+    // belongs to a pier or a shadow behind it and would print their outline on the water.
+    // Grey stone under this sky and sun holds for the whole reservoir.
+    float strange=smoothstep(.3,1.1,length(base-floorHit.xyz));
+    bed=mix(bed,waSky.rgb*.13+waLight.xyz*.15,fill*strange);
+    floorLight=max(floorLight,fill*strange);
   }
   // Occluders shade the glint and the sunlit upper water column here.
   float openAt=1.;
@@ -1006,6 +1090,13 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   vec3 loss=waExtinction();
   vec3 trans=exp(-loss*path)*waLightLeg(receiver,entry,lightLevel,open,focus);
   vec3 veil=waTone.rgb*(.43+.64*field.a*openAt)*(1.-exp(-path*(density+.57)));
+  // The sand under the film is as dark as the wet sand beside it. Deeper
+  // water fills with its own light and hides that difference.
+  bool washed=waVolume.z>.5&&curl>.5;
+  if(washed){
+    bed*=mix(.51,1.,smoothstep(.04,.55,depth));
+    opaque=waSoaked(opaque,base,view,smoothstep(-.004,.002,raw));
+  }
   vec3 inside=bed*trans+veil;
   if(curl>.5){
     // At the lip, the straight-ahead background can be tens of metres
@@ -1108,7 +1199,19 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   lit=mix(lit,waSky.rgb*.43+reflection*.48,clamp(rainRim*.26,.0,.41)*shore);
   if(falling>.0){
     vec3 stream=mix(waTone.rgb*(.69+atomized),reflection,.095+.14*veilNoise);
-    vec3 behind=read_waColour(bent,0.).rgb;
+    // A thin film only shifts what stands behind it.
+    vec2 through=clamp(uv+(transpose(waFrame)*(normal-up)).xy*waLens.xy*(.06/max(.2,range)),waClip.zw*.5,vec2(1.)-waClip.zw*.5);
+    if(waDistance(through)<range)through=uv;
+    vec3 behind=read_waColour(through,0.).rgb;
+    // The opaque layer knows no pool. Looking down through a fraying end one
+    // sees its surface, not the dry ground below it.
+    float pool=(waPlume.z-start.y)/min(-.00001,sight.y);
+    float over=step(sight.y,-.00001)*step(range,pool)*step(.0001,waPlume.w)*smoothstep(.0,.04,z-pool);
+    if(over>.0){
+      vec3 mirrored=mix(waTone.rgb*1.1+waSky.rgb*.09,waSkyLight(reflect(view,vec3(.0,1.,.0)),2.),(.4*waFresnel(clamp(-view.y,.0,1.))));
+      behind=mix(behind,mirrored,over);
+      opaque=mix(opaque,mirrored,over);
+    }
     float voidSide=1.-smoothstep(.42,.93,abs(up.y));
     float gauge=mix(.32,.68,voidSide);
     // At grazing angles a stream sees the dark, turbulent underside
@@ -1123,8 +1226,9 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   float foam=0.;
   if(waChart.x>3.2&&masked>.5){
     // Pressed water at a stone glows, the pocket behind it lies in the dark.
-    vec3 glow=waTone.rgb*(1.5+1.5*direct)+waSky.rgb*.05;
-    lit=mix(lit,glow,.4*smoothstep(.004,.04,pile)*(1.-fresnel));
+    // Air in it greys the green: a faint light, not a coloured gel.
+    vec3 glow=waTone.rgb*(1.2+1.1*direct)+waSky.rgb*.12;
+    lit=mix(lit,glow,.27*smoothstep(.004,.05,pile)*(1.-fresnel));
     lit*=1.-.3*smoothstep(.004,.03,-pile);
   }
   if(white>.003&&poolFilm>.5){
@@ -1172,12 +1276,19 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     lit=mix(lit,milky,foam);
   }
   if(falling>.001&&waPlume.w>.001){
-    // The last hand's breadth of the sheet drowns in its own impact.
+    // Every boil throws foam up the foot of the sheet on its own clock. In
+    // between and at the thin ends only a narrow hem hides the contact.
     float climb=at.y-waPlume.z;
-    if(climb<.44){
-      float drowned=1.06-climb*2.6;
+    float along=(p.x-waPlume.x)/waSurge.w-.4375;
+    vec3 far=(vec3(along)-vec3(${boils.map(b=>b.place.toFixed(2)).join(',')}))/vec3(${boils.map(b=>b.reach.toFixed(2)).join(',')});
+    float top=.055+dot(waSurge.xyz,exp(-far*far));
+    float up=climb/top;
+    if(up<2.){
+      float drowned=1.1-.62*up;
       vec4 boil=waBoil(vec2(p.x,p.y-climb),vec2(.0),drowned,lod);
-      float bury=waChart.z*boil.x*(1.-smoothstep(.2,.42,climb));
+      // It ends in the sheet's own strands, never at a level of its own.
+      float reach=up+1.5*(.5-veilNoise)+.8*(.5-boil.w);
+      float bury=waChart.z*boil.x*(1.-smoothstep(.7,1.25,reach));
       lit=mix(lit,waBoilTint(boil,vec3(.0,1.,.0),direct,drowned),bury);
       foam=max(foam,bury);
     }
@@ -1203,14 +1314,23 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
       if(crown>.0)film=mix(film,waRollFilm(materialPoint,white,width),crown);
     }
     if(beach>.0){
-      vec4 raft=waRollPair(p+parcels.xy,p+parcels.zw+vec2(.717,1.212),waWashState.y,white,width);
+      // The running edge gathers the bubbles of the film into a broken lace.
+      float grit=read_waNoise(p*1.7,lod).a;
+      white=max(white,(.18+.5*grit)*beach*waVolume.z*(1.-smoothstep(.002,.008,raw)));
+      // Where a bore overruns the film ahead, two patterns meet in one cell.
+      // Widen the footprint by that compression, or it draws fine lines.
+      vec2 spot=(p-waWashBox.xy)*waWashBox.zw;
+      vec2 reach=vec2(.0,.5/waWashState.x);
+      vec4 along=(read_waBank(waWashUV(spot+reach)+vec2(.0,.5),.0)-read_waBank(waWashUV(spot-reach)+vec2(.0,.5),.0))*(waWashBox.w*waWashState.x);
+      float squeeze=min(24.,max(abs(1.+along.y),abs(1.+along.w)));
+      vec4 raft=waRollPair(p+parcels.xy,p+parcels.zw+vec2(.717,1.212),waWashState.y,white,width*mix(1.,squeeze,smoothstep(2.5,9.,squeeze)));
       if(steep>.0){
         vec2 lip=vec2(p.x,.27*p.y-(at.y-waEye.w));
         raft=mix(raft,waRollFilm(lip,white,width),steep);
       }
       film=mix(film,raft,beach);
     }
-    foam=clamp(waChart.z*film.x*smoothstep(.0,.013,raw),.0,1.);
+    foam=clamp(waChart.z*film.x*smoothstep(.0,mix(.013,.004,beach),raw),.0,1.);
     float faceLight=clamp(.39+.61*dot(normal,waSun.xyz),.0,1.);
     vec3 milk=(waSky.rgb*(.25+.16*film.w)+waLight.xyz*(.13+.61*faceLight)*direct)*film.y;
     vec3 emulsion=waTone.rgb*1.14+vec3(.039,.1,.11)*(.46+film.z);
@@ -1287,7 +1407,13 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     lit=mix(lit,scatter,lipShade*.18);
   }
   float haze=1.-exp(-waAir.w*range);
-  lit=mix(lit,waSky.rgb,haze);
+  vec3 air=waSky.rgb;
+  // Far open sea ends in the foot of the sky it stands against.
+  if(washed&&waSky.w>.0){
+    air=waSkyLight(vec3(view.x,.0,view.z),2.);
+    haze=max(haze,.92*smoothstep(35.,120.,range));
+  }
+  lit=mix(lit,air,haze);
   float rim=1.-smoothstep(.0,.053,max(.0,raw));
   float film=smoothstep(-.001,.008,raw);
   film*=curtainCover;

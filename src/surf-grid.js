@@ -55,6 +55,7 @@ fn sheetVertex(uv0:vec2f,clock:vec4f,control: texture_2d<f32>,rail: texture_2d<f
   var z:f32=s;
   var foam:f32=.0;
   var film:f32=.0;
+  var spent:f32=.0;
   if(abs(scale)<3.6 && b.x>.0){
     let w:f32=b.y*b.y;
     let drop:f32=p.z*${lit(contactDrop-.001)}*b.z*b.z*(1.-smoothstep(.24,.365,b.w));
@@ -77,6 +78,7 @@ fn sheetVertex(uv0:vec2f,clock:vec4f,control: texture_2d<f32>,rail: texture_2d<f
     let shear:f32=crown*(.025*pore+.038*tail)*h*(1.-c.x)*(1.-p.z*b.z);
     y=y+shear;
     film=p.z*b.y;
+    spent=p.z*smoothstep(.04,.3,crush)*(1.-smoothstep(.4,.62,b.w));
     let rim:f32=p.z*p.z*b.y*d.x*(.48+.38*tail+.28*pore);
     let worn:f32=mix(1.,smoothstep(.38,.94,coverage),hit.y);
     foam=clamp(crown+rim+(c.x*worn+c.y)*p.w*.8*b.x,.0,1.);
@@ -111,6 +113,9 @@ fn sheetVertex(uv0:vec2f,clock:vec4f,control: texture_2d<f32>,rail: texture_2d<f
     y=mix(y,fluid.r,coverage);
     foam=mix(clamp(foam,.0,1.),min(1.,fluid.g*.84)*torn,coverage);
   }`:''}
+  // The air of the collapsing pocket leaves as foam. Clear water there
+  // would draw the last of the fold as a dark slit across the white.
+  foam=max(foam,.94*spent);
   // Keep the label continuous when the strip compresses at impact.
   // At maximum collapse the surviving film follows the roller.
   let draining:f32=mix(mt,z-a.w-travel,smoothstep(.04,.49,b.w));

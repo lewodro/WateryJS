@@ -130,7 +130,9 @@ float swInside(vec2 xz){
   float mx=min(q.x,1.-q.x)/swDomain.z;
   float mz=xz.y-swDomain.y;
   float top=(1.-q.y)/swDomain.w;
-  return swSat(min(min(mx/.25,mz/.55),top/.2));
+  // Reflected water leaves the solver at another height than the train alone.
+  // A short hand-over turns that step into a straight bright slope.
+  return swSat(min(min(mx/.25,smoothstep(0.,2.2,mz)),top/.2));
 }
 float swFarEta(vec2 xz){
   vec2 q=vec2((xz.x-swFar.x)*swFar.y,(swFar.w-xz.y)*swFar.z);
@@ -335,13 +337,17 @@ vec3 swGround(vec3 base,vec3 G,vec3 V,vec3 Ng,float fp,float vis){
   vec4 hydraulics=swSmoothFlow(q);
   float above=G.y-hydraulics.x+hydraulics.y;
   float lift=smoothstep(.024,.043,above)*inside;
-  float wetStone=1.-smoothstep(mem.w-.004,mem.w+.01,G.y);
+  // Rock dries in runs and patches, never along one clean contour.
+  // Seen from the side: a ground projection would smear down the flanks.
+  vec2 flank=vec2(G.x+.7*G.z,1.2*G.y+.35*(G.x-G.z));
+  float runs=swDetail(flank*1.3,fp*1.3).b-.5;
+  float wetStone=1.-smoothstep(mem.w-.045,mem.w+.04,G.y+.11*runs);
   float wetIn=mix(mem.y,max(wetStone*.85,mem.y*.4),lift);
   float splash=(1.-smoothstep(swGrid.w+.02,swGrid.w+.5,G.y))*.85;
   float W=mix(splash,wetIn,inside);
   float gloss=mem.z*(1.-.6*lift);
   vec2 groundXZ=vec2(G.x,G.z);
-  vec4 wetDetail=swDetail(groundXZ*1.22,fp*1.22);
+  vec4 wetDetail=swDetail(mix(groundXZ,flank,step(.5,lift))*1.22,fp*1.22);
   W=swSat(W+.16*(wetDetail.b-.5)*W);
   vec3 c=base*mix(vec3(1.),vec3(.42,.415,.41),W);
   // Raised foam edge self-shadows the thin sheet beyond the moving front.
@@ -483,12 +489,40 @@ vec3 swShade(vec2 uv){
     vec3 spec=swSunColor.rgb*swSun.w*swSpecular(N,V,rough)*fr*vis;
     vec3 water=under*(1.-fr)+refl*fr+spec;
     // Foam, carried by the flow.
+    // The foam itself starts a cell behind the edge of the water and left a
+    // dark line there. Let the roller overhang its own foot.
+    vec2 cell=swGrid.x*swDomain.zw;
+    vec2 heel=q-vec2(0.,1.5*cell.y);
+    float heelRise=swSmoothFlow(heel).r-flow.r;
+    float ahead=swSmoothMem(heel).x*inside*smoothstep(.006,.03,heelRise);
+    // The toe spills unevenly along the crest. Its lobes ride with the bore
+    // and change slowly, they are not fixed to the ground it crosses.
+    float lobe=.62*swValue(vec2(xz.x*1.55+3.7,swEye.w*.55))+.38*swValue(vec2(xz.x*4.3+.6*xz.y,swEye.w*.8+9.));
+    float spill=.03+.3*smoothstep(.36,.72,lobe)+.07*swValue(vec2(xz.x*13.,xz.y*5.-swEye.w*3.));
+    vec2 toe=q-vec2(0.,spill*swDomain.w);
+    float rise=swSmoothFlow(toe).r-flow.r;
+    ahead=max(ahead,swSmoothMem(toe).x*inside*smoothstep(.012,.045,rise));
+    F=max(F,ahead);
     if(F>.045){
+      // At the foot of a bore the pattern of the water ahead meets that of
+      // the roller within a cell. Widen the footprint by this compression,
+      // or the squeezed pores alias into a dotted line.
+      vec4 along=(read_swCoord(q+vec2(0.,.5*cell.y),0.)-read_swCoord(q-vec2(0.,.5*cell.y),0.))/swGrid.x;
+      vec4 aside=(read_swCoord(q+vec2(.5*cell.x,0.),0.)-read_swCoord(q-vec2(.5*cell.x,0.),0.))/swGrid.x;
+      float squeeze=min(24.,max(1.,max(max(length(vec2(aside.x,1.+along.y)),length(vec2(aside.z,1.+along.w))),max(length(vec2(1.+aside.x,along.x)),length(vec2(1.+aside.z,along.z))))));
       float froth=F*swWater.y*(1.-.79*smoothstep(.055,.218,flow.y));
       // Include the distance travelled during a short shutter interval
       // in the footprint. A fast sheet carries rafts, not strobing pores.
       float shutter=min(.018,speed*.006);
-      vec4 fa=swBubbles(xz,co,froth,sqrt(fp*fp+shutter*shutter));
+      // Broad gaps that ride with the roller keep it from being one even bar.
+      vec2 wide=vec2(.21,.13);
+      float clump=mix(swDetail((xz+vec2(co.z,co.w))*wide+vec2(.37,.61),fp*.2).b,swDetail((xz+vec2(co.x,co.y))*wide,fp*.2).b,swGrid.y);
+      froth*=mix(1.,.22+1.25*smoothstep(.34,.62,clump),smoothstep(.02,.07,flow.y)*smoothstep(.25,.7,speed));
+      // Small openings and torn lace behind the toe, never at its very edge:
+      // there the foam has to stay on the edge of the water.
+      float tear=.6*swDetail(vec2(xz.x*.9-.3*xz.y,xz.y*.5-swEye.w*.31),fp*.9).b+.4*swDetail(vec2(xz.x*2.1+.5*xz.y,xz.y*1.3-swEye.w*.8),fp*2.1).b;
+      froth*=1.-.7*smoothstep(.01,.06,rise)*(1.-smoothstep(.012,.04,heelRise))*smoothstep(.47,.62,tear+.2*(.5-lobe));
+      vec4 fa=swBubbles(xz,co,froth,sqrt(fp*fp+shutter*shutter)*mix(1.,squeeze,smoothstep(1.7,5.,squeeze)));
       vec3 fl=swFoamLight(N,vis);
       float cover=fa.x*smoothstep(0.,.0018,waterDepth+.0005);
       float volume=.58+.42*smoothstep(.001,.031,flow.y);

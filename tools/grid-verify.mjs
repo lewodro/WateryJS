@@ -173,12 +173,12 @@ async function verifyRunout(renderer,gpuRunout,cpuRunout,metrics){
     let pack=0
     for(let j=0,k=0;j<nz;j++)for(let i=0;i<nx;i++,k++){
       const a=(j+1)*rowStride+4*i,b=(j+1+tile)*rowStride+4*i
-      const d=state.depth[k]
-      const z=sim.bed[k]-sim.level+d-(d<.00033?.018:0)
+      const d=state.drawnDepth[k],dry=Math.max(0,1-d/.003)
+      const z=sim.bed[k]-sim.level+d-.003*dry*dry
       const v=.5*(state.w[k]+state.w[k+nx])
       pack=Math.max(pack,
         Math.abs(fromHalf(raw[a])-z),
-        Math.abs(fromHalf(raw[a+1])-state.foam[k]),
+        Math.abs(fromHalf(raw[a+1])-state.drawnFoam[k]),
         Math.abs(fromHalf(raw[a+2])-state.wet[k]),
         Math.abs(fromHalf(raw[a+3])-v),
         Math.abs(fromHalf(raw[b])-state.offset[2*k]),

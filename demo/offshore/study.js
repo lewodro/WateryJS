@@ -5,11 +5,12 @@
 // hull, the waterline contact, the contact field and the spray; the offshore
 // water pass adds the spectral sea, whitecaps and the Kelvin wedge.
 import * as T from 'three'
-import { createBowWave, createOcean, createOceanSpectrum, createOceanProbes } from '../../src/offshore/index.js'
+import { createBowSplash, createBowWave, createOcean, createOceanSpectrum, createOceanProbes } from '../../src/offshore/index.js'
 import { buildBoat } from './boat.js'
 import { createCameraRig } from './camera.js'
 import { buildScenery } from './scenery.js'
 import { createOffshoreSim, SPEED, TICK } from './sim.js'
+import { displayed } from '../grade.js'
 
 export async function build({ r, scene, camera, params, seed, inputs }) {
   const scale=Math.min(1.4,Math.max(.5,Number(params.get('sea'))||1.115))
@@ -22,7 +23,9 @@ export async function build({ r, scene, camera, params, seed, inputs }) {
     // after half of the ship stays dark.
     look: { sheets: 0, aftFoam: .15, field: { foamLife: 5.5, range: 3 } } })
   const { sea, plan, form, hull, field, flow } = sim
-  const ocean = await createOcean({ renderer: r, sea, field, plan, seed, sprayBudget: sim.spray.budget, deckTop: 6.4, keelDepth: 3.2, wind: sim.windDir, optics: { calm: 1 } })
+  const ocean = await createOcean({ renderer: r, sea, field, plan, seed, sprayBudget: sim.spray.budget, deckTop: 6.4, keelDepth: 3.2, wind: sim.windDir, optics: { calm: 1,
+    // Steel-teal weather with a bright, warm break on the sun's side.
+    horizon: [.31, .47, .545, 5.2], zenith: [.06, .15, .235, .62], sunlight: [1, .84, .62], intensity: .95 } })
 
   // Scene: sky dome, water, boat, distant coast, soft overcast light.
   scene.background = null
@@ -33,8 +36,8 @@ export async function build({ r, scene, camera, params, seed, inputs }) {
   const scenery = buildScenery(seed)
   scene.add(scenery.group)
   const sunDir = new T.Vector3(...ocean.optics.sun).normalize()
-  const hemi = new T.HemisphereLight(new T.Color(0.7, 0.745, 0.79), new T.Color(0.12, 0.15, 0.18), 2.35)
-  const sun = new T.DirectionalLight(new T.Color(...ocean.optics.sunlight), 2.6)
+  const hemi = new T.HemisphereLight(new T.Color(0.56, 0.74, 0.9), new T.Color(0.08, 0.16, 0.2), 2.1)
+  const sun = new T.DirectionalLight(new T.Color(...ocean.optics.sunlight), 3.7)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
   Object.assign(sun.shadow.camera, { left: -27, right: 27, top: 27, bottom: -27, near: 1, far: 220 })
@@ -43,9 +46,11 @@ export async function build({ r, scene, camera, params, seed, inputs }) {
   sun.shadow.normalBias = 0.04
   scene.add(hemi, sun, sun.target)
 
-  // The bow shoulders the sea: one surge and two weaker ones per swell, with
-  // their few drops. They need the settling ticks, so they join before them.
+  // The bow shoulders the sea, higher the harder it plunges, and a real slam
+  // throws one fan of water. Needs the settling ticks, so it joins before them.
   const bow = createBowWave({ sim })
+  const splash = await createBowSplash({ ocean, bow, wind: sim.airflow, flow })
+  scene.add(splash.object)
 
   const rig = createCameraRig({ length: plan.length })
   sim.onTick(kind => {
@@ -99,11 +104,13 @@ export async function build({ r, scene, camera, params, seed, inputs }) {
     bow.update(t, ahead, drift)
     ocean.uploadField({skipUnchanged:true, ahead:drift})
     ocean.uploadSpray(sim.spray, ahead)
+    splash.update(t, camera, r.domElement.height)
     const centre = hull.point(hull.centre[0], 0, 0, pw)
     sun.target.position.set(centre[0], 0, centre[2])
     sun.position.set(centre[0] + sunDir.x * 90, sunDir.y * 90, centre[2] + sunDir.z * 90)
     forward.set(0, 0, -1).transformDirection(camera.matrixWorld)
-    scene.fog.color.setRGB(...ocean.horizonColour(forward.x, forward.z))
+    const haze = ocean.horizonColour(forward.x, forward.z)
+    scene.fog.color.setRGB(...r.isWebGPURenderer ? haze : displayed(haze, r.toneMappingExposure))
     r.render(scene, camera)
   }
 
@@ -133,7 +140,7 @@ export async function build({ r, scene, camera, params, seed, inputs }) {
     },
     resize() {},
     dispose() {
-      ocean.dispose(); boat.dispose(); scenery.dispose(); bow.dispose()
+      ocean.dispose(); boat.dispose(); scenery.dispose(); bow.dispose(); splash.dispose()
       sun.shadow.dispose()
       scene.remove(hemi, sun, sun.target, boat.group, boat.wire, boat.block, scenery.group)
       scene.fog = null

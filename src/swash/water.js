@@ -122,7 +122,8 @@ export async function createSwashWater({ renderer, swash, offshore, stones = [],
       transfer(coordMap, scratch.coord)
     }
     // The offshore image follows the solver clock, which feeds the same train.
-    transfer(farMap, offshore.update(clock))
+    // The drawn cells lag by their two low passes. Meet them at the edge.
+    transfer(farMap, offshore.update(clock - 2 * (swash.glide ?? 0)))
     uploads++
   }
 

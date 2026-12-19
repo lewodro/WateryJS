@@ -1,5 +1,7 @@
 import * as T from 'three'
 import { setPlay } from './dock.js'
+import { grade } from './grade.js'
+import { createPacer } from './pace.js'
 
 const params = new URLSearchParams(location.search)
 const fixed = params.has('frame')
@@ -25,7 +27,7 @@ async function renderer() {
 
 export async function open(build,{label,views}) {
   const r = await renderer()
-  r.toneMapping = T.ACESFilmicToneMapping
+  await grade(r)
   r.toneMappingExposure = 1.1
   r.shadowMap.enabled = true
   r.shadowMap.type = T.PCFShadowMap
@@ -35,8 +37,8 @@ export async function open(build,{label,views}) {
   let view = Object.hasOwn(views, params.get('view')) ? params.get('view') : Object.keys(views)[0]
   let playing = !fixed && !matchMedia('(prefers-reduced-motion: reduce)').matches
   let time = Math.max(0,Number(params.get('frame'))||0), previous = 0, last = null, dirty = false, request = 0, lab, drawing = false
-  let due = 0, transport
-  const step = 1000 / (params.get('fps') === '30' ? 30 : 60)
+  let transport
+  const pacer = createPacer(params.get('fps') === '30' ? 30 : 60)
   document.body.prepend(r.domElement)
   function resize() {
     const dpr = Math.min(1.5, Math.max(.5, Number(params.get('dpr')) || devicePixelRatio), Math.sqrt(2380000 / Math.max(1, innerWidth * innerHeight)))
@@ -61,8 +63,7 @@ export async function open(build,{label,views}) {
   function update(now) {
     request = 0
     if (document.hidden) return
-    if (last == null || now >= due-.25) {
-      due = last == null || now-due>step ? now+step : due+step
+    if (pacer.due(now) || last == null) {
       const dt = last == null ? 0 : Math.min(.09,(now-last)/1000)
       last = now
       dirty = false

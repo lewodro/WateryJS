@@ -34,8 +34,8 @@ export async function build({r,scene,camera,params,seed,inputs}){
     // Rays that leave the mirrored picture end here. Those off the back of a
     // crest point at or below the horizon, see seaward(). The steep ones meet
     // the canopy.
-    sun:site.sun,sunlight:[1,.93,.79],horizon:[...shade],zenith:[.045,.1,.13],
-    density:2.1,tint:[.112,.106,.056],haze:.006,caustics:1,directShare:.7,
+    sun:site.sun,sunlight:[1,.88,.64],horizon:[...shade],zenith:[.045,.1,.13],
+    density:2.1,tint:[.086,.118,.058],haze:.006,caustics:1,directShare:.7,
     waves,surfaceSpeed:.62,causticSpeed:.24,shoreFoam:.22,runup:.4,sediment:.4,
     debug:params.get('debug')??'final'})
   const level=createLevel({water,site,waves})

@@ -14,7 +14,7 @@ import { selfWaveShader } from './craft.js'
 import { ringPhase } from './wake.js'
 
 export const waterUniforms = ['uCamPos', 'uCamFwd', 'uCamRight', 'uCamUp', 'uProj', 'uSunDir', 'uSunCol', 'uSkyZen', 'uSkyHor',
-  'uFog', 'uAbsorb', 'uScatter', 'uAmbient', 'uBoatA', 'uBoatB', 'uBoatC', 'uBoat', 'uFoam', 'uLand']
+  'uFog', 'uAbsorb', 'uScatter', 'uAmbient', 'uBoatA', 'uBoatB', 'uBoatC', 'uBoat', 'uDrive', 'uFoam', 'uLand']
 export const waterTextures = { tColour: 'rt', tDepth: 'depth', tMirror: 'rt', tFoam: 'map', tLand: 'map', tGrain: 'map' }
 
 /** Sky radiance shared with the host's dome (same constants as the shader). */
@@ -30,18 +30,75 @@ export function skyRadiance(d, sky, out = [0, 0, 0]) {
   return out
 }
 
-function localFunctions(hull) {
+// Water around the stern of a calm wake, metres in the boat frame. `d` runs aft
+// from the transom. uDrive = engine load, motor angle, track curvature (1/m)
+// and slip; uBoat.z is a slow pulse of the propeller water. One function
+// serves the mesh and the pixel slopes, so the paint sits on real relief.
+const sternWater = hull => `
+// The wake lies on the track the hull has run, so it bends with a turn.
+float trackBend(float d) {
+  float e = clamp(d, 0.0, 6.0);
+  return -uDrive.w * e - 0.5 * uDrive.z * e * e;
+}
+// Where the water peeled off the chine lies: at the skin up to the transom,
+// then out into the shoulder.
+float peelLine(float d) {
+  return 0.63 + 0.31 * max(d, 0.0) + 0.19 * smoothstep(0.0, 1.6, d);
+}
+// Load of the outer side in a hard turn.
+float outerSide(float x) {
+  return 1.0 + 0.75 * clamp(x * 2.0, -1.0, 1.0) * clamp(1.3 * uDrive.z * uBoat.x, -1.0, 1.0);
+}
+// Crest of the V that the motor leg cuts; p is (across, behind the transom).
+float legCrest(vec2 p) {
+  float a = p.y - 0.10;
+  float b = abs(p.x + 0.04 * sin(uDrive.y));
+  float off = (b - 0.045 - 0.44 * max(a, 0.0)) / (0.075 + 0.07 * max(a, 0.0));
+  return exp(-off * off) * smoothstep(-0.11, 0.0, a) * exp(-max(a, 0.0) / 0.27);
+}
+// Distance from the middle of the boil in units of its size.
+float boilReach(vec2 p) {
+  float at = 0.62 + 0.38 * smoothstep(1.0, 5.0, uBoat.x);
+  float bx = (p.x + sin(uDrive.y) * at - trackBend(at)) / 0.40;
+  float bz = (p.y - at) / 0.50;
+  return length(vec2(bx, bz));
+}
+float sternRelief(vec3 q, vec2 P) {
+  float d = q.z - ${hull.half.toFixed(4)};
+  if (d < -1.8 || d > 4.5 || abs(q.x) > 3.0) {
+    return 0.0;
+  }
+  float run = smoothstep(0.8, 4.6, uBoat.x);
+  float push = smoothstep(0.02, 0.6, uDrive.x);
+  float x = q.x - trackBend(d);
+  float ax = abs(x);
+  float lump = valueNoise(P * 2.7);
+  // The hull leaves a short hollow that closes again behind it.
+  float h = -0.065 * run * smoothstep(-0.9, -0.2, d) * (1.0 - smoothstep(0.10, 0.85, d)) * (1.0 - smoothstep(0.40, 0.68, ax));
+  float lipOff = (ax - peelLine(d) - 0.03) / (0.085 + 0.05 * max(d, 0.0));
+  h = h + 0.062 * run * outerSide(x) * (0.55 + 0.9 * lump) * exp(-lipOff * lipOff) * smoothstep(-1.3, -0.1, d) * (1.0 - smoothstep(0.5, 3.4, d));
+  h = h + 0.115 * run * (0.7 + 0.6 * uBoat.z) * legCrest(vec2(q.x, d));
+  float reach = boilReach(vec2(q.x, d));
+  h = h + 0.15 * push * (0.45 + 0.55 * run) * (0.75 + 0.5 * uBoat.z) * (0.72 + 0.56 * lump) * exp(-reach * reach);
+  h = h + 0.045 * push * run * (0.4 + 1.2 * lump) * exp(-9.0 * ax * ax) * smoothstep(0.9, 1.6, d) * (1.0 - smoothstep(1.8, 4.2, d));
+  // At rest only rings walk away from the leg.
+  float still = length(vec2(q.x, d - 0.16));
+  h = h + 0.0045 * (1.0 - smoothstep(0.4, 1.5, uBoat.x)) * cos(17.0 * still - 4.2 * uCamPos.w) * exp(-2.4 * still) * smoothstep(0.03, 0.16, still);
+  return h;
+}
+`
+function localFunctions(hull, calm) {
   return hull.shader() + selfWaveShader(hull) + `
 vec3 toBoat(vec3 p) {
   vec4 q = vec4(p.x, p.y, p.z, 1.0);
   return vec3(dot(uBoatA, q), dot(uBoatB, q), dot(uBoatC, q));
 }
-float selfAt(vec2 p) {
+${calm?sternWater(hull):''}float selfAt(vec2 p) {
   vec3 b = toBoat(vec3(p.x, 0.0, p.y));
   float s = -b.z;
   float width = hullBreadth(clamp(s,-${(0.5*hull.length-.001).toFixed(4)},${(0.5*hull.length-.001).toFixed(4)}));
   float xo = abs(b.x) - width * smoothstep(-${(0.5*hull.length+1.6).toFixed(4)},-${(0.5*hull.length).toFixed(4)},s);
-  return selfWave(s, xo, uBoat.y);
+  return selfWave(s, xo, uBoat.y)${calm?' + sternRelief(b, p)':''};
 }
 `
 }
@@ -49,7 +106,7 @@ float selfAt(vec2 p) {
 // Carry the height and slope from a single evaluation of the wake on
 // each grid vertex. No full-screen walk along the 96 historical samples.
 export function skiffShape({waves,hull,trail,interval,life,calm=false}) {
-  const source = noiseCode + waves.geometryShader() + localFunctions(hull) + `
+  const source = noiseCode + waves.geometryShader() + localFunctions(hull, calm) + `
 const int TRAIL = ${trail};
 const float TRAIL_DT = ${interval.toFixed(4)};
 const float TRAIL_LIFE = ${life.toFixed(4)};
@@ -104,18 +161,19 @@ vec4 liftGrid(vec3 vertex) {
 
   float attached = selfAt(P);
   float heel = smoothstep(1.3,2.4,q.z) * (1.0 - smoothstep(3.0,7.0,q.z));
-  float xoff = abs(q.x) - ${calm?'.80 - .37':'.73 - .32'} * (q.z - 1.9);
+  float side = ${calm?`q.x - trackBend(q.z - ${hull.half.toFixed(4)})`:'q.x'};
+  float xoff = abs(side) - ${calm?'.80 - .37':'.73 - .32'} * (q.z - 1.9);
   float shoulder = exp(-${calm?'4.3':'7.3'}*xoff*xoff);
-  float centre = exp(-1.4*q.x*q.x);
+  float centre = exp(-1.4*side*side);
   float motor = smoothstep(1.3,5.4,uBoat.x) * heel;
   float rumble = valueNoise(P*3.4+vec2(.21,-1.23)*t);
   lift = lift + motor*(.081*shoulder-.034*centre+${calm?'.026':'.052'}*(rumble-.5)*(centre+shoulder));
-  float dhdx = -.081*${calm?'8.6':'14.6'}*xoff*shoulder*sign(q.x)+.034*2.8*q.x*centre;
+  float dhdx = -.081*${calm?'8.6':'14.6'}*xoff*shoulder*sign(side)+.034*2.8*side*centre;
   ringG = ringG + motor*dhdx*vec2(uBoatA.x,uBoatA.z);
   return vec4(level+lift+attached,ringG.x,ringG.y,broken);
 }
 `
-  return { uniforms: ['uCamPos','uGrid','uBoatA','uBoatB','uBoatC','uBoat'], textures: {tTrail:'fetch'}, entry:'liftGrid', source }
+  return { uniforms: ['uCamPos','uGrid','uBoatA','uBoatB','uBoatC','uBoat','uDrive'], textures: {tTrail:'fetch'}, entry:'liftGrid', source }
 }
 
 // Torn foam. Averaging the grain along the flow turns it into long streaks:
@@ -124,7 +182,7 @@ vec4 liftGrid(vec3 vertex) {
 // so an opening travels and lengthens instead of scrolling through the band.
 // The side that advances gets a hard torn lip, the inner side runs out softly.
 const calmFoam = `
-    vec2 across = vec2(uBoatA.x,uBoatA.z) * clamp(q.x*2.2,-1.0,1.0);
+    vec2 across = vec2(uBoatA.x,uBoatA.z) * clamp(wx*2.2,-1.0,1.0);
     float age = min(sternDist/max(uBoat.x,1.5),2.6);
     vec2 reachOut = across * (.36*uFoam.w);
     vec2 uvIn = fuv-reachOut;
@@ -132,8 +190,8 @@ const calmFoam = `
     float inner = texMap(tFoam,uvIn).x;
     float outer = texMap(tFoam,uvOut).x;
     float edge = 1.7*(inner-outer)/(inner+outer+.06);
-    float rim = (abs(q.x)-.65-.31*sternDist)/(.24+.10*sternDist);
-    edge = clamp(mix(edge,rim,young),-1.0,1.0)*smoothstep(.2,.6,abs(q.x));
+    float rim = (abs(wx)-line)/(.55*band+.03);
+    edge = clamp(mix(edge,rim,young),-1.0,1.0)*smoothstep(.2,.6,abs(wx));
     float lead = smoothstep(.0,.75,edge);
     vec2 flow = normalize(vec2(uBoatC.x,uBoatC.z)+across*(.3+.55*lead))*(.10+.075*age)*.42;
     float tearMip = max(1.3, log2(max(.01,135.0*fp)));
@@ -154,8 +212,46 @@ const calmFoam = `
     grad = grad + (vec2(b.x,b.y)-.5)*(.16*air+.12*fill);
     variance = variance + .013*air+.005*cover;
 `
+// Where the near foam lies. It starts at the skin on the after half of the hull
+// and runs out into the shoulder, so no patch floats beside the boat.
+const calmNear = hull => `  float d = q.z-${hull.half.toFixed(4)};
+  float wx = q.x-trackBend(d);
+  float load = outerSide(wx);
+  float line = peelLine(d);
+  float band = .07+.24*smoothstep(-.7,.9,d)+.13*max(d,0.0);
+  float sternDist = max(0.0,q.z-1.6);
+  float skin = .8*nearEdge+.035;
+  float rail = (1.0-smoothstep(.0,.07+.10*speed,abs(abs(q.x)-skin)))*smoothstep(-1.68,-.2,q.z)*(1.0-smoothstep(1.5,2.15,q.z));
+  float jet = 1.0-smoothstep(.02,band*(.6+.4*load),abs(abs(wx)-line));
+  float young = jet*load*smoothstep(-1.1,.0,d)*(1.0-smoothstep(2.0,6.0,d));
+`
+// Motor water: the V cut by the leg, the boil where the propeller stream
+// surfaces, and one uneven tongue running aft from it. The outline noise lies
+// in the world, so the tongue streams away from the boat and never splits.
+const calmMotor = `  float boil = 0.0;
+  float lip = 0.0;
+  if (abs(wx) < 2.2 && d > -0.6 && d < 5.2) {
+    float push = smoothstep(.02,.6,uDrive.x)*uBoat.w;
+    float reach = boilReach(vec2(q.x,d));
+    float wander = valueNoise(P*1.15+3.7)-.5;
+    float fray = valueNoise(P*3.1)-.5+1.1*(chopTex.z-.5);
+    float aft = (d-.75)/(2.1+.9*speed+1.3*wander);
+    float wide = (.30+.10*speed)*(1.0-.55*aft)+.26*fray;
+    float tongue = (1.0-smoothstep(.1,max(.16,wide),abs(wx+.42*wander*smoothstep(.1,.7,aft)+sin(uDrive.y)*.7)))*smoothstep(-.1,.12,aft)*(1.0-smoothstep(.45,1.0,aft));
+    float crown = smoothstep(.30,.72,exp(-.8*reach*reach)+.5*fray)*smoothstep(.06,.3,exp(-.8*reach*reach))*(.6+.8*uBoat.z);
+    float cut = legCrest(vec2(q.x,d))*speed*uBoat.w;
+    float ring = length(vec2(q.x,d-.16))-.17;
+    float rest = (1.0-speed)*uBoat.w*exp(-ring*ring*110.0);
+    boil = push*exp(-.55*reach*reach);
+    air = clamp(air+.95*boil+.8*push*speed*tongue+.6*rest+.5*cut,0.0,1.0);
+    mass = mass+min(1.0,1.7*push)*(1.35*crown*(.55+.45*speed)+1.05*speed*tongue)+2.8*cut*(.6+.8*swellTex.z)+.95*rest;
+    // Glassy water where the hull has just left it.
+    float glass = speed*smoothstep(-.1,.05,d)*(1.0-smoothstep(.25,.75,d))*(1.0-smoothstep(.35,.62,abs(q.x)));
+    mass = mass*(1.0-.9*glass*(1.0-min(1.0,2.0*cut)));
+  }
+`
 export function waterSource({waves,hull,calm=false}) {
-  return noiseCode + waves.shader() + localFunctions(hull) + `
+  return noiseCode + waves.shader() + localFunctions(hull, calm) + `
 vec3 skyColour(vec3 d) {
   float h = max(d.y, 0.0);
   vec3 up = mix(uSkyHor.rgb, uSkyZen.rgb, pow(h, 0.55));
@@ -207,10 +303,13 @@ ${calm?`  // Waves below a hand's breadth cross into a plaid on the sun path. Fi
   grad = grad + ringG;
 
   // The hull's own wave system: bow pressure crest, side trough, stern hollow.
-  if (uBoat.y > 0.0005 && uBoat.w > 0.5 && length(q) < 12.0) {
-    float ex = 0.07;
-    float hx = selfAt(P + vec2(ex, 0.0)) - selfAt(P - vec2(ex, 0.0));
-    float hz = selfAt(P + vec2(0.0, ex)) - selfAt(P - vec2(0.0, ex));
+  if (${calm?'':'uBoat.y > 0.0005 && '}uBoat.w > 0.5 && length(q) < ${calm?'7.5':'12.0'}) {
+    float ex = ${calm?'0.045':'0.07'};
+${calm?`    // Three samples, centred on the triangle they span.
+    float h0 = selfAt(P - vec2(ex, ex) * 0.667);
+    float hx = selfAt(P + vec2(1.333, -0.667) * ex) - h0;
+    float hz = selfAt(P + vec2(-0.667, 1.333) * ex) - h0;`:`    float hx = selfAt(P + vec2(ex, 0.0)) - selfAt(P - vec2(ex, 0.0));
+    float hz = selfAt(P + vec2(0.0, ex)) - selfAt(P - vec2(0.0, ex));`}
     grad = grad + vec2(hx, hz) / (2.0 * ex);
   }
 
@@ -244,26 +343,15 @@ ${calm?`  // Waves below a hand's breadth cross into a plaid on the sun path. Fi
   float speed = smoothstep(.7,4.9,uBoat.x);
   float nearEdge = max(0.0,hullBreadth(-q.z));
   float beside = abs(q.x) - nearEdge;
-  float rail = (1.0-smoothstep(.0,.24 + .33*speed,abs(beside))) * smoothstep(-1.68,-.58,q.z)*(1.0-smoothstep(1.8,2.25,q.z));
+${calm?calmNear(hull):`  float rail = (1.0-smoothstep(.0,.24 + .33*speed,abs(beside))) * smoothstep(-1.68,-.58,q.z)*(1.0-smoothstep(1.8,2.25,q.z));
   float sternDist = max(0.0,q.z-1.6);
-  float jet = 1.0-smoothstep(.02,${calm?'.31+.11':'.24+.083'}*sternDist,abs(abs(q.x)-.65-${calm?'.31':'.271'}*sternDist));
+  float jet = 1.0-smoothstep(.02,.24+.083*sternDist,abs(abs(q.x)-.65-.271*sternDist));
   float young = jet*smoothstep(1.38,2.5,q.z)*(1.0-smoothstep(2.6,6.6,q.z));
-  float attached = (rail * .68 + young*1.07) * speed * uBoat.w;
+`}  float attached = (rail * .68 + young*1.07) * speed * uBoat.w;
   float crush = smoothstep(.19,.74,wakeData.z)*smoothstep(.043,.212,length(ringG));
   mass = mass + attached * (.35+.47*swellTex.z)+.18*crush;
   air = clamp(air + attached * .36, 0.0,1.0);
-${calm?`  // One pale tongue of motor water about 0.6 boat lengths long. It parts into
-  // a long and a short prong.
-  float tongue = (q.z-1.75)/(${(.6*hull.length).toFixed(3)}*(.88+.3*valueNoise(vec2(t*1.4,6.3))));
-  float part = smoothstep(.3,.85,tongue);
-  float sway = q.x+.2*(eddyTex.z-.5);
-  float prongA = (1.0-smoothstep(.0,.27-.08*part,abs(sway-.25*part)))*(1.0-smoothstep(.6,1.15,tongue));
-  float prongB = (1.0-smoothstep(.0,.27-.1*part,abs(sway+.24*part)))*(1.0-smoothstep(.5,.95,tongue));
-  float lick = max(prongA,prongB)*smoothstep(-.02,.08,tongue)*speed*uBoat.w;
-  air = clamp(air+.8*lick,0.0,1.0);
-  mass = mass+1.15*lick;
-  float lip = 0.0;
-`:''}  float cover = 0.0;
+${calm?calmMotor:''}  float cover = 0.0;
   float bub = 0.0;
   float tone = 1.0;
   if (mass > .001 || air > .001) {
@@ -302,11 +390,14 @@ ${calm?calmFoam:`    vec2 od = vec2(fm.z,fm.w) * 2.0 - 1.0;
   float fres = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
   vec3 Rv = reflect(-V, N);
   vec3 refl = skyColour(vec3(Rv.x, abs(Rv.y), Rv.z));
-  vec2 nh = vec2(N.x, N.z);
+${calm?`  // The finest ripples cut a mirrored dark hull into flakes. They blur it
+  // instead; broken water behind the stern hardly mirrors at all.
+  vec2 nh = -(grad-.8*capillary*(.54+.47*gain));
+`:'  vec2 nh = vec2(N.x, N.z);'}
   vec2 mshift = vec2(dot(nh, vec2(uCamRight.x, uCamRight.z)), -dot(nh, vec2(uCamFwd.x, uCamFwd.z))) * (0.22 / (1.0 + 0.03 * dist));
   vec2 mc = clamp(vec2(coord.x, 1.0 - coord.y) + mshift, vec2(0.002, 0.002), vec2(0.998, 0.998));
   vec3 mirror = texRT(tMirror, mc).rgb;
-  refl = mix(refl,mirror,uSkyZen.w);
+  refl = mix(refl,mirror,uSkyZen.w${calm?'*(1.0-.75*min(1.0,boil+.6*bub))':''});
   refl = refl * mix(.76,1.0,smoothstep(.08,.38,NdV));
   vec3 Hh = normalize(L + V);
   float NdH = max(dot(N, Hh), 0.0);
@@ -391,6 +482,11 @@ ${calm?`  // A wider, quieter sun path: the finest ripples spread the lobe inste
   water = water*(1.0-.52*proximity*(1.0-smoothstep(1.42,3.8,abs(q.z))));
   vec3 aerated = mix(vec3(.25,.55,.44),vec3(.69,.86,.78),.32*bub)*lit*.34;
   water = mix(water, aerated, bub * .36);
+${calm?`  // The boil glows pale green from below; hull and leg darken the water they touch.
+  water = mix(water, vec3(.34,.60,.49)*lit*.40, .62*boil);
+  float touch = max(smoothstep(-.16,.0,hullInside(q)),1.0-smoothstep(.02,.12,length(vec2(max(abs(q.x)-.03,0.0),max(abs(d-.16)-.05,0.0)))))*uBoat.w;
+  water = water*(1.0-.45*touch);
+  refl = refl*(1.0-.4*touch);`:''}
 
   vec3 col = mix(water, refl, fres);
   col = col + uSunCol.rgb * (spec * visS * .63 * (1.0 - cover) * (1.0-.84*bub));

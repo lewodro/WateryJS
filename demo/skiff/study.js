@@ -11,9 +11,9 @@ import { createSimulation } from './sim.js'
 // Low hazy sun ahead and to the right: a long sun path across the lake.
 const sun = new T.Vector3(.13,.239,-.96).normalize()
 export const sky = {
-  sun: sun.toArray(), sunColour: [1, .968, .915], intensity: 3.7, glow: 1.36,
-  zenith: [.105, .154, .199], horizon: [.46,.535,.578], ambient: [.23,.254,.268], foamAmbient: 1.18,
-  fog: [.35,.425,.465], density: .0047
+  sun: sun.toArray(), sunColour: [1, .85, .62], intensity: 4.1, glow: 1.5,
+  zenith: [.062, .15, .29], horizon: [.35,.53,.70], ambient: [.19,.25,.31], foamAmbient: 1.18,
+  fog: [.275,.42,.56], density: .0047
 }
 // Emerald-olive fresh water: strong red and strong blue (dissolved organics)
 // absorption per metre, a weak green-biased scattering for the deep channel.
@@ -33,7 +33,7 @@ function skyDome() {
   dome.name = 'Skiff sky'
   dome.renderOrder = -10
   dome.frustumCulled = false
-  const disc = new T.Mesh(new T.CircleGeometry(2.6, 32), new T.MeshBasicMaterial({ color: new T.Color(26, 24, 21), fog: false, depthWrite: false }))
+  const disc = new T.Mesh(new T.CircleGeometry(2.6, 32), new T.MeshBasicMaterial({ color: new T.Color(26, 22, 16), fog: false, depthWrite: false }))
   disc.position.copy(sun).multiplyScalar(455)
   disc.lookAt(0, 0, 0)
   disc.renderOrder = -9
@@ -61,7 +61,7 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
   light.shadow.bias = -0.0004
   light.shadow.normalBias = 0.03
   scene.add(light, light.target)
-  scene.add(new T.HemisphereLight(new T.Color(0.56, 0.62, 0.67), new T.Color(0.24, 0.235, 0.22), 1.05))
+  scene.add(new T.HemisphereLight(new T.Color(0.46, 0.62, 0.8), new T.Color(0.25, 0.24, 0.17), 1.05))
   const boat = buildBoat(hull)
   scene.add(boat.group)
 
@@ -112,7 +112,7 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
     rig.place(camera, view, pointer, camera.aspect, shown.rig)
     dome.position.copy(camera.position)
     spray.update(t, camera, r.getDrawingBufferSize(buffer).height)
-    water.boat(boat.frame, Math.hypot(c.u, c.v))
+    water.boat(boat.frame, Math.hypot(c.u, c.v), { load: Math.abs(c.thrust) / 1500, motor: b.motor, yaw: c.r, slip: c.v })
     water.render(scene, camera, t, spray.object)
   }
   function reset() { voyage.reset(); spray.clear(); helm.state.keysAfter = Infinity }

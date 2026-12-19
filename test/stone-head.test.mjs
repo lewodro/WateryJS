@@ -76,3 +76,30 @@ test('Rapids carry the cushion in the height that floaters query', () => {
   assert.ok(lift(0, -.38) > .02 && lift(0, .4) < -.01)
   assert.ok(Math.abs(lift(0, -1.8)) < 1e-6)
 })
+
+test('A slope limit spreads a step and keeps the gentle cushion', () => {
+  const field = stream(.5), obstacles = [circle(-.17, 0, .15), circle(.17, .12, .15)]
+  const bank = shoreField({ minX: -1, maxX: 1, minZ: -1, maxZ: 1, width: 100, height: 100, bed: () => -.4, obstacles })
+  const raw = stoneHead({ field, bank, obstacles }), soft = stoneHead({ field, bank, obstacles, steep: .05 })
+  assert.ok(raw.slope > .09 && soft.slope < .07, [raw.slope, soft.slope].join())
+  assert.ok(soft.peak > .6 * raw.peak)
+  assert.throws(() => stoneHead({ field, bank, obstacles, steep: 0 }), RangeError)
+})
+
+test('Rapids do not pile up a dome between a stone and the bank', () => {
+  // The stream slows ahead of a stone while the bed climbs to a bank beside it.
+  const field = currentMap({ minX: -2, maxX: 2, minZ: -3, maxZ: 3, width: 96, height: 144,
+    sample(x, z, v) { v.z = Math.abs(x) < .4 && z > -.5 && z < .3 ? .1 : 2; v.foam = .5 } })
+  const bed = x => Math.max(-.35, -.35 + .6 * Math.max(0, -x - .3))
+  const sheet = createRapids({ field, bed, width: 3, columns: 110, rows: 190, skirt: 0, obstacles: [circle(0, 0, .4)], calm: .85, bow: 1.1 })
+  let top = 0, steep = 0
+  for (let x = -.6; x <= .6; x += .04) for (let z = -1.2; z < -.42; z += .04) {
+    if (Math.hypot(x, z) < .42) continue
+    const mean = (x, z) => { let s = 0; for (let i = 0; i < 12; i++) s += sheet.columnAt(x, 0, z, i * .37).height; return s / 12 }
+    const h = mean(x, z)
+    top = Math.max(top, h); steep = Math.max(steep, Math.abs(mean(x, z + .04) - h) / .04)
+  }
+  assert.ok(top > .03 && top < .1, top)
+  assert.ok(steep < .6, steep)
+  sheet.dispose()
+})

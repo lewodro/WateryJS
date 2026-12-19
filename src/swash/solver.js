@@ -82,16 +82,30 @@ export function displayFraction(t, rate, origin, warmTicks, tick) {
   return Math.round(65535 * Math.max(0, Math.min(1, f))) / 65535
 }
 
+// Speed of the material on top of a bore. The front overruns the water ahead
+// of it, so its foam rides along at the speed of the jump (volume flux over
+// height). Advected with the water below, the old pattern ahead would be
+// squeezed through the steep face within a frame or two and boil there.
+export function rollerSpeed(jump, flux, behind, ahead, own) {
+  const ramp = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u) }
+  const sign = jump < 0 ? -1 : 1
+  const share = ramp(.012, .04, jump * sign) * ramp(.12, .45, sign * (behind - ahead))
+  if (!(share > 0)) return own
+  // Never slower than the water behind, which the incoming backwash may hold.
+  const least = sign * behind, c = Math.max(least, Math.min(least + 1.4 * sign * (behind - ahead), flux / jump * sign))
+  return own + (c * sign - own) * share
+}
+
 // Bed sampling, parameters and time discretisation for both solvers.
 export function swashDomain({ beach, waves, minX = -4.2, maxX = 4.2, minZ = -4.3, maxZ = 3.85, cell = .07,
   rate = 120, warm = 9, friction = .0042, laminar = 6e-6, infiltration = .0023, drying = 18,
-  foamLife = 6, strandLife = 5.5, breaking = 1.1, stir = .5, vmax = 3.6 } = {}) {
+  foamLife = 6, strandLife = 5.5, breaking = 1.1, stir = .5, vmax = 3.6, roller = .5, glide = .75 * cell } = {}) {
   if (!beach || typeof beach.coarse !== 'function' || !waves || typeof waves.elevation !== 'function' || typeof waves.foam !== 'function')
     throw new TypeError('Expected a beach and a wave train')
-  if (![minX, maxX, minZ, maxZ, cell, rate, warm, friction, laminar, infiltration, drying, foamLife, strandLife, breaking, stir, vmax, beach.level].every(Number.isFinite) ||
+  if (![minX, maxX, minZ, maxZ, cell, rate, warm, friction, laminar, infiltration, drying, foamLife, strandLife, breaking, stir, vmax, roller, glide, beach.level].every(Number.isFinite) ||
       minX >= maxX || minZ >= maxZ || cell <= 0 || rate < 30 || warm < 0 || drying <= 0 ||
       rate > 10000 || Math.round(warm * rate) > maxReplay || friction < 0 || laminar < 0 || infiltration < 0 ||
-      foamLife <= 0 || strandLife <= 0 || breaking < 0 || stir < 0 || vmax <= 0)
+      foamLife <= 0 || strandLife <= 0 || breaking < 0 || stir < 0 || vmax <= 0 || roller < 0 || roller > 4 || glide < 0)
     throw new RangeError('Invalid swash domain')
   const level = beach.level
   const nx = Math.round((maxX - minX) / cell), nz = Math.round((maxZ - minZ) / cell)
@@ -177,7 +191,8 @@ export function swashDomain({ beach, waves, minX = -4.2, maxX = 4.2, minZ = -4.3
   }
 
   return {nx, nz, n, N1, minX, maxX, minZ, maxZ, cell, level, waves, rate, warm, warmTicks, period, chartStride,
-    dt, inv, friction, laminar, foamLife, strandLife, vmax, breaking, stir, cx, b, sand, sink, near, life, damp, shore, measure}
+    dt, inv, friction, laminar, foamLife, strandLife, vmax, breaking, stir, roller, glide, settle: glide > 0 ? 1 - Math.exp(-dt / glide) : 1,
+    cx, b, sand, sink, near, life, damp, shore, measure}
 }
 
 // A synchronous CPU solver is still available for immediate gameplay
@@ -208,13 +223,14 @@ export function createSwash(options) {
 // A shore can reuse one bed survey for GPU rendering and CPU probes.
 export function swashFromDomain(domain) {
   const {nx, nz, n, N1, minX, maxX, minZ, maxZ, cell, level, waves, rate, warm, warmTicks, period, chartStride,
-    dt, inv, friction, laminar, foamLife, strandLife, vmax, breaking, stir, cx, b, sand, sink, near, life, damp, shore} = domain
+    dt, inv, friction, laminar, foamLife, strandLife, vmax, breaking, stir, roller, glide, settle, cx, b, sand, sink, near, life, damp, shore} = domain
   let h = F64(n), u = F64(N1 * nz), w = F64(nx * (nz + 1)), uN = F64(N1 * nz), wN = F64(nx * (nz + 1))
   const hu = F64(N1 * nz), hw = F64(nx * (nz + 1)), scale = F64(n), inflow = F64(nx)
   let foam = F64(n), foamN = F64(n)
   let D = F32(2 * n), DN = F32(2 * n), B = F32(2 * n), BN = F32(2 * n)
   const wet = F32(n), sheen = F32(n), crest = F32(n), age = F32(n)
-  const previousDepth = F32(n)
+  // The picture follows the cells with a short lag, see ease().
+  let view = F32(4 * n), viewN = F32(4 * n)
   let fraction = 1
   let tick = 0, steps = 0, snapshot = null, origin = 0
 
@@ -227,8 +243,22 @@ export function swashFromDomain(domain) {
       sheen[k] = 0
       age[k] = h[k] > 0 ? 0 : 600
       crest[k] = b[k] + h[k]
+      view[4 * k] = view[4 * k + 1] = h[k]
+      view[4 * k + 2] = view[4 * k + 3] = 0
     }
+    viewN.set(view)
     u.fill(0); w.fill(0); D.fill(0); B.fill(0)
+  }
+
+  // Turbulence in the roller spreads a bore over a few cells (von Neumann's
+  // artificial viscosity, only where the flow converges). It also pulls a
+  // newly wetted face along, which would otherwise start from rest, so that
+  // the front does not wait at every cell.
+  const spreading = roller * cell * inv * inv * dt, limit = .2
+  function eddy(v, back, on, wetBack, wetOn) {
+    if (!wetBack) back = v
+    if (!wetOn) on = v
+    return Math.min(limit, spreading * Math.max(0, back - on)) * (back - 2 * v + on)
   }
 
   function momentum(t) {
@@ -245,7 +275,7 @@ export function swashFromDomain(domain) {
         let adv = uf > 0 ? uf * (uf - u[f - 1]) : uf * (u[f + 1] - uf)
         const wa = .25 * (w[row + i - 1] + w[row + i] + w[row + nx + i - 1] + w[row + nx + i])
         if (wa > 0) { if (j > 0) adv += wa * (uf - u[f - N1]) } else if (j < nz - 1) adv += wa * (u[f + N1] - uf)
-        let v = uf - dt * inv * (g * (eR - eL) + adv)
+        let v = uf - dt * inv * (g * (eR - eL) + adv) + eddy(uf, u[f - 1], u[f + 1], h[kL] > dryDepth && i > 1, h[kR] > dryDepth && i < nx - 1)
         const speed = Math.sqrt(v * v + wa * wa)
         v /= 1 + dt * (friction * speed / hf + laminar / (hf * hf))
         uN[f] = v > vmax ? vmax : v < -vmax ? -vmax : v
@@ -264,7 +294,7 @@ export function swashFromDomain(domain) {
         let adv = wf > 0 ? wf * (wf - w[f - nx]) : wf * (w[f + nx] - wf)
         const ua = .25 * (u[ur0 + i] + u[ur0 + i + 1] + u[ur1 + i] + u[ur1 + i + 1])
         if (ua > 0) { if (i > 0) adv += ua * (wf - w[f - 1]) } else if (i < nx - 1) adv += ua * (w[f + 1] - wf)
-        let v = wf - dt * inv * (g * (eN - eS) + adv)
+        let v = wf - dt * inv * (g * (eN - eS) + adv) + eddy(wf, w[f - nx], w[f + nx], h[kS] > dryDepth, h[kN] > dryDepth && j < nz - 1)
         const speed = Math.sqrt(v * v + ua * ua)
         v /= 1 + dt * (friction * speed / hf + laminar / (hf * hf))
         wN[f] = v > vmax ? vmax : v < -vmax ? -vmax : v
@@ -385,7 +415,13 @@ export function swashFromDomain(domain) {
         // The closed face towards dry sand must not halve the speed of a
         // front. Otherwise the edge overruns its own foam.
         const uc = carry(u[fr + i], u[fr + i + 1], i ? h[k - 1] : 1, i + 1 < nx ? h[k + 1] : 1)
-        const wc = carry(w[k], w[k + nx], j ? h[k - nx] : 1, j + 1 < nz ? h[k + nx] : 1)
+        let wc = carry(w[k], w[k + nx], j ? h[k - nx] : 1, j + 1 < nz ? h[k + nx] : 1)
+        if (roller && j > 1 && j < nz - 2) {
+          const S = k - 2 * nx, N = k + 2 * nx, hS = h[S], hN = h[N]
+          const wS = .5 * (w[S] + w[S + nx]), wN = .5 * (w[N] + w[N + nx])
+          const eS = hS > dryDepth ? b[S] + hS : b[k], eN = hN > dryDepth ? b[N] + hN : b[k]
+          wc = rollerSpeed(eS - eN, hS * wS - hN * wN, eS > eN ? wS : wN, eS > eN ? wN : wS, wc)
+        }
         // Dry sand borrows the material of the sheet beside it, so a newly
         // wetted cell continues the pattern. Nothing shows it before.
         if (h[k] <= filmDepth) {
@@ -419,11 +455,27 @@ export function swashFromDomain(domain) {
     const t = B; B = BN; BN = t
   }
 
+  // A bore is hardly wider than one cell. Drawn straight from the cells it
+  // waits while a cell fills and then skips to the next, a dozen times a
+  // second. Two short low passes of each cell over about the time of one
+  // crossing turn these steps into an even motion. Only the picture lags.
+  function ease() {
+    const s = viewN; viewN = view; view = s
+    for (let k = 0, q = 0; k < n; k++, q += 4) {
+      const d = viewN[q] + settle * (h[k] - viewN[q]), a = viewN[q + 2] + settle * (foam[k] - viewN[q + 2])
+      view[q] = d
+      view[q + 1] = viewN[q + 1] + settle * (d - viewN[q + 1])
+      view[q + 2] = a
+      view[q + 3] = viewN[q + 3] + settle * (a - viewN[q + 3])
+    }
+  }
+
   function memory(span) {
     for (let k = 0; k < n; k++) {
-      if (h[k] > wetDepth) {
+      const h = view[4 * k + 1]
+      if (h > wetDepth) {
         age[k] = 0; wet[k] = 1 - (1 - wet[k]) * wetting; sheen[k] = 1
-        const top = b[k] + h[k]
+        const top = b[k] + h
         if (top > crest[k]) crest[k] = top
       } else {
         const a = age[k] += span
@@ -441,6 +493,7 @@ export function swashFromDomain(domain) {
     transport()
     tick++
     if (tick % chartStride === 0) material()
+    ease()
     steps++
     if (tick % 2 === 0) memory(2 * dt)
   }
@@ -451,10 +504,11 @@ export function swashFromDomain(domain) {
     if (!snapshot) {
       initial()
       while (tick < warmTicks) step()
-      snapshot = { tick, h: h.slice(), u: u.slice(), w: w.slice(), foam: foam.slice(), D: D.slice(), B: B.slice(),
+      snapshot = { tick, view: view.slice(), h: h.slice(), u: u.slice(), w: w.slice(), foam: foam.slice(), D: D.slice(), B: B.slice(),
         wet: wet.slice(), sheen: sheen.slice(), crest: crest.slice(), age: age.slice() }
     } else {
       tick = snapshot.tick
+      view.set(snapshot.view); viewN.set(view)
       h.set(snapshot.h); u.set(snapshot.u); w.set(snapshot.w); foam.set(snapshot.foam); D.set(snapshot.D); B.set(snapshot.B)
       wet.set(snapshot.wet); sheen.set(snapshot.sheen); crest.set(snapshot.crest); age.set(snapshot.age)
     }
@@ -467,7 +521,6 @@ export function swashFromDomain(domain) {
     if (goal.reset) reset()
     if (tick < goal.target) {
       while (tick+1 < goal.target) step()
-      previousDepth.set(h)
       step()
     }
     fraction = displayFraction(t,rate,origin,warmTicks,tick)
@@ -502,7 +555,7 @@ export function swashFromDomain(domain) {
   function pack(flow, mem, coords) {
     const old = 1-fraction
     const priorChart = tick % chartStride === 0 ? old : 0
-    const waterAt = k => h[k]*fraction + previousDepth[k]*old
+    const waterAt = k => view[4*k+1]*fraction + viewN[4*k+1]*old
     for (let j = 0; j < nz; j++) {
       const fr = j * N1
       for (let i = 0; i < nx; i++) {
@@ -523,7 +576,7 @@ export function swashFromDomain(domain) {
         flow[q + 1] = d
         flow[q + 2] = .5*((u[f]+u[f+1])*fraction + (uN[f]+uN[f+1])*old)
         flow[q + 3] = .5*((w[k]+w[k+nx])*fraction + (wN[k]+wN[k+nx])*old)
-        mem[q] = foam[k]*fraction + foamN[k]*old
+        mem[q] = view[q+3]*fraction + viewN[q+3]*old
         mem[q + 1] = wet[k]
         mem[q + 2] = sheen[k]
         mem[q + 3] = crest[k]
@@ -547,10 +600,11 @@ export function swashFromDomain(domain) {
     advance, primeAt, reset, measure, depthAt, pack,
     // The preceding tick and its share in the picture, for other packers.
     get fraction() { return fraction }, get chartFraction() { return tick % chartStride === 0 ? fraction : 1 },
-    previousDepth, get previousFoam() { return foamN }, get previousW() { return wN },
+    // Depth and foam as drawn: entries 1 and 3 of four per cell.
+    glide, get view() { return view }, get previousView() { return viewN }, get previousW() { return wN },
     get previousOffset() { return DN }, get previousSecondOffset() { return BN },
     get bytes() {
-      return previousDepth.byteLength + [b, sand, h, u, w, uN, wN, hu, hw, scale, foam, foamN, D, DN, B, BN, wet, sheen, crest, age, sink, near, life, damp]
+      return [view, viewN, b, sand, h, u, w, uN, wN, hu, hw, scale, foam, foamN, D, DN, B, BN, wet, sheen, crest, age, sink, near, life, damp]
         .reduce((s, a) => s + a.byteLength, 0) * (snapshot ? 1.6 : 1)
     }
   }

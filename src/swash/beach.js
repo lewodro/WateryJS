@@ -107,6 +107,10 @@ export function createBeach({ seed = 0, level = 0 } = {}) {
       const lz = (dz + .95) / .55
       y += p.rim * Math.exp(-(lz * lz) - dx * dx * .7)
     }
+    // Low bars and troughs off the step. Waves run faster over the deeper
+    // water, so a bore arrives in lobes instead of along a ruler.
+    const bars = smooth(-5.5, -3.6, z) * (1 - smooth(-.9, 0, z)) * (1 - smooth(3, 3.9, Math.abs(x)))
+    if (bars > 0) y += .042 * bars * (Math.sin(2.75 * x + .9 + .5 * Math.sin(.9 * z)) + .65 * Math.sin(4.3 * x + 2.2 - .3 * z))
     const scours = fbm(seed + 5, x * .55, z * .55, 3) - .5
     y += scours*.066*smooth(-3, 1, z)
     y += (fbm(seed + 45, x*2.7 + scours, z*1.52, 4) - .5) * .028 * smooth(-1,1.8,z)
@@ -206,7 +210,8 @@ function placeStones(seed, ground, runnels, hollows) {
     const rx = r * Math.sqrt(stretch * 1.25), rz = r / Math.sqrt(stretch * 1.25), ry = r * flat
     const bury = siltDepth(r) * (.06 + .31 * rnd())
     const y = ground(x, z) - ry * bury
-    list.push({ x, z, y, r, rx, ry, rz, yaw, tone: tones[tone % tones.length], shape: (seed + list.length * 977) >>> 0 })
+    const shape = (seed + list.length * 977) >>> 0
+    list.push({ x, z, y, r, rx, ry, rz, yaw, tone: tones[tone % tones.length], shape, planes: wornPlanes(shape) })
   }
   for (const a of anchors) {
     const x = a.x + (rnd() - .5) * .12, z = a.z + (rnd() - .5) * .12
@@ -219,22 +224,40 @@ function placeStones(seed, ground, runnels, hollows) {
   return list
 }
 
+// Four planes as normal and distance: one slants over the crown, the others
+// flatten the flanks.
+function wornPlanes(shape) {
+  const rnd = random(shape ^ 0x6d2b79f5), planes = []
+  for (let k = 0, a = rnd() * TAU; k < 4; k++, a += TAU * (.22 + .14 * rnd())) {
+    const x = Math.cos(a), y = k ? .05 + .5 * rnd() : 1.2 + .8 * rnd(), z = Math.sin(a), l = Math.hypot(x, y, z)
+    planes.push(x / l, y / l, z / l, (k ? .83 : .79) + .09 * rnd())
+  }
+  return planes
+}
+
 /**
- * Pebble radius along a unit direction: ellipsoid with two smooth lobes.
+ * Radius of a tumbled stone along a unit direction: an ellipsoid with two
+ * smooth lobes, a few soft worn planes and one broken bed.
  * Shared by the mesh and by the solver footprint.
  */
 export function stoneRadius(stone, dx, dy, dz) {
-  const s = stone.shape
+  const s = stone.shape, big = stone.r > .12
   const a = Math.sin(dx * 2.1 + s * .001) * Math.cos(dz * 1.7 + s * .0007)
   const b = Math.sin(dx * 4.3 + dy * 3.1 + s * .0013) * .5
-  const round = 1 + .091*a + .08*b - .06*Math.max(0,-dy)**2
-  if (stone.r < .23 && stone.tone[0] < .21) return round
-  // Eroded slabs have planar fractures, interleaved beds and softened edges.
-  const norm = (Math.abs(dx)**3.6 + Math.abs(dy)**3.6 + Math.abs(dz)**3.6)**(1/3.6)
-  const cut = Math.max(.1,dy - .33*dx + .26*dz, -.63*dx + .77*dz + .42*dy)
-  const vein =  .57 * Math.abs(Math.sin(dy*7 - dx*3 + s*.029)) +
-    .43*noise(s, 7*dx+5*dz, dy*12-dx*.4)
-  return Math.min(round/norm, .92/cut) * (.928 + vein*.076)
+  let r = (big ? 1.09 : 1.04) * (1 + .091*a + .08*b - .06*Math.max(0,-dy)**2)
+  if (big) r *= 1 + .16 * (noise(s, 2.2*dx + 9, 2.2*dz + 1.7*dy + 9) - .5)
+  const p = stone.planes
+  for (let k = 0; k < p.length; k += 4) {
+    const along = p[k]*dx + p[k+1]*dy + p[k+2]*dz, over = r * along - p[k+3]
+    // Smooth minimum against the plane keeps its edge round.
+    if (over > -.06) r -= .92 * (over > .06 ? over : (over + .06)**2 / .24) / Math.max(along, .3)
+  }
+  if (big) {
+    // One flank has lost its upper bed; the step is worn round.
+    const bed = r * (dy + .22*dx*p[0] - .2*dz) + .1 * noise(s, 3*dx + 40, 3*dz)
+    r *= 1 - .09 * smooth(.27, .38, bed) * smooth(-.1, .5, dx*p[0] + dz*p[2])
+  }
+  return r
 }
 
 /** Height of the same star-shaped pebble used by the renderer. */

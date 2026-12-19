@@ -16,6 +16,7 @@ import { createWaterGrain } from '../microstructure.js'
 import { bindingOrder, toGLSL, toWGSL } from './dialect.js'
 import { skiffShape, waterSource, waterTextures, waterUniforms } from './surface.js'
 import { selfWaveAmplitude } from './craft.js'
+import { valueNoise } from './waves.js'
 
 // Mesh pitch grows only outside the near field. Snapping its uniform centre
 // to one fine cell keeps the near vertices fixed as the camera travels.
@@ -172,8 +173,12 @@ void main(){
   const size = new Vector2(), inverse = new Matrix4()
   let frame = 0, uploaded = -1, ringUpload = -1, mirrored = false, disposed = false
   const lights=[],previousAuto=[],previousNeeds=[]
-  /** Pose of the hull object (world matrix whose origin is the hull frame at s = 0), speed in m/s. */
-  function boat(object, speed) {
+  /**
+   * Pose of the hull object (world matrix whose origin is the hull frame at s = 0), speed in m/s.
+   * `drive` shapes the motor water and the turn of a calm wake: {load 0…1,
+   * motor angle, yaw rate, slip speed to starboard}. Without it the load follows the speed.
+   */
+  function boat(object, speed, { load = Math.min(.7, speed / 7), motor = 0, yaw = 0, slip = 0 } = {}) {
     if (!object) { u.uBoat.set(0, 0, 0, 0); return }
     object.updateWorldMatrix(true, false)
     inverse.copy(object.matrixWorld).invert()
@@ -181,7 +186,9 @@ void main(){
     u.uBoatA.set(e[0], e[4], e[8], e[12])
     u.uBoatB.set(e[1], e[5], e[9], e[13])
     u.uBoatC.set(e[2], e[6], e[10], e[14])
-    u.uBoat.set(speed, selfWaveAmplitude(speed), 0, 1)
+    u.uBoat.set(speed, selfWaveAmplitude(speed), u.uBoat.z, 1)
+    const way = Math.max(1.5, speed), bound = (v, m) => Math.max(-m, Math.min(m, v))
+    u.uDrive.set(bound(load, 1), motor, bound(yaw / way, .3), bound(slip / way, .35))
   }
   function camera(cam, seconds) {
     cam.updateMatrixWorld()
@@ -193,6 +200,8 @@ void main(){
     else renderer.getDrawingBufferSize(size)
     const tanY = 1 / p[5]
     u.uCamPos.set(m[12], m[13], m[14], seconds)
+    // The propeller water heaves about once a second.
+    u.uBoat.z = valueNoise(seconds * 1.9, 9.1)
     u.uCamFwd.set(fx / fl, fy / fl, fz / fl, tanY)
     u.uCamRight.set(m[0] / rl, m[1] / rl, m[2] / rl, p[5] / p[0])
     u.uCamUp.set(m[4] / ul, m[5] / ul, m[6] / ul, 2 * tanY / Math.max(1, size.y))

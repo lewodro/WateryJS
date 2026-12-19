@@ -300,7 +300,7 @@ export function createSurfZone({seed=0,level=0,shore=0,height=.66,length=10,forc
     // window advances to the next front. It fades out beneath the curl.
     const short=.074*noise(.57*x-.071*a.t,.87*z-.32*a.t)+.034*noise(1.21*x+.11*a.t,1.37*z-.72*a.t)
     const background=a.carrier*envelope*offshore*(.186*Math.cos(theta)+.063*Math.cos(2*theta+.53)+short)
-    let heightY=background,dz=0,density=0,film=0,velocity=0
+    let heightY=background,dz=0,density=0,film=0,spent=0,velocity=0
     const k=(scaled/7.2+.5)*resolution
     const index=Math.max(0,Math.min(resolution-1,Math.floor(k))),w=sat(k-index)
     const r=4*(resolution+1+index)
@@ -340,6 +340,7 @@ export function createSurfZone({seed=0,level=0,shore=0,height=.66,length=10,forc
       density=sat(crown+rim+(a.roll*worn+a.spill)*peak*.8*a.gain)
       velocity=speed*a.gain*peak*(.65+.65*a.fold)
       film=lift*a.fold
+      spent=lift*ramp(.04,.3,a.crush)*(1-ramp(.4,.62,a.age))
     }
     const worldZ=z+dz
     const s=worldZ-edge
@@ -373,7 +374,7 @@ export function createSurfZone({seed=0,level=0,shore=0,height=.66,length=10,forc
         retreat*(.24+.49*xz)+edgeFilm*(.17+.42*a.airStrip+.29*xz)
     }
     out.chart=mix(mt,worldZ-a.front-a.travel,a.drain)
-    out.x=x;out.z=worldZ;out.y=level+heightY;out.foam=sat(density)
+    out.x=x;out.z=worldZ;out.y=level+heightY;out.foam=Math.max(sat(density),.94*spent)
     // Resolved vertical fall of the sheet relative to the carrier.
     // Its terminal velocity matches the source used by the impact fan.
     out.vy=-g*a.hit.duration*a.flight*film*(1-a.roll)

@@ -4,7 +4,7 @@ import {skyHelpers,paired,footprint} from './ocean-shader.js'
 export const surfaceKeys=['gauge','eye','span','anchor','fine']
 export const lineKeys=[...surfaceKeys,'lens','cell']
 export const skyKeys=['eye','sun','light','horizon','zenith','volume','time']
-export const shadeKeys=[...surfaceKeys,...skyKeys.filter(k=>k!=='eye')]
+export const shadeKeys=[...surfaceKeys,...skyKeys.filter(k=>k!=='eye'),'look']
 const args=keys=>keys.map(name=>name+':vec4f').join(',')
 const displaced=`
 fn seaPoint(p:vec3f,${args(surfaceKeys)},TEX(tiles))->vec4f{
@@ -101,8 +101,12 @@ fn oceanPixel(pos:vec3f,labelXZ:vec2f,side:f32,${args(shadeKeys)},TEX(tiles),TEX
   let delta:vec3f=pos-eye.xyz;
   let dist:f32=max(.001,length(delta));
   let ray:vec3f=delta/dist;
-  let grazing:f32=1.-smoothstep(.035,.49,abs(ray.y));
-  let pitch:f32=eye.w*dist*(.82+2.42*grazing*grazing);
+  // A pixel covers 1/sin(elevation) times its width along the view. Waves
+  // shorter than that footprint belong in the roughness, not in the normal.
+  let pitch:f32=eye.w*dist*max(.82,pow(max(.016,abs(ray.y)),-.8));
+  // Ripples that span many pixels cannot sparkle: keep them at the lens, and
+  // keep the broken window seen from below.
+  let calm:f32=look.x*smoothstep(.0015,.006,pitch)*step(.0,side);
   let a:vec2f=seaCoord(labelXZ,span.x,anchor.xy,gauge.w);
   let b:vec2f=seaCoord(labelXZ,span.y,anchor.zw,gauge.w);
   let c:vec2f=seaCoord(labelXZ,span.z,fine.xy,gauge.w);
@@ -114,24 +118,30 @@ fn oceanPixel(pos:vec3f,labelXZ:vec2f,side:f32,${args(shadeKeys)},TEX(tiles),TEX
   let h2:vec4f=seaTile(c,2,k2,TEXARG(tiles));
   let grad0:vec4f=seaTile(a,3,k0,TEXARG(tiles));
   let grad1:vec4f=seaTile(b,4,k1,TEXARG(tiles));
-  let grad2:vec4f=seaTile(c,5,k2,TEXARG(tiles));
+  let ripple:vec4f=seaTile(c,5,k2,TEXARG(tiles));
+  let grad2:vec4f=ripple*(1.-.6*calm);
   let m0:vec4f=seaTile(a,6,k0,TEXARG(tiles));
   let m1:vec4f=seaTile(b,7,k1,TEXARG(tiles));
   let m2:vec4f=seaTile(c,8,k2,TEXARG(tiles));
   let jac:vec4f=grad0+grad1+grad2;
-  let xz:f32=h0.w+h1.w+h2.w;
+  let xz:f32=h0.w+h1.w+h2.w*(1.-.6*calm);
   let det:f32=(1.+jac.z)*(1.+jac.w)-xz*xz;
   let lost:f32=max(.0,m0.z+m1.z+m2.z-dot(grad0.xy,grad0.xy)-dot(grad1.xy,grad1.xy)-dot(grad2.xy,grad2.xy));
   let st:vec2f=labelXZ+fine.zw;
   let film:vec4f=seaMicro(st,time.x,pitch,TEXARG(grain));
-  let micro:vec2f=(film.xy-vec2f(.5))*.145*light.w*(1.-smoothstep(.012,.14,pitch));
+  let micro:vec2f=(film.xy-vec2f(.5))*.145*light.w*(1.-.75*calm)*(1.-smoothstep(.012,.14,pitch));
   // Complete Lagrangian tangents include both derivatives of horizontal
   // displacement. Use filtered slope variance only for unresolved waves.
   let tx:vec3f=vec3f(1.+jac.z,jac.x+micro.x,xz);
   let tz:vec3f=vec3f(xz,jac.y+micro.y,1.+jac.w);
   let n0:vec3f=normalize(cross(tz,tx)+vec3f(.0,.0001,.0));
   var normal:vec3f=n0;
-  if(dot(normal,ray)>.0){normal=-normal;}
+  // Above water a shading normal that leans away from the eye belongs to a
+  // crest seen edge-on. Turn it only as far as that edge: a flipped normal
+  // looks straight at the bright sky and draws a dashed line along the mesh.
+  let away:f32=dot(normal,ray);
+  if(side<.0){if(away>.0){normal=-normal;}}
+  else{if(away>-.02){normal=normalize(normal-ray*(away+.02));}}
   let mu:f32=clamp(dot(normal,-ray),.0,1.);
   let peak:f32=smoothstep(.28,.65,1.-det)*smoothstep(-.12,.52,pos.y-gauge.z);
   let coverage:f32=m0.x+.56*m1.x+.24*m2.x;
@@ -173,8 +183,8 @@ fn oceanPixel(pos:vec3f,labelXZ:vec2f,side:f32,${args(shadeKeys)},TEX(tiles),TEX
   let underwater:vec3f=volume.rgb*(.52+.51*diffuse+.15*height)+vec3f(.011,.074,.069)*litCrest*direct+
       vec3f(.043,.144,.147)*froth;
   let reflected:vec3f=seaSky(mirror,sun,light,horizon,zenith);
-  let slopeVar:f32=.00037+.00051*light.w+.54*lost;
-  let fresnel:f32=seaReflect(mu)*(1.-.53*sqrt(slopeVar));
+  let slopeVar:f32=.00037+.00051*light.w*(1.+smoothstep(.012,.14,pitch))+.54*lost;
+  let fresnel:f32=seaReflect(sqrt(mu*mu+slopeVar*(1.+3.*calm)))*(1.-.53*sqrt(slopeVar));
   let sunCos:f32=clamp(dot(mirror,sun.xyz),.0,1.);
   let specular:f32=exp((sunCos-1.)/(2.*slopeVar))*.018/(.00052+slopeVar);
   let visibility:f32=smoothstep(.01,.17,face)*(.17+.83*smoothstep(-.84,.23,height));

@@ -190,6 +190,13 @@ export function riparian(scene, { bed, light, center, lake = false, seed = 6138,
   function addTree(side, z, scale) {
     const root = site(side, z, lake ? 6.0 : 1.55, lake ? 9.5 : 6.8, 0.035, 1.15, true)
     if (!root || Math.abs(root.x) > 10.8) return false
+    // Full crowns close the lake's evening view. Keep trunks off the path of
+    // the orbiting camera (6.5 m around the view target).
+    const leafScale = lake ? 3.5 : 1
+    if (lake && side > 0) {
+      const span = 7.6 ** 2 - (root.z + 2.36) ** 2
+      if (span > 0) { root.x = Math.max(root.x, 3.34 + Math.sqrt(span)); root.y = ground(root.x, root.z) }
+    }
     const profile = rand() < 0.43 ? 'willow' : 'alder'
     const height = scale * (5.45 + rand() * 2.3)
     const trunkRadius = height * (profile === 'willow' ? 0.027 : 0.033) * (0.82 + rand() * 0.36)
@@ -302,7 +309,9 @@ export function riparian(scene, { bed, light, center, lake = false, seed = 6138,
               const leafColor = colorTriplet(palette[Math.floor(rand() * palette.length)], shade)
               const leafLength = profile === 'willow' ? 0.105 + rand() * 0.105 : 0.085 + rand() * 0.075
               const leafWidth = profile === 'willow' ? 0.018 + rand() * 0.013 : 0.032 + rand() * 0.025
-              addLeaf(leaves, at, leafAxis, widthAxis, leafLength, leafWidth, leafColor, 0.045 + rand() * 0.05)
+              // Half as many, larger leaves: calmer masses against the bright sky.
+              const arch = 0.045 + rand() * 0.05
+              if (!lake || (leafIndex + pair) % 2) addLeaf(leaves, at, leafAxis, widthAxis, leafLength * leafScale, leafWidth * leafScale * (lake ? 1.35 : 1), leafColor, arch)
             }
           }
         }
@@ -327,6 +336,7 @@ export function riparian(scene, { bed, light, center, lake = false, seed = 6138,
     const z = rand() < 0.64 ? groundZ - rand() * 8.5 : nearZ + rand() * (groundZ - nearZ)
     const root = site(side, z, lake ? 6.1 : 2.05, lake ? 9.5 : 8.0, 0.04, 1.0, true)
     if (!root || Math.abs(root.x) > 10.7) continue
+    if (lake && side > 0 && Math.abs(Math.hypot(root.x - 3.34, z + 2.36) - 6.3) < 1.1) continue
     const stems = 5 + Math.floor(rand() * 5)
     const palette = rand() < 0.5 ? alderShade : willowShade
     for (let j = 0; j < stems; j++) {
@@ -517,11 +527,25 @@ export function riparian(scene, { bed, light, center, lake = false, seed = 6138,
     }
   }
 
+  if (lake) {
+    // A reed belt reaches in from the left, in front of the far shore.
+    const reed = randomSource(seed + 77), low = colorTriplet(0x2c3a2e), tip = colorTriplet(0x6b5548)
+    for (let i = 0; i < 46; i++) {
+      const along = reed(), tx = -5.2 + 4.2 * along, tz = -9.4 - 1.7 * along + (reed() - .5) * 1.7 * (1.1 - along)
+      if (ground(tx, tz) > .1) continue
+      for (let k = 0; k < 8; k++) {
+        const x = tx + (reed() - .5) * .42, z = tz + (reed() - .5) * .42, a = reed() * tau
+        const y = ground(x, z), rise = (1.9 - .8 * along) * (.62 + .5 * reed())
+        addRibbon(understory, new Vector3(x, y, z), new Vector3(Math.cos(a), 0, Math.sin(a)), rise - Math.min(0, y), .12, 4, low, tip, .12 + .3 * reed())
+      }
+    }
+  }
+
   const group = new Group()
   group.name = 'natural riparian vegetation'
   const barkMaterial = new MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.94 })
-  const foliageMaterial = new MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.82, side: DoubleSide })
-  const understoryMaterial = new MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, side: DoubleSide })
+  const foliageMaterial = new MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: lake ? 1 : 0.82, side: DoubleSide })
+  const understoryMaterial = new MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: lake ? 1 : 0.9, side: DoubleSide })
   const litterMaterial = new MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.96, side: DoubleSide })
   const meshes = [
     [finish(wood), barkMaterial, true],

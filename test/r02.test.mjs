@@ -296,3 +296,23 @@ test('createVoyage bounds fixed-step work, validates options, and rejects withou
   assert.equal(voyage.tick, 5)
   assert.equal(helmCalls, 29)
 })
+
+test('the motor leg keeps its plate and propeller under water, also in the stern hollow of a hard turn', () => {
+  for (const key of [null, 'KeyA', 'KeyD']) {
+    const { voyage, helm, hull, waves } = createSimulation({ seed: 6138 })
+    if (key) helm.held.add('KeyW')
+    helm.state.keysAfter = key ? 2 : Infinity
+    let least = Infinity
+    for (let n = 0; n <= 720; n++) {
+      if (key && n === 480) helm.held.add(key)
+      voyage.advance(n / 60)
+      const c = voyage.craft.state, s = -hull.half - 0.2 - hull.centre
+      const x = c.x - Math.sin(c.heading) * s, z = c.z - Math.cos(c.heading) * s
+      // Cavitation plate, 0.66 m below the top of the transom (demo/skiff/boat.js).
+      const y = c.y + (hull.sheer(-hull.half) - 0.66) * Math.cos(c.pitch) * Math.cos(c.roll) + s * Math.sin(c.pitch)
+      least = Math.min(least, waves.heightAt(x, z, n / 60) - y)
+      assert.ok(Math.abs(c.roll) < 0.42, 'heel ' + c.roll)
+    }
+    assert.ok(least > 0.1, key + ' plate depth ' + least)
+  }
+})

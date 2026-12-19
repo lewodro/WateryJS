@@ -34,7 +34,7 @@ const defaults = {
   level: 0, current: [0, 0], wind: 0.26, rain: 0, flow: 1, waves: 1, caustics: 1.45,
   tint: [0.018, 0.112, 0.087], density: 0.28, haze: 0.005, reflections: true,
   sun: [0.27, 0.62, -0.73], sunlight: [1, 0.91, 0.74], intensity: 1,
-  horizon: [0.82, 1.07, 1.23], zenith: [0.15, 0.39, 0.77], environment: null,
+  horizon: [0.82, 1.07, 1.23], zenith: [0.15, 0.39, 0.77], environment: null, environmentIntensity: 1,
   foamDrift: 0, surfaceSpeed: .34, causticSpeed: .24, scattering: 1, lightField: 0, crossing: 0, airProbe: null, bank: null, shoreFoam: 1, runup: 1,
   wetSand: false, dynamics: 0, field: null, survey: null, sheet: null, sheetOnly: false, resolution: 1, bodies: null, mirror: 0, reflected: null, debug: 'final', sediment: 0,
   stream: 1, memory: null, ice: null, weatherField: null, wakePeriod: 20, network:null, originXZ:[0,0],
@@ -42,7 +42,7 @@ const defaults = {
   shades: null, directShare: .6, inspect: null, particleScale: 1
 }
 const ranges = {
-  particleScale: [.25,4],
+  particleScale: [.25,4], environmentIntensity: [.01,8],
   level: [-Infinity, Infinity], density: [0, 100], wind: [0, 2], rain: [0, 1], stream: [0, 1], wakePeriod: [20, 60], directShare: [0, 1],
   flow: [0, 4], waves: [0, 4], caustics: [0, 10], haze: [0, 1], intensity: [0, 16],
   foamDrift: [0,4096], surfaceSpeed: [0,2], causticSpeed: [0,2], scattering: [0,3], lightField: [0,768], crossing: [0,.45], shoreFoam: [0,2], runup: [0,2], dynamics: [0, 768], resolution: [0.125, 2], mirror: [0, 1], sediment: [0, 1]
@@ -423,7 +423,7 @@ export async function createWater({
     u.waEnv.value = cfg.environment ?? images.sky
     u.waMotion.value.set(...cfg.current, cfg.wind, cfg.rain)
     u.waTone.value.set(...cfg.tint, cfg.density)
-    u.waSky.value.set(...cfg.horizon, cfg.environment ? 1 : 0)
+    u.waSky.value.set(...cfg.horizon, cfg.environment ? cfg.environmentIntensity : 0)
     u.waSun.value.set(...cfg.sun, 0).normalize().w = cfg.intensity
     u.waLight.value.set(...cfg.sunlight, 0)
     u.waAir.value.set(...cfg.zenith, cfg.haze)
@@ -680,6 +680,7 @@ export async function createWater({
       u.waInside.value.z=airCount
       u.waPlume.value.fromArray(plume.span)
       u.waPlumeBox.value.fromArray(plume.bounds)
+      u.waSurge.value.fromArray(plume.surge)
       for(let i=0;i<airCount;i++)u['waJet'+i].value.fromArray(plume.cells,4*i)
     }else u.waPlume.value.set(0,0,0,0)
     if(plume?.mist&&cfg.sheet.mist!==false){
@@ -1043,7 +1044,7 @@ export async function createWater({
       if (cfg.horizon === defaults.horizon) cfg.horizon = [hr, hg, hb]
       else { cfg.horizon[0] = hr; cfg.horizon[1] = hg; cfg.horizon[2] = hb }
       run.horizon = cfg.horizon
-      u.waSky.value.set(hr, hg, hb, cfg.environment ? 1 : 0)
+      u.waSky.value.set(hr, hg, hb, cfg.environment ? cfg.environmentIntensity : 0)
     }
     cfg.weatherField?.set(state)
   }

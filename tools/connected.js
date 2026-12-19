@@ -1,7 +1,8 @@
 // Importable host test. Uses only public WateryJS entry points, no lab state.
 // A flume above a pond checks that the two intervals at one XZ remain distinct.
-import {BoxGeometry,Color,DirectionalLight,HemisphereLight,Mesh,MeshStandardMaterial,Vector3,Spherical} from 'three'
+import {BoxGeometry,DirectionalLight,HemisphereLight,Mesh,MeshStandardMaterial,Vector3,Spherical} from 'three'
 import {createWater,createWaterNetwork,createSpillway,createCascade,createWaterWeather} from '../src/index.js'
+import {horizon} from '../demo/horizon.js'
 
 export async function build({r,scene,camera,params=new URLSearchParams(),seed=6138,inputs={}}){
   const stage=1.28,start=-1.42,width=2.86
@@ -23,12 +24,13 @@ export async function build({r,scene,camera,params=new URLSearchParams(),seed=61
     roof:(x,z)=>z<start&&Math.abs(x)<1.45?.8:0,
     source:t=>({wind:.31+.29*(stream(t)-.28),gust:.23,rain:.11*Math.max(0,stream(t)-.52),windX:.92,windZ:.31})})
   const sheet=createCascade({spill:spillway,bed:()=>-1.46,local:true,inletFloor:.935,columns:97,rows:54,poolRows:58})
-  const water=await createWater({renderer:r,seed,network,weatherField,sheet,crossing:.16,
-    sun:[.37,.79,-.49],density:.49,tint:[.016,.12,.126],wind:.32,intensity:1.4,waves:.94,
-    causticSpeed:.18,caustics:1.21,backend:params.get('bake')||'auto'})
-  scene.background=new Color(0xb7c9d1)
-  const geom=new BoxGeometry(),concrete=new MeshStandardMaterial({color:0x858685,roughness:.71}),
-    dark=new MeshStandardMaterial({color:0x575958,roughness:.84})
+  // Clear late morning over wooded hills. The pool mirrors the same sky.
+  const {map,sky}=horizon(scene,'slate',1.05)
+  const water=await createWater({renderer:r,seed,environment:map,horizon:[.5,.72,.88],sunlight:[1,.9,.72],network,weatherField,sheet,crossing:.16,
+    sun:[.37,.79,-.49],density:.34,tint:[.008,.125,.135],wind:.32,intensity:1.4,waves:.36,
+    causticSpeed:.18,caustics:.62,backend:params.get('bake')||'auto'})
+  const geom=new BoxGeometry(),concrete=new MeshStandardMaterial({color:0x99938a,roughness:.71}),
+    dark=new MeshStandardMaterial({color:0x645f57,roughness:.84})
   function solid(x,y,z,w,h,d,m=concrete){
     const block=new Mesh(geom,m)
     block.position.set(x,y,z);block.scale.set(w,h,d)
@@ -52,11 +54,11 @@ export async function build({r,scene,camera,params=new URLSearchParams(),seed=61
     for(const side of [a-.11,b+.11])solid(side,.26,z+d/2,.22,1.67,d)
     for(const side of [z-.11,-5.17])solid(c,.26,side,b-a+.44,1.67,.22)
   }
-  const lamp=new DirectionalLight(0xfff8ea,2.05)
+  const lamp=new DirectionalLight(0xffe8c4,3.2)
   lamp.position.set(6,12,-7);lamp.castShadow=true
   Object.assign(lamp.shadow.camera,{left:-10,right:10,top:10,bottom:-10})
   lamp.shadow.mapSize.set(1024,1024);lamp.shadow.normalBias=.018
-  scene.add(lamp,new HemisphereLight(0xdce9f5,0xa7a09c,.95))
+  scene.add(lamp,new HemisphereLight(0xa9cff5,0x9a9080,1.05))
   const aim=new Vector3(),arm=new Vector3(),sph=new Spherical()
   const views={
     fall:[3,1.12,2.27,0,.49,-.91],
@@ -91,6 +93,6 @@ export async function build({r,scene,camera,params=new URLSearchParams(),seed=61
       if(Math.abs(balance.residual)>1e-8)throw Error('Network volume drift')
       return {study:'connected',value:jet.inFlight,unit:'m³',jet,balance}
     },
-    dispose(){water.dispose();sheet.dispose();weatherField.dispose();lamp.shadow.dispose();geom.dispose();concrete.dispose();dark.dispose()}
+    dispose(){water.dispose();sheet.dispose();weatherField.dispose();lamp.shadow.dispose();geom.dispose();concrete.dispose();map.dispose();sky.geometry.dispose();sky.material.dispose();dark.dispose()}
   }
 }

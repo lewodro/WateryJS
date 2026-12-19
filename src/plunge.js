@@ -12,6 +12,8 @@ const sat=x=>Math.max(0,Math.min(1,x))
 const ramp=(a,b,x)=>{const u=sat((x-a)/(b-a));return u*u*(3-2*u)}
 const mix=(a,b,u)=>a+(b-a)*u
 const bell=x=>Math.exp(-x*x)
+// Three unequal boils share the landing line: place and reach in fall widths.
+export const boils=[{place:-.3,reach:.17,power:1},{place:.07,reach:.1,power:.62},{place:.35,reach:.13,power:.84}]
 
 // Aperiodic compact interpolation. Each directed band has its own metre
 // and time scale. There is no common sine comb along the lip.
@@ -196,7 +198,7 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     }
     return sheetGrid(native,{name:'fall',columns,rows,prepare,noise:noise.lattice,raw:true,
       control:gridTable(data,columns,2),rail:gridTable(approach,columns,headRows),
-      code:plungeKernel({local,headRows,level,stage:spill.stage,flow:spill.analyticFlow})})
+      code:plungeKernel({local,headRows,width,level,stage:spill.stage,flow:spill.analyticFlow})})
   }
   // Evaluate the same vertex for the CPU mesh and for isolated hit tests.
   // The optional last four components are velocity and vertical thickness.
@@ -230,18 +232,28 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     data[k+2]=p.z+.013*f*fine
     // A signed wet margin is required on the few millimetres of a
     // fragmenting jet. Reserve the low part of B for partial coverage.
-    const cover=ramp(.0,.028,src.head)*ramp(-.008,.021,remaining)
+    // Past the last neighbour a fall frays: strands at its ends let go one by
+    // one on the way down. They keep their launch time, so the tear falls too.
+    const end=width*Math.min(i,columns-1-i)/(columns-1)
+    const hem=end+.012-Math.sqrt(f)*(.03+.2*sat(.42+.45*noise(.4*x+31,2.1*time)+.8*noise(7*x,8.3*time+7)))
+    // Where the crest just parts the fall, it still sheds single threads and
+    // torn spray. They come and go at the lip and fall like the rest.
+    const thread=ramp(.46,.8,.5+.55*noise(17*x,2.6*time+9)+.35*noise(6.3*x+5,1.1*time))
+    const drip=ramp(-.16,-.05,src.head)*ramp(.0,.12,f)*(.27+.6*thread)*ramp(.25,.55,end)
+    const cover=Math.max(ramp(.0,.028,src.head)*ramp(-.008,.021,remaining)*ramp(.0,.07,hem),drip)
     const air=sat((.14+.26*f+.34*f*f+.39*src.churn+.18*fine+.13*(1-ramp(.01,.048,p.thickness)))*ramp(.02,.36,f))
     data[k+3]=.37*cover+.63*air*ramp(.68,1,cover)
     data[k+4]=.15+.62*age
-    data[k+5]=Math.min(src.head-.003,p.thickness-.0019*f*f)
+    // Open the film where its cover is spent. Left in place it would hide the
+    // pool behind it and show the dry ground.
+    data[k+5]=Math.max(Math.min(src.head-.003,p.thickness-.0019*f*f,.05*(cover-.22)),.05*(drip-.22))
     if(probe){
       data[k+6]=p.vx;data[k+7]=p.vy;data[k+8]=p.vz
       // Convert the cross-section perpendicular to the trajectory to
       // a vertical chord. q is discharge per unit width.
-      data[k+9]=src.q/p.vz
+      data[k+9]=Math.max(src.q/p.vz,.004*drip)
     }else{
-      data[k+6]=src.q/p.vz
+      data[k+6]=Math.max(src.q/p.vz,.004*drip)
       data[k+7]=data[k+1]-data[k+6]-receiver
     }
     return Number(f>.65&&remaining<=0&&src.head>.005)
@@ -293,7 +305,10 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     }
     return slot*columns
   }
-  const boils=[{place:-.3,reach:.17,power:1},{place:.07,reach:.1,power:.62},{place:.35,reach:.13,power:.84}]
+  // Each swells and sinks on its own slow clock, so the foot never stands as
+  // one even wall. The sheet above and the pool below follow the same clock.
+  const swelling=(n,t)=>boils[n].power*(.72+.4*noise(.83*t+31*n,11*n+3))
+  const rising=[0,0,0]
   function remember(t,pool){
     const newest=Math.floor(t/step)
     rowT=now=undefined
@@ -302,13 +317,11 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
       for(let i=0;i<columns;i++)pool[to+4*i]=arrivals[from+i]
     }
     pool[eventRow-4*columns]=t/step-newest
-    // Three unequal boils share the landing line. Each swells and sinks on
-    // its own slow clock, so the foot never stands as one even wall.
-    for(const [n,b] of boils.entries())b.now=b.power*(.72+.4*noise(.83*t+31*n,11*n+3))
+    for(let n=0;n<3;n++)rising[n]=swelling(n,t)
     for(let i=0;i<columns;i++){
       const u=i/(columns-1)-.5
       let gap=1
-      for(const b of boils)gap*=1-Math.min(1,b.now*bell((u*1.34-b.place)/b.reach))
+      for(let n=0;n<3;n++)gap*=1-Math.min(1,rising[n]*bell((u*1.34-boils[n].place)/boils[n].reach))
       pool[eventRow-4*columns+4*i+1]=1-gap
     }
     // Single packets stand out of the sheet: one per lane and second, at a
@@ -556,7 +569,10 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
   })
   const probe={}
   const emitters=lips.map((l,i)=>({x:i,z:l.z,radius:.057,speed:1.75+.5*noise(l.x*3.5,61),size:.0058}))
-  for(let i=0;i<columns;i++)emitters.push({x:i,z:lips[i].z,radius:.024,fall:true,size:.0028})
+  // Strands shed drops where the sheet is full. Past its thin ends they would
+  // hang as single white dots in front of the rock.
+  const hem=Math.ceil(.13*columns)
+  for(let i=0;i<columns;i++)emitters.push({x:Math.max(hem,Math.min(columns-1-hem,i)),z:lips[i].z,radius:.024,fall:true,size:.0028})
   // Fine spray leaves two places only, in short bursts .4 s apart.
   const spouts=[-.27,.3],beat=1.3
   function track(source,t,out){
@@ -603,6 +619,12 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     out.spread=.27+.12*speed
     out.lift=.12+.72*stock
     out.mist=.95*stock
+  },(t,out)=>{
+    for(let n=0;n<3;n++){
+      const l=lips[Math.round((boils[n].place+.5)*(columns-1))]
+      out[n]=.42*(spill.stage-level)*swelling(n,t)*Math.sqrt(sat(impact(l,t,parcel).energy/2.2))
+    }
+    out[3]=width
   })
   // The number of detached tips is a diagnostic only. On the GPU path
   // evaluate just the last third of each jet if a host requests it.

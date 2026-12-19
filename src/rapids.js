@@ -1,6 +1,6 @@
 import {sampleCurrent} from './current.js'
 import {createWaterSheet} from './sheet.js'
-import {obstacleHead} from './stone-head.js'
+import {easeLevel,obstacleHead} from './stone-head.js'
 
 const sat=x=>Math.min(1,Math.max(0,x))
 const ramp=(a,b,x)=>{const u=sat((x-a)/(b-a));return u*u*(3-2*u)}
@@ -67,6 +67,7 @@ export function createRapids({field,bed,center=()=>0,level=0,width=5.5,columns=1
   const stones=obstacles.length?obstacleHead({field,obstacles,flow,depthAt:(x,z)=>level-bed(x,z)}):null
   const rest=new Float32Array(stones?n:0),role={},grip=new Float32Array(stones?n:0)
   const cap=new Float32Array(n),pocket=new Float32Array(n)
+  const sink=new Float32Array(stones?n:0),lid=new Float32Array(stones?n:0)
   const stats={speed:0,peakSpeed:0,supercritical:0,wet:0,meanAir:0}
   const spacing=width/(columns-1)
   for(let j=0;j<rows;j++){
@@ -104,13 +105,19 @@ export function createRapids({field,bed,center=()=>0,level=0,width=5.5,columns=1
         if(gap<0)stones.sample(x-role.nx*gap,z-role.nz*gap,role)
         // Further in it sinks, or a low stone lets the opposite edges meet
         // in a ridge that breaks through its back.
-        rest[k]=wet*role.head*(role.head>0?bow:1+.5*calm)-.14*ramp(.05,.2,-gap)
+        rest[k]=wet*role.head*(role.head>0?bow:1+.5*calm)
+        sink[k]=.14*ramp(.05,.2,-gap)
+        // No stream stands higher than its own speed lifts it, and a shallow
+        // margin between stone and bank has little water to pile up.
+        lid[k]=mix(Math.min(.076,.25*Math.max(0,depth)),.12,ramp(.35,.8,gap))
         if(calm>0&&gap>0){
           // The current heaps up just ahead of the stone and runs round its
           // shoulders. Full height a hand off the edge: a low stone stays dry.
           const heap=ramp(0,.09,gap)*(1-ramp(.1,.36,gap))*Math.max(role.bow,.65*role.shear)*fast
           rest[k]+=.03*calm*wet*heap
-          cap[k]=wet*heap
+          // The torn crest lies wider than the heap: it starts at the stone
+          // and runs out over the approach and down the flank.
+          cap[k]=wet*ramp(.01,.06,gap)*(1-ramp(.12,.42,gap))*Math.max(role.bow,.8*role.shear)*Math.max(fast,.75*role.bow)
         }
         pocket[k]=role.lee*(1-ramp(.05,.4,gap))
         grip[k]=lap*wet*(1-ramp(0,.12,gap))*(.3+.7*Math.max(role.bow,.7*role.shear))
@@ -173,7 +180,17 @@ export function createRapids({field,bed,center=()=>0,level=0,width=5.5,columns=1
     for(let k=0;k<n;k++)air[k]=mix(air[k],Math.min(1,1.12*wide[k])*ramp(.32,.62,wide[k])*(1-.8*pocket[k])+.85*cap[k],calm)
   }
   // The head is smooth already and would lose its crest in that filter.
-  for(let k=0;k<rest.length;k++)values[4*k+2]+=rest[k]
+  // Stone, slowing current and heap are three readings of the same pressure.
+  // Added up they stood as a glassy dome in front of a stone at the bank:
+  // let the strongest lead, keep it under the lid and flatten the approach.
+  if(stones){
+    for(let k=0;k<n;k++){
+      const a=values[4*k+2],b=rest[k],h=a>0&&b>0?Math.cbrt(a*a*a+b*b*b):a+b
+      rest[k]=h>0&&lid[k]>0?lid[k]*Math.tanh(h/lid[k]):Math.min(0,h)
+    }
+    easeLevel(rest,columns,rows,spacing,j=>axis[j+1]-axis[j],.38)
+    for(let k=0;k<n;k++)values[4*k+2]=rest[k]-sink[k]
+  }
   const sheet=createWaterSheet({columns,rows,sample(u,v,p,k){
     p.x=coords[k*3];p.y=coords[k*3+1];p.z=coords[k*3+2];p.foam=air[k]
   },profile:{type:0,shape:[calm,0,0,0],write(data,k,i){
