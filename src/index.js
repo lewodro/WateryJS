@@ -111,7 +111,7 @@ export function createWaterModule({ id = 'wateryjs', baseLevel = 0 } = {}) {
 
   return {
     id,
-    version: '0.8.0',
+    version: '0.8.1',
     cadence: 1,
 
     init(ctx) {
