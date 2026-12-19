@@ -1,4 +1,4 @@
-import {Color,Data3DTexture,FrontSide,LinearFilter,MeshDepthMaterial,MeshDistanceMaterial,
+import {Color,CustomBlending,Data3DTexture,FrontSide,LinearFilter,OneFactor,OneMinusSrcAlphaFactor,MeshDepthMaterial,MeshDistanceMaterial,
   MeshStandardMaterial,RGBADepthPacking,RepeatWrapping,ShaderChunk,Vector3,Vector4} from 'three'
 import {shaderPair} from '../offshore/dialect.js'
 import {randomStream} from './fracture.js'
@@ -194,6 +194,22 @@ fn iceRough(mask:vec4f,inner:vec4f,foot:f32)->f32{
   let bare:f32=.1+.12*inner.w+.36*mask.y+.18*inner.x+min(.12,foot*2.);
   return clamp(mix(mix(bare,.05,mask.z),.94,mask.x),.04,1.);
 }`),
+  // A film on stone. body.x is the level above its edge, interpolated over
+  // the triangle, so the contour is cut per pixel. Returns cover, the share
+  // that has pooled, thickness and blend weight. coat: thickness, slope, snow.
+  coat:pair(`
+fn iceCoat(body:vec4f,p:vec3f,foot:f32,coat:vec4f,shape:vec4f,TEX(field))->vec4f{
+  let q:vec3f=p/shape.x;
+  let lod:f32=log2(max(.0001,64.*foot/shape.x));
+  let a:vec4f=READ(q*1.9,lod+.93,@);
+  let b:vec4f=READ(q*5.3,lod+2.4,@);
+  let e:f32=body.x-.07+.16*(.62*a.r+.38*b.r-.5)*(1.-.45*coat.z);
+  let k:f32=clamp(e*coat.y,0.,1.);
+  let thick:f32=coat.x*mix(.05*min(1.,6.*k)+.95*k*k,1.,coat.z);
+  let cover:f32=mix(smoothstep(0.,.3,k),smoothstep(0.,.1+min(.3,foot*coat.y),k),coat.z);
+  let pool:f32=mix(smoothstep(.15,1.,k)*(1.-exp(-60.*thick)),1.,coat.z);
+  return vec4f(cover,pool,max(.0002,thick),cover*mix(.4+.52*pool,1.,coat.z));
+}`),
   // Light through the body: a soft wrap past the terminator and a lobe
   // around the source seen through the ice.
   leak:pair(`
@@ -211,7 +227,7 @@ fn iceSheen(n:vec3f,v:vec3f,up:vec3f,rough:f32)->f32{
   return f*(1.-.85*rough)*(.5+.9*smoothstep(-.25,.35,dot(r,up)));
 }`)
 }
-const order=Object.keys(shaders),read3=pair(read),needs={mask:1,inside:1,bend:1}
+const order=Object.keys(shaders),read3=pair(read),needs={mask:1,inside:1,bend:1,coat:1}
 const finite=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi
 
 /**
@@ -220,7 +236,7 @@ const finite=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi
  * vertices in the same small WGSL subset for both backends, see src/ice/icicles.js.
  */
 export async function createIceMaterial({renderer,seed=6138,tint=[.1,.5,.8],snow=0,frost=.15,bubbles=.5,cracks=.5,
-  thickness=.35,depth=.35,scale=1,sky=1,leak=.5,ribs=0,ribSpacing=.01,clarity=0,side=FrontSide,deform=null}={}){
+  thickness=.35,depth=.35,scale=1,sky=1,leak=.5,ribs=0,ribSpacing=.01,clarity=0,side=FrontSide,deform=null,film=null}={}){
   if(!Number.isFinite(seed))throw RangeError('Invalid ice seed')
   if(![snow,frost,bubbles,cracks].every(v=>finite(v,0,1)))throw RangeError('Ice amounts run from 0 to 1')
   if(![thickness,depth,scale].every(v=>finite(v,1e-4,1e4))||!finite(sky,0,10)||!finite(leak,0,1)||!finite(ribs,0,1)||!finite(clarity,0,1)||!finite(ribSpacing,1e-4,1e3))throw RangeError('Invalid ice measure')
@@ -233,10 +249,15 @@ export async function createIceMaterial({renderer,seed=6138,tint=[.1,.5,.8],snow
     shape:{value:new Vector4(scale,cracks,sky,leak)},
     ribs:{value:new Vector4(ribs,ribSpacing,clarity,0)},
     absorb:{value:new Vector3(...color.map(v=>-Math.log(Math.max(.002,v))/depth))},
-    field:{value:field},...deform?.uniforms
+    field:{value:field},...(film?{coat:{value:film}}:null),...deform?.uniforms
   }
-  const material=gpu?await nodes(u,deform):classic(u,deform)
+  const material=gpu?await nodes(u,deform,film):classic(u,deform,film)
   material.name='Solid ice';material.side=side
+  if(film){
+    // Premultiplied: a thin film darkens the stone and only adds its gloss.
+    Object.assign(material,{transparent:true,depthWrite:false,blending:CustomBlending,blendSrc:OneFactor,blendDst:OneMinusSrcAlphaFactor,
+      fog:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2})
+  }
   material.userData.uniforms=u
   let live=true
   material.addEventListener('dispose',()=>{
@@ -264,7 +285,7 @@ export function deformSource(d){
   const list=[...Object.entries(d.attributes??{}),...Object.entries(d.types??{})].map(([k,t])=>','+k+':'+t).join('')
   return d.code.replaceAll('$ARGS','p:vec3f,n:vec3f'+list).replaceAll('$PASS','p,n'+deformArgs(d).map(k=>','+k).join(''))
 }
-function classic(u,deform){
+function classic(u,deform,film){
   const size={f32:'float',vec2f:'vec2',vec3f:'vec3',vec4f:'vec4'}
   let head='',args=''
   if(deform){
@@ -297,7 +318,7 @@ function classic(u,deform){
   iceP+=fract(float(gl_InstanceID)*vec3(.618,.755,.57))*7.;
   #endif
   `+(deform?`iceD=iceMatter${args};`:'iceD=ice==vec4(0.,0.,0.,1.)?vec4(0.):ice;'))
-    shader.fragmentShader=link+'uniform vec4 amount,shape,ribs;uniform vec3 absorb;uniform highp sampler3D field;\n'+shader.fragmentShader
+    shader.fragmentShader=link+(film?'uniform vec4 coat;':'')+'uniform vec4 amount,shape,ribs;uniform vec3 absorb;uniform highp sampler3D field;\n'+shader.fragmentShader
       .replace('#include <lights_physical_pars_fragment>','#include <lights_physical_pars_fragment>\n'+[read3.glsl,...order.map(k=>shaders[k].glsl)].join('\n')+`
 vec3 iceThrough,iceOpen;
 void iceDirect(const in IncidentLight light,const in vec3 at,const in vec3 n,const in vec3 v,const in vec3 c,const in PhysicalMaterial m,inout ReflectedLight sum){
@@ -311,15 +332,17 @@ void iceDirect(const in IncidentLight light,const in vec3 at,const in vec3 n,con
   vec3 iceXn=normalize(iceX),iceYn=normalize(iceY),iceZn=cross(iceXn,iceYn);
   vec3 iceV=normalize(vViewPosition),iceUp=(viewMatrix*vec4(0.,1.,0.,0.)).xyz;
   float iceFoot=max(length(dFdx(iceP)),length(dFdy(iceP)));
-  vec4 iceM=iceMask(iceD,dot(normal,iceUp),dot(normal,iceV),iceP,iceFoot,amount,shape,field);
+  `+(film?'vec4 iceC=iceCoat(iceD,iceP,iceFoot,coat,shape,field);vec4 iceS=vec4(iceC.z,iceD.yzw);':'vec4 iceS=iceD;')+`
+  vec4 iceM=iceMask(iceS,dot(normal,iceUp),dot(normal,iceV),iceP,iceFoot,amount,shape,field);
   vec3 iceB=iceBend(iceM,iceP,iceFoot,shape,ribs,field);
   vec3 iceN=normalize(normal+iceXn*iceB.x+iceYn*iceB.y+iceZn*iceB.z);
   vec3 iceR=refract(-iceV,normalize(mix(normal,iceN,.45)),.763);
-  vec4 iceI=iceInside(iceD,iceM,iceP,vec3(dot(iceR,iceXn),dot(iceR,iceYn),dot(iceR,iceZn)),dot(iceR,iceUp),iceFoot,amount,shape,field);
+  vec4 iceI=iceInside(iceS,iceM,iceP,vec3(dot(iceR,iceXn),dot(iceR,iceYn),dot(iceR,iceZn)),dot(iceR,iceUp),iceFoot,amount,shape,field);
   normal=iceN;
-  diffuseColor.rgb*=iceBody(iceD,iceM,iceI,absorb,ribs,dot(normal,iceV));
+  diffuseColor.rgb*=iceBody(iceS,iceM,iceI,absorb,ribs,dot(normal,iceV));
   roughnessFactor=iceRough(iceM,iceI,iceFoot);
-  iceThrough=iceGlow(iceM,iceI,absorb,ribs,dot(normal,iceV));`)
+  iceThrough=iceGlow(iceM,iceI,absorb,ribs,dot(normal,iceV));`+(film?'\n  diffuseColor.rgb*=iceC.y;iceThrough*=iceC.y;diffuseColor.a=iceC.w;':''))
+      .replace('#include <opaque_fragment>','#include <opaque_fragment>'+(film?'\n  gl_FragColor.rgb*=iceC.x;':''))
       .replace('#include <lights_fragment_begin>',ShaderChunk.lights_fragment_begin
         .replace(/(get(Point|Spot|Directional)LightInfo\([^;]*;)/g,'$1\n\t\ticeOpen = directLight.color;')
         // Only a sun reaches through its own shadow. Lamps keep theirs.
@@ -329,7 +352,7 @@ void iceDirect(const in IncidentLight light,const in vec3 at,const in vec3 n,con
   reflectedLight.indirectSpecular+=irradiance*RECIPROCAL_PI*shape.z*iceSheen(normal,iceV,iceUp,roughnessFactor);
   #endif`)
   }
-  const key='wateryjs-ice'+(deform?deformSource(deform):'')
+  const key='wateryjs-ice'+(film?'-film':'')+(deform?deformSource(deform):'')
   material.customProgramCacheKey=()=>key
   if(deform){
     const shade=m=>{
@@ -346,10 +369,10 @@ void iceDirect(const in IncidentLight light,const in vec3 at,const in vec3 n,con
   return material
 }
 
-async function nodes(u,deform){
+async function nodes(u,deform,film){
   const t=await import('three/tsl'),{MeshStandardNodeMaterial,PhysicalLightingModel}=await import('three/webgpu')
   const {Fn,attribute,buffer,cameraViewMatrix,dFdx,dFdy,fract,float,instanceIndex,mat3,mix,modelViewMatrix,normalLocal,normalView,normalViewGeometry,
-    positionGeometry,positionLocal,positionViewDirection,normalGeometry,refract,roughness,sampler,texture3D,transformNormalToView,uniform,varying,vec3,vec4,wgslFn}=t
+    positionGeometry,positionLocal,positionViewDirection,normalGeometry,output,refract,roughness,sampler,texture3D,transformNormalToView,uniform,varying,vec3,vec4,wgslFn}=t
   const helper=wgslFn(read3.wgsl)
   const call=Object.fromEntries(order.map(k=>[k,wgslFn(shaders[k].wgsl,needs[k]?[helper]:[])]))
   const [amount,shape,ribs,absorb]=['amount','shape','ribs','absorb'].map(k=>uniform(u[k].value))
@@ -382,16 +405,18 @@ async function nodes(u,deform){
     const p=(deform?place:own?positionGeometry:positionLocal).mul(vec3(axis(0).length(),axis(1).length(),axis(2).length()))
     return own?p.add(fract(float(instanceIndex).mul(vec3(.618,.755,.57))).mul(7)):p
   })(),'iceP')
-  const D=deform?varying(matter,'iceD'):Fn(({geometry})=>geometry.hasAttribute('ice')?attribute('ice','vec4'):vec4(0))()
+  const given=deform?varying(matter,'iceD'):Fn(({geometry})=>geometry.hasAttribute('ice')?attribute('ice','vec4'):vec4(0))()
   const up=cameraViewMatrix.mul(vec4(0,1,0,0)).xyz,V=positionViewDirection
   const N0=deform?varying(transformNormalToView(facing),'iceN').normalize():normalViewGeometry
   const foot=dFdx(P).length().max(dFdy(P).length())
+  const coat=film?call.coat(given,P,foot,uniform(u.coat.value),shape,...tex):null
+  const D=coat?vec4(coat.z,given.yzw):given
   const mask=call.mask(D,N0.dot(up),N0.dot(V),P,foot,amount,shape,...tex)
   const bend=call.bend(mask,P,foot,shape,ribs,...tex)
   const normal=N0.add(X.mul(bend.x),Y.mul(bend.y),Z.mul(bend.z)).normalize()
   const R=refract(V.negate(),mix(N0,normal,.45).normalize(),.763)
   const inner=call.inside(D,mask,P,vec3(R.dot(X),R.dot(Y),R.dot(Z)),R.dot(up),foot,amount,shape,...tex)
-  const glow=call.glow(mask,inner,absorb,ribs,normal.dot(V))
+  const pooled=coat?coat.y:float(1),glow=call.glow(mask,inner,absorb,ribs,normal.dot(V)).mul(pooled)
   class IceLight extends PhysicalLightingModel{
     direct(input,builder){
       super.direct(input,builder)
@@ -413,7 +438,8 @@ async function nodes(u,deform){
   const material=new IceNodeMaterial()
   if(deform)material.positionNode=place
   material.normalNode=normal
-  material.colorNode=call.body(D,mask,inner,absorb,ribs,normal.dot(V))
+  material.colorNode=call.body(D,mask,inner,absorb,ribs,normal.dot(V)).mul(pooled)
+  if(coat){material.opacityNode=coat.w;material.outputNode=vec4(output.rgb.mul(coat.x),output.a)}
   material.roughnessNode=call.rough(mask,inner,foot)
   material.metalnessNode=float(0)
   return material

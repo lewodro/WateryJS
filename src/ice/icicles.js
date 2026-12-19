@@ -25,7 +25,7 @@ fn iciclePoint(a:f32,t:f32,root:vec4f,form:vec4f,lean:vec4f,state:vec4f)->vec3f{
   let body:f32=r*lobes*(.7*pow(max(0.,1.-t),.7)+.3*(1.-t)*(1.-t));
   // The foot widens along the lip. Late in the growth it runs down between
   // neighbours and closes the gaps into a curtain.
-  let run:f32=.008+.3*r+.16*form.x*lean.w*smoothstep(.45,1.,g);
+  let run:f32=.008+.3*r+.24*form.x*lean.w*lean.w*smoothstep(.3,1.,g);
   let foot:f32=exp(-d/run)*smoothstep(0.,.3,g);
   let wide:f32=cos(a)*(body+foot*lean.z);
   let deep:f32=sin(a)*(body+foot*(.006+.75*r));
@@ -128,22 +128,31 @@ export function planIcicles({anchors,seed=6138,count,length=.6,radius}={}){
     for(let i=1;i<nodes.length;i++)run.push(run[i-1]+Math.hypot(...nodes[i].position.map((v,k)=>v-nodes[i-1].position[k])))
     const total=run.at(-1)
     if(!(total>0))throw RangeError('Expected a lip with some length')
-    // Water gathers at a few places of the lip. Icicles crowd there and grow long.
-    const wells=Array.from({length:Math.max(1,Math.round(n/9))},(_,i,a)=>[(i+.2+.6*rand())/Math.max(1,Math.round(n/9)),.5+.5*rand()])
+    // Water gathers at a few places of the lip. Icicles crowd there, grow long
+    // and fuse at the root. Between them hang a few short stragglers.
+    const groups=Math.max(1,Math.round(n/24)),wells=[]
+    for(let i=0;i<groups;i++)wells.push({at:(i+.2+.6*rand())/groups,wide:.26*(.6+.7*rand())/groups,weight:i%2?.35+.3*rand():.8+.4*rand()})
+    const whole=wells.reduce((s,w)=>s+w.weight,0)
     for(let i=0;i<n;i++){
-      let u=(i+.12+.76*rand())/n
-      const near=wells.reduce((m,w)=>Math.abs(w[0]-u)<Math.abs(m[0]-u)?w:m)
-      u=Math.max(0,Math.min(1,u+(near[0]-u)*.5*Math.exp(-(((u-near[0])*wells.length*2)**2))))
-      const s=u*total
+      let u=(i+.5)/n,pool=.05+.2*rand()**2,reach=.12*total/n
+      if(rand()<.86){
+        let pick=rand()*whole,k=0
+        while(k<groups-1&&(pick-=wells[k].weight)>0)k++
+        const w=wells[k],off=rand()+rand()-1
+        u=w.at+off*w.wide
+        pool=Math.min(1,w.weight)*(1-.75*Math.abs(off)**1.3)*(rand()<.35?.35+.3*rand():1)
+        // Twice the mean spacing here, so feet overlap into a curtain.
+        reach=Math.min(.09*long,2.4*w.wide*total/Math.max(2,n*.86*w.weight/whole))
+      }
+      const s=Math.max(0,Math.min(1,u))*total
       let k=1;while(k<run.length-1&&run[k]<s)k++
       const f=(s-run[k-1])/Math.max(1e-9,run[k]-run[k-1]),a=nodes[k-1],b=nodes[k],mix=(x,y)=>x.map((v,j)=>v+(y[j]-v)*f)
-      const pool=wells.reduce((m,[c,w])=>Math.max(m,w*Math.exp(-(((u-c)*wells.length*2.6)**2))),0)
-      spots.push({position:mix(a.position,b.position),normal:mix(a.normal,b.normal),share:(a.share+(b.share-a.share)*f)*(.16+.84*pool),reach:.5*total/n})
+      spots.push({position:mix(a.position,b.position),normal:mix(a.normal,b.normal),share:(a.share+(b.share-a.share)*f)*pool,reach})
     }
   }else for(let i=0;i<n;i++){const a=nodes[i%nodes.length];spots.push({...a,reach:.35*thick})}
   const root=new Float32Array(4*n),form=new Float32Array(4*n),lean=new Float32Array(4*n)
   spots.forEach((s,i)=>{
-    const size=Math.min(1,s.share*(.55+.65*rand()))*(rand()<.3?.45:1),l=short+(long-short)*size**1.25
+    const size=Math.min(1,s.share*(line?.8+.35*rand():(.55+.65*rand())*(rand()<.3?.45:1))),l=short+(long-short)*size**1.25
     const r=(thin+(thick-thin)*(l-short)/Math.max(1e-9,long-short))*(.85+.3*rand()),flat=Math.hypot(s.normal[0],s.normal[2])||1
     const nx=s.normal[0]/flat,nz=Math.hypot(s.normal[0],s.normal[2])<1e-6?1:s.normal[2]/flat
     root.set([s.position[0]+nx*(rand()-.5)*r,s.position[1],s.position[2]+nz*(rand()-.5)*r,rand()],4*i)
@@ -185,32 +194,37 @@ export async function createIcicles({renderer,material=null,anchors,seed=6138,co
   return {object:mesh,mesh,material:ice,plan,set,dispose,count:plan.count}
 }
 
-// Glaze over a stone or ledge. Where it ends the shell dives below the stone,
-// so the visible rim is round and needs no second surface.
+// Glaze over a stone or ledge, or a snow cap on it. The shell follows the
+// stone and its edge is cut per pixel where the level falls to zero.
 const glaze=`
-fn glazeHeight(c:f32,state:vec4f)->vec2f{
-  let k:f32=clamp((state.x-1.+c)*state.z,0.,1.);
-  let h:f32=sqrt(k*(2.-k));
-  return vec2f(state.y*(1.22*h-.22),state.y*1.22*state.z*(1.-k)/max(.16,h)*step(.0001,k));
+fn glazeHeight(level:f32,state:vec4f)->vec2f{
+  let k:f32=clamp((level-.07)*state.z,0.,1.);
+  let round:f32=sqrt(k*(2.-k));
+  return mix(vec2f(k*k,2.*k*state.z),vec2f(round,state.z*(1.-k)/max(.2,round)*step(.0001,k)),state.w)*state.y;
 }
 fn icePlace($ARGS)->vec3f{
-  return p+n*glazeHeight(icGlaze.w,icState).x*smoothstep(0.,.02,icState.x);
+  return p+n*(.0015+glazeHeight(icState.x-1.+icGlaze.w,icState).x);
 }
 fn iceFacing($ARGS)->vec3f{
-  return normalize(n-icGlaze.xyz*glazeHeight(icGlaze.w,icState).y);
+  let bend:vec3f=icGlaze.xyz*glazeHeight(icState.x-1.+icGlaze.w,icState).y;
+  // A steep cover stays a soft shoulder, not a glinting wire.
+  return normalize(n-bend/(1.+1.1*length(bend)));
 }
 fn iceMatter($ARGS)->vec4f{
-  let h:f32=max(0.,glazeHeight(icGlaze.w,icState).x);
-  return vec4f(.02+h*4.,.06+.1*icGlaze.w,0.,smoothstep(0.,.1,icState.x)*(1.-smoothstep(.8,1.,icState.x)));
+  return vec4f(icState.x-1.+icGlaze.w,0.,icState.w,.5*(1.-smoothstep(.85,1.,icState.x)));
 }`
 // Stone behind it stops the sun, so nothing leaks through.
-/** Glaze on an indexed mesh with smooth normals. `cover(position,normal)` in 0..1 says where it freezes first. */
-export async function iceCrust({renderer,geometry,thickness=.012,rim=7,cover=(p,n)=>n.y*.75+.25,seed=6138,...look}={}){
+/**
+ * Glaze on an indexed mesh with smooth normals. `cover(position,normal)` in 0..1 says
+ * where it freezes first, 0 stays bare. Thin parts only wet the stone. `snow: 1` makes
+ * a soft cap instead. Both blend over the stone and need it drawn as opaque geometry.
+ */
+export async function iceCrust({renderer,geometry,thickness=.012,rim=7,cover=(p,n)=>n.y*.75+.25,seed=6138,snow=0,...look}={}){
   const at=geometry?.attributes?.position,normal=geometry?.attributes?.normal,index=geometry?.index
   if(!at||!normal||!index)throw RangeError('Expected an indexed geometry with normals')
-  if(![thickness,rim].every(v=>Number.isFinite(v)&&v>0))throw RangeError('Invalid glaze')
+  if(![thickness,rim].every(v=>Number.isFinite(v)&&v>0)||!Number.isFinite(snow)||snow<0||snow>1)throw RangeError('Invalid glaze')
   const data=new Float32Array(4*at.count),weight=new Float32Array(at.count),p=new Vector3(),n=new Vector3(),v=[new Vector3(),new Vector3(),new Vector3()]
-  for(let i=0;i<at.count;i++)data[4*i+3]=Math.max(0,Math.min(1,cover(p.fromBufferAttribute(at,i),n.fromBufferAttribute(normal,i))))
+  for(let i=0;i<at.count;i++)data[4*i+3]=Math.max(-1,Math.min(1,cover(p.fromBufferAttribute(at,i),n.fromBufferAttribute(normal,i))))
   const e=[new Vector3(),new Vector3()],g=new Vector3()
   for(let i=0;i<index.count;i+=3){
     const id=[0,1,2].map(k=>index.getX(i+k))
@@ -223,14 +237,14 @@ export async function iceCrust({renderer,geometry,thickness=.012,rim=7,cover=(p,
     for(const k of id){const w=Math.sqrt(area);weight[k]+=w;data[4*k]+=g.x*w;data[4*k+1]+=g.y*w;data[4*k+2]+=g.z*w}
   }
   for(let i=0;i<at.count;i++)if(weight[i])for(let k=0;k<3;k++)data[4*i+k]/=weight[i]
-  const state=new Vector4(1,thickness,rim,0),geo=new BufferGeometry()
+  const state=new Vector4(1,thickness,rim,snow),geo=new BufferGeometry()
   geo.setAttribute('position',at.clone());geo.setAttribute('normal',normal.clone());geo.setIndex(index.clone())
   geo.setAttribute('icGlaze',new BufferAttribute(data,4))
-  geo.computeBoundingBox();geo.boundingBox.expandByScalar(thickness)
+  geo.computeBoundingBox();geo.boundingBox.expandByScalar(thickness+.002)
   geo.boundingSphere=geo.boundingBox.getBoundingSphere(new Sphere())
-  const ice=await createIceMaterial({renderer,seed,frost:.05,cracks:.35,depth:.12,scale:.5,clarity:.8,leak:0,...look,
+  const ice=await createIceMaterial({renderer,seed,frost:0,cracks:.3,depth:.06,scale:.5,clarity:.3,leak:0,...look,film:new Vector4(thickness,rim,snow,0),
     deform:{code:glaze,attributes:{icGlaze:'vec4f'},types:{icState:'vec4f'},uniforms:{icState:{value:state}}}})
-  const mesh=dressIce(new Mesh(geo,ice));mesh.name='Ice glaze';mesh.castShadow=mesh.receiveShadow=true
+  const mesh=dressIce(new Mesh(geo,ice));mesh.name='Ice glaze';mesh.receiveShadow=true
   let live=true
   return {object:mesh,mesh,material:ice,
     set({freeze=state.x}={}){

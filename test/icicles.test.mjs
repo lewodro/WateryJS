@@ -19,6 +19,9 @@ test('a row of icicles is seeded, stays on the lip and completes at full freeze'
     starts.add(start)
   }
   assert.ok(starts.size>30)
+  // Crowded places and gaps, few long ones among many short.
+  const x=Array.from({length:40},(_,i)=>a.root[4*i]).sort((p,q)=>p-q),gaps=x.slice(1).map((v,i)=>v-x[i])
+  assert.ok(Math.max(...gaps)>4*3/40)
 })
 test('icicle state is bounded, repeatable and hidden without ice',async()=>{
   const row=await createIcicles({anchors:line,count:12,seed:3,length:.6,fall:1})

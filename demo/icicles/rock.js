@@ -61,7 +61,7 @@ export function shelter(){
     tone.setRGB(l*.74,l*.92,l*1.26)
     // Damp streaks under the lip where water keeps running.
     tone.multiplyScalar(1-.4*smooth(.5,.8,noise(x*3.1+.6*noise(y*4,x*5),11))*smooth(.2,.9,y)*smooth(2.6,2.2,y))
-    const snow=smooth(.5,.72,up+.45*(ridge(x*2.3,z*2.3+80)-.5))*(y>1?smooth(2.5,2.75,y):smooth(-1.7,-.2,z+.7*(noise(x*1.3,z*1.3)-.5)))
+    const snow=smooth(.5,.72,up+.45*(ridge(x*2.3,z*2.3+80)-.5))*(y>1?0:smooth(-1.7,-.2,z+.7*(noise(x*1.3,z*1.3)-.5)))
     const s=1.4+.06*fleck
     color[k]=tone.r+(s-tone.r)*snow;color[k+1]=tone.g+(s*1.01-tone.g)*snow;color[k+2]=tone.b+(s*1.04-tone.b)*snow
   }
@@ -100,7 +100,22 @@ export function shelter(){
   const level=raw.map((p,i)=>{let s=0,n=0;for(let j=Math.max(0,i-9);j<=Math.min(raw.length-1,i+9);j++){s+=lipRow[j][1];n++}return s/n})
   geo.clearGroups();const cut=6*columns*curve.findIndex((c,j)=>j>rows/2&&c.y<0)
   geo.addGroup(0,cut,0);geo.addGroup(cut,index.length-cut,1)
-  return {geometry:geo,lip:lipRow,ceiling:hang(.72,12),
+  // Snow fills the joints of the stone: the top once more, much smoother.
+  const tops=curve.findIndex((p,j)=>j>20&&p.y<2.6),w=columns+1
+  let soft=position.slice(0,3*w*(tops+1))
+  const blur=(step,count,reach)=>{
+    const out=new Float32Array(soft.length)
+    for(let k=0;k<w*(tops+1);k++){
+      const at=step===1?k%w:k/w|0
+      let a=Math.min(reach,at,count-1-at)
+      for(let q=-a;q<=a;q++)for(let e=0;e<3;e++)out[3*k+e]+=soft[3*(k+q*step)+e]/(2*a+1)
+    }
+    soft=out
+  }
+  for(let i=0;i<3;i++){blur(1,w,6);blur(w,tops+1,3)}
+  const mantle=new BufferGeometry()
+  mantle.setAttribute('position',new BufferAttribute(soft,3));mantle.setIndex(index.slice(0,6*columns*tops));mantle.computeVertexNormals()
+  return {geometry:geo,mantle,lip:lipRow,ceiling:hang(.72,12),
     // A calm version of the edge, for the glaze.
     lipAt(x){
       const i=Math.max(0,Math.min(raw.length-1.001,(x-raw[0][0])/(raw[1][0]-raw[0][0]))),k=Math.floor(i),f=i-k

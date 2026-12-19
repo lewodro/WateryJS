@@ -214,7 +214,7 @@ const ice = await createIceMaterial({ renderer, seed: 7, snow: 0.6, frost: 0.15 
 scene.add(new THREE.Mesh(blockGeometry, ice))
 ```
 
-`createIcicles` hangs a seeded row of icicles on exact points, or `count` of them along `{line: [...]}`. An anchor is a position or `{position, normal, share}` with the outward normal and the share of drip water. Wet places freeze first and grow longest. Each icicle starts at its own threshold as a thin spike, then thickens and joins its neighbours at the root. Drops hang and fall as a function of `seconds`. `iceCrust` grows a glaze over an indexed stone mesh, led by `cover(position, normal)`. Both take `freeze` from 0 to 1. Lower it again to melt them. Anchors are in the space of the returned object. Gravity is its -Y axis.
+`createIcicles` hangs a seeded row of icicles on exact points, or `count` of them along `{line: [...]}`. An anchor is a position or `{position, normal, share}` with the outward normal and the share of drip water. Wet places freeze first and grow longest. Each icicle starts at its own threshold as a thin spike, then thickens and joins its neighbours at the root. Drops hang and fall as a function of `seconds`. `iceCrust` grows a glaze over an indexed stone mesh, led by `cover(position, normal)`. It is a transparent film: thin parts wet and darken the stone, thick parts pool pale blue, and the edge is cut per pixel. With `snow: 1` it makes a soft snow cap. Both take `freeze` from 0 to 1. Lower it again to melt them. Anchors are in the space of the returned object. Gravity is its -Y axis.
 
 ```js
 const row = await createIcicles({ renderer, anchors: { line: lipPoints }, count: 60, length: [0.06, 0.9] })
