@@ -4,7 +4,8 @@ import {createWaterUniforms,getWaterPreset,createSplashPool,createBuoyancySolver
   createWetnessTracker,sampleWaveHeight} from '../src/index.js'
 import {createHullForm} from '../src/skiff/hull.js'
 import {buildBoat} from '../demo/skiff/boat.js'
-import {landscape,grain,bed} from './cove.js'
+import {landscape,grain,bed,common} from './cove.js'
+import {bowSpray} from './spray.js'
 import {createRipples} from './ripples.js'
 import {vertex,surface,screen,scenePlate,finish} from './light.js'
 
@@ -16,7 +17,7 @@ renderer.toneMapping=T.ACESFilmicToneMapping
 renderer.toneMappingExposure=1.09
 renderer.info.autoReset=false
 const camera=new T.PerspectiveCamera(54,1,.032,660),reflectCam=camera.clone(),flat=new T.Camera()
-const scene=new T.Scene(),v=(...x)=>new T.Vector3(...x)
+const scene=new T.Scene(),fx=new T.Scene(),v=(...x)=>new T.Vector3(...x)
 const light=new T.DirectionalLight(0xffdfb8,2.38)
 scene.add(light,new T.HemisphereLight(0xf6faff,0x709aab,1.67))
 const target=()=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType})
@@ -25,7 +26,7 @@ opaque.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
 const ripple=createRipples(renderer,bed)
 const u=createWaterUniforms({preset:'lagoon',windDir:[.6,-.8]},T)
 for(const [key,value] of Object.entries({craft:new T.Vector4(),res:new T.Vector2(),waves:ripple.texture,ahead:0,
-  wet:1,glacier:0,below:0,lightTint:v(1,.74,.46),grain:grain(seed),reflected:reflected.texture,
+  absorb:v(),silt:0,wet:1,glacier:0,below:0,lightTint:v(1,.74,.46),grain:grain(seed),reflected:reflected.texture,
   reflectionVP:new T.Matrix4(),invView:new T.Matrix4(),mirror:0,substrate:opaque.texture,depthMap:opaque.depthTexture,hdr:final.texture}))u[key]={value}
 const sunCam=new T.OrthographicCamera(-51,51,49,-49,.25,210)
 sunCam.position.set(36,42,-99);sunCam.lookAt(0,0,-12);sunCam.updateMatrixWorld()
@@ -81,23 +82,36 @@ function hold(){
  held.material.uniforms.plate.value=plate;dissolve=1
 }
 
-const spray=createSplashPool({maxParticles:1850}),g=new T.BufferGeometry()
+// Pool for splashes under the pointer. The bow throws its own fans.
+const spray=createSplashPool({maxParticles:256}),g=new T.BufferGeometry()
 for(const [k,src,n] of [['position',spray.positions,3],['aScale',spray.scales,1],['opacity',spray.alphas,1],['speed',spray.velocities,3]])
  g.setAttribute(k,new T.BufferAttribute(src,n).setUsage(T.DynamicDrawUsage))
 const drops=new T.Points(g,new T.ShaderMaterial({uniforms:u,transparent:true,depthWrite:false,
  vertexShader:`attribute float opacity,aScale;attribute vec3 speed;varying float strength;uniform vec2 res;uniform float ahead;void main(){vec4 eye=modelViewMatrix*vec4(position+speed*ahead,1.);gl_Position=projectionMatrix*eye;
  gl_PointSize=clamp(res.y*aScale*.05/-eye.z,1.,11.);strength=opacity*smoothstep(-.03,.13,position.y);}`,
- fragmentShader:`varying float strength;void main(){float a=1.-smoothstep(.0,.51,length(gl_PointCoord-.5));gl_FragColor=vec4(1.7,1.53,1.24,a*strength*.62);}`}))
-drops.frustumCulled=false;scene.add(drops)
+ fragmentShader:`uniform sampler2D depthMap;uniform vec2 res;varying float strength;void main(){if(texture2D(depthMap,gl_FragCoord.xy/res).r<gl_FragCoord.z)discard;float a=1.-smoothstep(.0,.51,length(gl_PointCoord-.5));gl_FragColor=vec4(1.15,1.04,.86,a*strength*.6);}`}))
+drops.frustumCulled=false
+const fans=bowSpray(u,common)
+// After the water, which would otherwise paint over them.
+fx.add(drops,fans.group)
 const {sin,cos,min,max}=Math,clamp=x=>max(0,min(1,x)),S=(a,b,x)=>{const f=clamp((x-a)/(b-a));return f*f*(3-2*f)}
 const body={points:[[-.66,-1.28],[.66,-1.28],[-.66,1.28],[.66,1.28]],stiffness:173,draft:-.006}
 const hydro=createBuoyancySolver({windSpeed:2.5,windDir:[.6,-.8],damping:.79}),wet=createWetnessTracker()
 let tick=-1,still={y:0,pitch:0,roll:0},active='lagoon',dive=0,altitude=0,manual=false,orbit=0
 let from='lagoon',start=0,clock=0,freeze=false
 const presets=['lagoon','river','ocean','glacier']
+// The library presets describe water under a neutral sky. This is what each of
+// them looks like in a golden inlet: its own scatter colour, loss per metre
+// (red, green, blue) and share of suspended matter.
+const place={
+ lagoon:{shallowColor:0x9ab69c,deepColor:0x1f6266,absorb:[.4,.21,.195],silt:.2},
+ river:{shallowColor:0x8f7c48,deepColor:0x34371f,absorb:[.42,.46,.72],silt:.55},
+ ocean:{shallowColor:0x3f8494,deepColor:0x0b2d49,absorb:[.74,.3,.17],silt:.08},
+ glacier:{shallowColor:0xb5d6d2,deepColor:0x5c98a0,absorb:[.66,.4,.36],silt:.85},
+}
 const palette=Object.fromEntries(presets.map(key=>{
- const o=getWaterPreset(key)
- return [key,{...o,shallow:new T.Color(o.shallowColor),deep:new T.Color(o.deepColor)}]
+ const o={...getWaterPreset(key),...place[key]}
+ return [key,{...o,shallow:new T.Color(o.shallowColor),deep:new T.Color(o.deepColor),absorb:v(...o.absorb)}]
 }))
 function style(t){
  let a=from,b=active,h=S(0,1.04,t-start)
@@ -111,6 +125,7 @@ function style(t){
  const A=palette[a],B=palette[b],lerp=(x,y)=>x+(y-x)*h
  u.uShallowColor.value.lerpColors(A.shallow,B.shallow,h);u.uDeepColor.value.lerpColors(A.deep,B.deep,h)
  for(const k of ['clarity','shaftStrength','causticsStrength','foamStrength'])u['u'+k[0].toUpperCase()+k.slice(1)].value=lerp(A[k],B[k])
+ u.absorb.value.lerpVectors(A.absorb,B.absorb,h);u.silt.value=lerp(A.silt,B.silt)
  u.glacier.value=lerp(Number(a==='glacier'),Number(b==='glacier'))
  u.uWindSpeed.value=2.5+lerp(Number(a==='ocean'),Number(b==='ocean'))*2.7
  u.uFlowDir.value.set(0,1);u.uFlowSpeed.value=.63*lerp(Number(a==='river'),Number(b==='river'))
@@ -127,10 +142,6 @@ function run(t){
   u.wet.value=wet.update(1/60,h>.031)
   ripple.step(body.x,body.z+1.85,.432*cos(.36*sec),-4.05,tick,u.uFlowSpeed.value)
   spray.step(1/60)
-  for(const s of [-1,1]){
-    const z=body.z-.56+.38*sin(4*sec+s)
-    spray.emitWaveSpray(body.x+s*.715,body.y+.015,z,s,1,.67+.17*sin(sec*6.8+s),16)
-  }
  }
  u.waves.value=ripple.texture
  for(const a of Object.values(g.attributes))a.needsUpdate=true
@@ -142,6 +153,7 @@ function run(t){
  boat.group.position.set(x,at('y'),z)
  boat.group.rotation.set(at('pitch')+.036,-.104*cos(t*.36),at('roll'),'YXZ')
  u.ahead.value=f/60
+ fans.update(t,sampleWaveHeight(x,z-1,t,{windDir:[.6,-.8],windSpeed:2.5}).height+.1)
  boat.prop.rotation.z=t*31
  boat.frame.updateWorldMatrix(true,false);u.hullInverse.value.copy(boat.frame.matrixWorld).invert()
  u.craft.value.set(x,z,.432*cos(.36*t),-4.05)
@@ -187,7 +199,9 @@ function direct(t){
    }
  }
  eye.y=Math.max(eye.y,bed(eye.x,eye.z)+.49)
- camera.near=(!manual&&t>=7.5&&t<10.5) ? .14 : .032
+ // Nothing comes closer, and a nearer plane lets the floor boards flicker
+ // against the hull.
+ camera.near=.14
  camera.fov=fov;camera.updateProjectionMatrix();camera.position.copy(eye);camera.lookAt(look);camera.updateMatrixWorld()
  u.invView.value.multiplyMatrices(camera.matrixWorld,camera.projectionMatrixInverse)
  const depth=sampleWaveHeight(eye.x,eye.z,t,{windDir:[.6,-.8],windSpeed:2.5}).height-eye.y
@@ -196,7 +210,8 @@ function direct(t){
  u.uSunDir.value.set(.235-.012*t,.136+1.47*high,-1.).normalize()
  u.lightTint.value.set(1.,.67+.27*high,.325+.5*high)
  light.position.copy(u.uSunDir.value);light.color.copy(new T.Color().setRGB(...u.lightTint.value.toArray()))
- reflectCam.copy(camera);reflectCam.position.y=-eye.y;reflectCam.up.set(0,-1,0)
+ // A wider view than the eye's, or the mirror ends in pale bands at the sides.
+ reflectCam.copy(camera);reflectCam.fov=2*Math.atan(1.16*Math.tan(camera.fov*Math.PI/360))*180/Math.PI;reflectCam.updateProjectionMatrix();reflectCam.position.y=-eye.y;reflectCam.up.set(0,-1,0)
  reflectCam.lookAt(look.x,-look.y,look.z);reflectCam.updateMatrixWorld()
  u.reflectionVP.value.multiplyMatrices(reflectCam.projectionMatrix,reflectCam.matrixWorldInverse)
 }
@@ -204,12 +219,12 @@ function renderAt(t){
  renderer.info.reset()
  u.uTime.value=t;style(t);run(t);direct(t)
  const under=u.below.value>.5
- u.mirror.value=under?-1:1;boat.group.visible=drops.visible=!under
+ u.mirror.value=under?-1:1;boat.group.visible=!under
  renderer.setRenderTarget(reflected);renderer.render(scene,reflectCam)
- boat.group.visible=drops.visible=true
+ boat.group.visible=true
  u.mirror.value=0;renderer.setRenderTarget(opaque);renderer.render(scene,camera)
  renderer.setRenderTarget(final);renderer.render(copy,flat)
- renderer.autoClear=false;renderer.render(sheet,camera);renderer.autoClear=true
+ renderer.autoClear=false;renderer.render(sheet,camera);if(!under)renderer.render(fx,camera);renderer.autoClear=true
  renderer.setRenderTarget(null);renderer.render(output,flat)
 }
 function resize(){
@@ -227,6 +242,12 @@ if(capture||params.has('clean'))document.body.classList.add('clean')
 document.querySelector('#load').remove()
 renderAt(0)
 window.cinema={canvas,renderAt,stats}
+// A capture can hold one water and the orbit view: ?capture&water=river&orbit=.8
+if(capture){
+ if(presets.includes(params.get('water'))){from=active=params.get('water');manual=true;start=-9}
+ if(params.has('orbit')){manual=true;orbit=Number(params.get('orbit'))}
+ Object.assign(window,{renderAt,ready:true})
+}
 if(!capture){
  panel.hidden=false
  const pause=document.querySelector('#play'),toggle=document.querySelector('#dive'),plants=document.querySelector('#plants')
@@ -239,9 +260,9 @@ if(!capture){
   url.searchParams.set('env',trees.visible?'original':'plain')
   history.replaceState(null,'',url)
   vegetation()
-  boat.group.visible=drops.visible=false
+  boat.group.visible=false
   captureShadow()
-  boat.group.visible=drops.visible=true
+  boat.group.visible=true
   schedule()
  }
  let last=0,id=0,drag=null
@@ -275,7 +296,7 @@ if(!capture){
    if(drag&&Math.abs(e.clientX-drag.x)<4){
      const rc=new T.Raycaster();rc.setFromCamera(new T.Vector2(2*e.clientX/innerWidth-1,1-2*e.clientY/innerHeight),camera)
      const p=rc.ray.intersectPlane(new T.Plane(up,0),v())
-     if(p){ripple.hit(p.x,p.z);spray.emitSplash(p.x,0,p.z,.8,85)}
+     if(p){ripple.hit(p.x,p.z);spray.emitSplash(p.x,0,p.z,.8,26)}
    }
    drag=null;schedule()
  }
