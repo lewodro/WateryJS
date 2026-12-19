@@ -150,7 +150,7 @@ fn iceInside(body:vec4f,mask:vec4f,p:vec3f,ray:vec3f,up:f32,foot:f32,amount:vec4
   return vec4f(clamp(own*(.62*walls+.8*fine),0.,1.),clamp(air*amount.z*.5,0.,1.),lens,skin.a);
 }`),
   bend:pair(`
-fn iceBend(mask:vec4f,p:vec3f,foot:f32,shape:vec4f,TEX(field))->vec3f{
+fn iceBend(mask:vec4f,p:vec3f,foot:f32,shape:vec4f,ribs:vec4f,TEX(field))->vec3f{
   let q:vec3f=p/shape.x;
   let lod:f32=log2(max(.0001,64.*foot/shape.x));
   let a:vec4f=READ(q*2.3+vec3f(.17,.61,.43),lod+1.2,@);
@@ -159,25 +159,35 @@ fn iceBend(mask:vec4f,p:vec3f,foot:f32,shape:vec4f,TEX(field))->vec3f{
   let broad:vec3f=vec3f(a.r,a.a,1.-a.r*.5-a.a*.5)-vec3f(.5);
   let fine:vec3f=vec3f(b.a,c.a,b.r)-vec3f(.5);
   let rough:f32=max(mask.x,.7*mask.y);
-  return (broad*(.3-.12*mask.x)+fine*(.09+.32*rough))*(1.-.6*mask.z);
+  // Growth rings of dripping water, about a centimetre apart.
+  let w:f32=6.2832/ribs.y;
+  let ring:f32=sin(p.y*w+7.*(a.r-.5)+2.*sin(p.y*w*.31))*ribs.x*smoothstep(.35,.7,.6*a.a+.4*b.r)*(1.-smoothstep(.12,.42,foot/ribs.y));
+  return (broad*(.3-.12*mask.x)+fine*(.09+.32*rough))*(1.-.6*mask.z)+vec3f(0.,.34*ring*(1.-mask.x),0.);
 }`),
   body:pair(`
-fn iceBody(body:vec4f,mask:vec4f,inner:vec4f,absorb:vec3f,up:f32)->vec3f{
+fn iceBody(body:vec4f,mask:vec4f,inner:vec4f,absorb:vec3f,ribs:vec4f,face:f32)->vec3f{
   let path:f32=mask.w*(1.7-.75*inner.z);
   let clear:vec3f=vec3f(.8,.93,.985)*exp(-absorb*(path+.045))+vec3f(.004,.07,.15)*(1.-exp(-absorb.g*path));
   let pale:vec3f=mix(vec3f(.88,.955,1.),exp(-absorb*.06),.5);
-  var col:vec3f=clear*(.3+.72*inner.z);
-  col=mix(col,pale,clamp(inner.x*.82+inner.y*.5,0.,.94));
   let white:f32=clamp(body.y,0.,1.)*step(.00001,body.x);
-  col=mix(col,vec3f(.83,.925,.97),white*(.3+.55*inner.w));
+  let core:f32=clamp(face,0.,1.);
+  // Clear, thin ice mostly shows what lies behind it: dark in the middle,
+  // with light gathered along the outline.
+  let see:f32=ribs.z*(1.-.7*white)*exp(-1.5*path);
+  var col:vec3f=clear*(.3+.72*inner.z)*(1.-see*(.3+.6*core*core));
+  col=mix(col,pale,clamp(inner.x*.82+inner.y*.5,0.,.94));
+  col=mix(col,vec3f(.83,.925,.97),white*(.3+.55*inner.w)*mix(1.,.3+.7*core,ribs.z));
   col=mix(col,vec3f(.76,.885,.96),mask.y*(.4+.36*inner.w));
   col=col*(1.-.16*mask.z);
   return mix(col,vec3f(.885,.925,.965)*(.93+.12*inner.w),mask.x);
 }`),
   glow:pair(`
-fn iceGlow(mask:vec4f,inner:vec4f,absorb:vec3f)->vec3f{
+fn iceGlow(mask:vec4f,inner:vec4f,absorb:vec3f,ribs:vec4f,face:f32)->vec3f{
+  // A clear rod is a lens: the light behind it gathers near the outline.
+  let core:f32=clamp(face,0.,1.);
+  let lens:f32=mix(1.,.16+.95*pow(1.-core,1.5)+.5*inner.x,ribs.z);
   let open:f32=(1.-.86*mask.x)*(1.-.35*mask.y);
-  return exp(-absorb*(mask.w*.8+.02))*(open*(.4+.6*inner.z)*(1.-.3*inner.x)*(.35+.65*exp(-mask.w*1.6)));
+  return exp(-absorb*(mask.w*.8+.02))*(open*lens*(.4+.6*inner.z)*(1.-.3*inner.x)*(.35+.65*exp(-mask.w*1.6)));
 }`),
   rough:pair(`
 fn iceRough(mask:vec4f,inner:vec4f,foot:f32)->f32{
@@ -190,7 +200,7 @@ fn iceRough(mask:vec4f,inner:vec4f,foot:f32)->f32{
 fn iceLeak(n:vec3f,v:vec3f,l:vec3f)->f32{
   let wrap:f32=clamp(.42-.58*dot(n,l),0.,1.);
   let through:f32=clamp(-dot(v,normalize(l+n*.28)),0.,1.);
-  return .34*wrap*wrap+.2*wrap+1.15*pow(through,5.);
+  return .34*wrap*wrap+.18*wrap+.95*pow(through,5.);
 }`),
   // Without an environment map the ambient light stands in for the sky, so a
   // glancing view still gives ice its bright, cold rim.
@@ -210,10 +220,10 @@ const finite=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi
  * vertices in the same small WGSL subset for both backends, see src/ice/icicles.js.
  */
 export async function createIceMaterial({renderer,seed=6138,tint=[.1,.5,.8],snow=0,frost=.15,bubbles=.5,cracks=.5,
-  thickness=.35,depth=.35,scale=1,sky=1,leak=.5,side=FrontSide,deform=null}={}){
+  thickness=.35,depth=.35,scale=1,sky=1,leak=.5,ribs=0,ribSpacing=.01,clarity=0,side=FrontSide,deform=null}={}){
   if(!Number.isFinite(seed))throw RangeError('Invalid ice seed')
   if(![snow,frost,bubbles,cracks].every(v=>finite(v,0,1)))throw RangeError('Ice amounts run from 0 to 1')
-  if(![thickness,depth,scale].every(v=>finite(v,1e-4,1e4))||!finite(sky,0,10)||!finite(leak,0,1))throw RangeError('Invalid ice measure')
+  if(![thickness,depth,scale].every(v=>finite(v,1e-4,1e4))||!finite(sky,0,10)||!finite(leak,0,1)||!finite(ribs,0,1)||!finite(clarity,0,1)||!finite(ribSpacing,1e-4,1e3))throw RangeError('Invalid ice measure')
   const color=tint?.isColor||typeof tint==='string'||typeof tint==='number'?new Color(tint).toArray():tint
   if(!Array.isArray(color)||color.length!==3||!color.every(v=>finite(v,0,1)))throw RangeError('Expected an ice tint')
   const gpu=!!renderer?.isWebGPURenderer,field=volume(seed)
@@ -221,6 +231,7 @@ export async function createIceMaterial({renderer,seed=6138,tint=[.1,.5,.8],snow
   const u={
     amount:{value:new Vector4(snow,frost,bubbles,thickness)},
     shape:{value:new Vector4(scale,cracks,sky,leak)},
+    ribs:{value:new Vector4(ribs,ribSpacing,clarity,0)},
     absorb:{value:new Vector3(...color.map(v=>-Math.log(Math.max(.002,v))/depth))},
     field:{value:field},...deform?.uniforms
   }
@@ -286,7 +297,7 @@ function classic(u,deform){
   iceP+=fract(float(gl_InstanceID)*vec3(.618,.755,.57))*7.;
   #endif
   `+(deform?`iceD=iceMatter${args};`:'iceD=ice==vec4(0.,0.,0.,1.)?vec4(0.):ice;'))
-    shader.fragmentShader=link+'uniform vec4 amount,shape;uniform vec3 absorb;uniform highp sampler3D field;\n'+shader.fragmentShader
+    shader.fragmentShader=link+'uniform vec4 amount,shape,ribs;uniform vec3 absorb;uniform highp sampler3D field;\n'+shader.fragmentShader
       .replace('#include <lights_physical_pars_fragment>','#include <lights_physical_pars_fragment>\n'+[read3.glsl,...order.map(k=>shaders[k].glsl)].join('\n')+`
 vec3 iceThrough,iceOpen;
 void iceDirect(const in IncidentLight light,const in vec3 at,const in vec3 n,const in vec3 v,const in vec3 c,const in PhysicalMaterial m,inout ReflectedLight sum){
@@ -301,14 +312,14 @@ void iceDirect(const in IncidentLight light,const in vec3 at,const in vec3 n,con
   vec3 iceV=normalize(vViewPosition),iceUp=(viewMatrix*vec4(0.,1.,0.,0.)).xyz;
   float iceFoot=max(length(dFdx(iceP)),length(dFdy(iceP)));
   vec4 iceM=iceMask(iceD,dot(normal,iceUp),dot(normal,iceV),iceP,iceFoot,amount,shape,field);
-  vec3 iceB=iceBend(iceM,iceP,iceFoot,shape,field);
+  vec3 iceB=iceBend(iceM,iceP,iceFoot,shape,ribs,field);
   vec3 iceN=normalize(normal+iceXn*iceB.x+iceYn*iceB.y+iceZn*iceB.z);
   vec3 iceR=refract(-iceV,normalize(mix(normal,iceN,.45)),.763);
   vec4 iceI=iceInside(iceD,iceM,iceP,vec3(dot(iceR,iceXn),dot(iceR,iceYn),dot(iceR,iceZn)),dot(iceR,iceUp),iceFoot,amount,shape,field);
   normal=iceN;
-  diffuseColor.rgb*=iceBody(iceD,iceM,iceI,absorb,dot(normal,iceUp));
+  diffuseColor.rgb*=iceBody(iceD,iceM,iceI,absorb,ribs,dot(normal,iceV));
   roughnessFactor=iceRough(iceM,iceI,iceFoot);
-  iceThrough=iceGlow(iceM,iceI,absorb);`)
+  iceThrough=iceGlow(iceM,iceI,absorb,ribs,dot(normal,iceV));`)
       .replace('#include <lights_fragment_begin>',ShaderChunk.lights_fragment_begin
         .replace(/(get(Point|Spot|Directional)LightInfo\([^;]*;)/g,'$1\n\t\ticeOpen = directLight.color;')
         // Only a sun reaches through its own shadow. Lamps keep theirs.
@@ -341,7 +352,7 @@ async function nodes(u,deform){
     positionGeometry,positionLocal,positionViewDirection,normalGeometry,refract,roughness,sampler,texture3D,transformNormalToView,uniform,varying,vec3,vec4,wgslFn}=t
   const helper=wgslFn(read3.wgsl)
   const call=Object.fromEntries(order.map(k=>[k,wgslFn(shaders[k].wgsl,needs[k]?[helper]:[])]))
-  const [amount,shape,absorb]=['amount','shape','absorb'].map(k=>uniform(u[k].value))
+  const [amount,shape,ribs,absorb]=['amount','shape','ribs','absorb'].map(k=>uniform(u[k].value))
   const map=texture3D(u.field.value),tex=[map,sampler(map)]
   let place=null,facing=null,matter=null
   if(deform){
@@ -350,9 +361,10 @@ async function nodes(u,deform){
         const entry=u[k],n=uniform(entry.value)
         return typeof entry.value==='number'?n.onObjectUpdate(()=>entry.value):n
       })]
-    // The entry of a wgslFn must come first. The rest follow as helpers.
-    const source=deformSource(deform),parts=source.split(/(?=\bfn\s)/).filter(s=>/^fn\s/.test(s))
-    const entry=name=>wgslFn(shaderPair([...parts].sort((a,b)=>b.startsWith('fn '+name+'(')-a.startsWith('fn '+name+'(')).join('\n')).wgsl)(...inputs)
+    // Three entries share the helpers, so those are includes and appear once.
+    const parts=deformSource(deform).split(/(?=\bfn\s)/).filter(s=>/^fn\s/.test(s)),named=s=>s.match(/^fn\s+(\w+)/)[1]
+    const own=parts.filter(s=>!['icePlace','iceFacing','iceMatter'].includes(named(s))).map(s=>wgslFn(shaderPair(s).wgsl))
+    const entry=name=>wgslFn(shaderPair(parts.find(s=>named(s)===name)).wgsl,own)(...inputs)
     place=entry('icePlace');facing=entry('iceFacing');matter=entry('iceMatter')
   }
   // Body axes in view space. Instances up to the usual uniform limit carry
@@ -375,11 +387,11 @@ async function nodes(u,deform){
   const N0=deform?varying(transformNormalToView(facing),'iceN').normalize():normalViewGeometry
   const foot=dFdx(P).length().max(dFdy(P).length())
   const mask=call.mask(D,N0.dot(up),N0.dot(V),P,foot,amount,shape,...tex)
-  const bend=call.bend(mask,P,foot,shape,...tex)
+  const bend=call.bend(mask,P,foot,shape,ribs,...tex)
   const normal=N0.add(X.mul(bend.x),Y.mul(bend.y),Z.mul(bend.z)).normalize()
   const R=refract(V.negate(),mix(N0,normal,.45).normalize(),.763)
   const inner=call.inside(D,mask,P,vec3(R.dot(X),R.dot(Y),R.dot(Z)),R.dot(up),foot,amount,shape,...tex)
-  const glow=call.glow(mask,inner,absorb)
+  const glow=call.glow(mask,inner,absorb,ribs,normal.dot(V))
   class IceLight extends PhysicalLightingModel{
     direct(input,builder){
       super.direct(input,builder)
@@ -401,7 +413,7 @@ async function nodes(u,deform){
   const material=new IceNodeMaterial()
   if(deform)material.positionNode=place
   material.normalNode=normal
-  material.colorNode=call.body(D,mask,inner,absorb,normal.dot(up))
+  material.colorNode=call.body(D,mask,inner,absorb,ribs,normal.dot(V))
   material.roughnessNode=call.rough(mask,inner,foot)
   material.metalnessNode=float(0)
   return material
