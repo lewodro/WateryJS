@@ -679,6 +679,17 @@ ${shorePonds}
 vec2 waWashUV(vec2 tile){
   return vec2(tile.x,(clamp(tile.y,.0,1.)*waWashState.x+1.)/(2.*waWashState.x+4.));
 }
+// Sand the run-out has reached: darker, with a sheen at grazing angles.
+vec3 waSoaked(vec3 rgb,vec3 ground,vec3 view,float covered){
+  float wet=1.-smoothstep(.0,.24,ground.y-waEye.w);
+  if(waWashBox.z>.0){
+    vec2 tile=(ground.xz-waWashBox.xy)*waWashBox.zw;
+    wet=mix(wet,read_waBank(waWashUV(tile),.0).b,waMargin(tile));
+  }
+  vec3 shine=waSkyLight(reflect(view,vec3(0.,1.,0.)),2.);
+  float glancing=waFresnel(clamp(-view.y,.0,1.));
+  return mix(rgb,mix(rgb*.51,shine,glancing*.71),max(wet,covered));
+}
 vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   vec3 start=waEye.xyz;
   vec3 sight=waView(uv);
@@ -736,18 +747,7 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
       masked=1.;
       range=sheetRange;
       if(range>=z){
-        if(waVolume.z>.5){
-          float gap=base.y-waEye.w;
-          float wet=1.-smoothstep(.0,.24,gap);
-          if(waWashBox.z>.0){
-            vec2 tile=(base.xz-waWashBox.xy)*waWashBox.zw;
-            vec4 film=read_waBank(waWashUV(tile),.0);
-            wet=mix(wet,film.b,waMargin(tile));
-          }
-          vec3 shine=waSkyLight(reflect(view,vec3(0.,1.,0.)),2.);
-          float glancing=waFresnel(clamp(-view.y,.0,1.));
-          return mix(opaque,mix(opaque*.51,shine,glancing*.71),wet);
-        }
+        if(waVolume.z>.5)return waSoaked(opaque,base,view,.0);
         return opaque;
       }
       level=start.y+range*sight.y;
@@ -1063,6 +1063,13 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   vec3 loss=waExtinction();
   vec3 trans=exp(-loss*path)*waLightLeg(receiver,entry,lightLevel,open,focus);
   vec3 veil=waTone.rgb*(.43+.64*field.a*openAt)*(1.-exp(-path*(density+.57)));
+  // The sand under the film is as dark as the wet sand beside it. Deeper
+  // water fills with its own light and hides that difference.
+  bool washed=waVolume.z>.5&&curl>.5;
+  if(washed){
+    bed*=mix(.51,1.,smoothstep(.04,.55,depth));
+    opaque=waSoaked(opaque,base,view,smoothstep(-.004,.002,raw));
+  }
   vec3 inside=bed*trans+veil;
   if(curl>.5){
     // At the lip, the straight-ahead background can be tens of metres
@@ -1280,6 +1287,9 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
       if(crown>.0)film=mix(film,waRollFilm(materialPoint,white,width),crown);
     }
     if(beach>.0){
+      // The running edge gathers the bubbles of the film into a broken lace.
+      float grit=read_waNoise(p*1.7,lod).a;
+      white=max(white,(.18+.5*grit)*beach*waVolume.z*(1.-smoothstep(.002,.008,raw)));
       // Where a bore overruns the film ahead, two patterns meet in one cell.
       // Widen the footprint by that compression, or it draws fine lines.
       vec2 spot=(p-waWashBox.xy)*waWashBox.zw;
@@ -1293,7 +1303,7 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
       }
       film=mix(film,raft,beach);
     }
-    foam=clamp(waChart.z*film.x*smoothstep(.0,.013,raw),.0,1.);
+    foam=clamp(waChart.z*film.x*smoothstep(.0,mix(.013,.004,beach),raw),.0,1.);
     float faceLight=clamp(.39+.61*dot(normal,waSun.xyz),.0,1.);
     vec3 milk=(waSky.rgb*(.25+.16*film.w)+waLight.xyz*(.13+.61*faceLight)*direct)*film.y;
     vec3 emulsion=waTone.rgb*1.14+vec3(.039,.1,.11)*(.46+film.z);
@@ -1370,7 +1380,13 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     lit=mix(lit,scatter,lipShade*.18);
   }
   float haze=1.-exp(-waAir.w*range);
-  lit=mix(lit,waSky.rgb,haze);
+  vec3 air=waSky.rgb;
+  // Far open sea ends in the foot of the sky it stands against.
+  if(washed&&waSky.w>.0){
+    air=waSkyLight(vec3(view.x,.0,view.z),2.);
+    haze=max(haze,.92*smoothstep(35.,120.,range));
+  }
+  lit=mix(lit,air,haze);
   float rim=1.-smoothstep(.0,.053,max(.0,raw));
   float film=smoothstep(-.001,.008,raw);
   film*=curtainCover;

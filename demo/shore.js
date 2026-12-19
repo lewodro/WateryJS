@@ -38,7 +38,7 @@ export function shore(scene,seed,neutral=false) {
     }})
   // The splash layer throws all airborne water; no loose specks on top.
   return {bed,seed,emitters:[],track:sheet.spray,settings:{
-    bank:null,sheet,sheetOnly:true,field,environment:map,environmentIntensity:.6,level:0,sun,horizon:[.36,.62,.82],sunlight:[1,.88,.68],
+    bank:null,sheet,sheetOnly:true,field,environment:map,environmentIntensity:.82,level:0,sun,horizon:[.36,.62,.82],sunlight:[1,.88,.68],
     tint:[.005,.125,.14],wind:.26,waves:.6,flow:1,density:.86,caustics:.46,haze:.004,rain:0,intensity:1.13,
     wetSand:true
   }}
