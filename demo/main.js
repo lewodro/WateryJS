@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { createAirProbe, createWaterSpray, createSplash, createSurfSplash, createBedSurvey, createWater, createWaterSound, createWaterListener } from '../src/index.js'
 import { wadeStudy } from './wade.js'
 import { inland as names, setPlay } from './dock.js'
+import { createPacer } from './pace.js'
 import { preparePlants } from './plants.js'
 import { shore, surfStudy } from './shore.js'
 import { gustStudy } from './gust.js'
@@ -335,12 +336,12 @@ async function start() {
     status.hidden = true
     refresh()
   }
-  const step = 1000 / (params.get('fps') === '30' ? 30 : 60)
+  const pacer = createPacer(params.get('fps') === '30' ? 30 : 60)
   function update(now) {
     request = undefined
     if (document.hidden || warming) return
     const dt = now - (last ?? now)
-    if (last == null || dt >= step-0.6) {
+    if (pacer.due(now) || last == null) {
       const clip=lab?.clip
       const next=seconds+(playing?Math.min(.075,dt*.001)*(clip?.speed??1):0)
       draw(clip?Math.min(clip.end,next):next)

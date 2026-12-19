@@ -75,7 +75,7 @@ vec3 waSkyLight(vec3 d,float level){
   if(waSky.w>0.){
     vec2 uv=vec2(atan(direction.x,-direction.z)*.159154943+.5,asin(direction.y)*.318309886+.5);
     vec3 env=read_waEnv(uv,level).rgb;
-    c=mix(c,env,waSky.w);
+    c=env*waSky.w;
   }
   return c;
 }

@@ -226,6 +226,7 @@ For underwater close-ups, `particleScale` multiplies the physical radius of susp
 | `shades` | Up to two sun occluders `{centre, u, v}`: rectangles with half axes in metres. Their penumbra follows the finite solar disc. `null` (default) disables them. |
 | `inspect` | Up to three diagnostic names (not `final` or `wetness`) drawn as minified insets in the lower right corner, first name leftmost. `null` (default) disables them. |
 | `environment` | Equirectangular texture, −Z at U = 0.5, +Y at V = 1. `horizon` and `zenith` supply the analytic fallback. |
+| `environmentIntensity` | 0.01–8, default 1. Brightness of the reflected `environment`. Use the factor the visible sky is drawn with. |
 | `reflections`, `mirror` | Screen trace by default. A positive mirror scale up to 1 enables an extra clipped camera in `render` for the unbounded mean plane. Use 0.46 for the demo tier. |
 | `reflected` | Optional host mirror texture for `compose`. Use `createWaterMirror(renderer).capture(scene,camera,level,width,height)` after updating the camera. |
 | `survey` | Optional static top-down colour/depth capture. Offscreen refraction and reflected underwater rays can read this layer. |
