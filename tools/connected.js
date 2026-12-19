@@ -1,8 +1,9 @@
 // Importable host test. Uses only public WateryJS entry points, no lab state.
 // A flume above a pond checks that the two intervals at one XZ remain distinct.
-import {BoxGeometry,DirectionalLight,HemisphereLight,Mesh,MeshStandardMaterial,Vector3,Spherical} from 'three'
-import {createWater,createWaterNetwork,createSpillway,createCascade,createWaterWeather} from '../src/index.js'
+import {DirectionalLight,HalfFloatType,HemisphereLight,Spherical,UnsignedByteType,Vector3} from 'three'
+import {createBedSurvey,createWater,createWaterNetwork,createSpillway,createCascade,createWaterWeather} from '../src/index.js'
 import {horizon} from '../demo/horizon.js'
+import {buildSite,poolBed} from './connected-site.js'
 
 export async function build({r,scene,camera,params=new URLSearchParams(),seed=6138,inputs={}}){
   const stage=1.28,start=-1.42,width=2.86
@@ -13,7 +14,7 @@ export async function build({r,scene,camera,params=new URLSearchParams(),seed=61
   const network=createWaterNetwork({bodies:[
     {id:'reach',minX:-1.43,maxX:1.43,minZ:-10,maxZ:start-.29,level:stage,floor:.935,
       area:6.32,section:width,direction:[0,1],source:stream},
-    {id:'lake',minX:-5.5,maxX:5.5,minZ:-4.8,maxZ:6.5,level:0,floor:-1.46,bed:(x,z)=>islet(x,z)?.34:-1.46,
+    {id:'lake',minX:-5.5,maxX:5.5,minZ:-4.8,maxZ:6.5,level:0,floor:-1.46,bed:(x,z)=>islet(x,z)?.34:poolBed(x,z),
       section:11,direction:[0,1],source:(t,h)=>-.262-.15*Math.max(0,h)},
     {id:'cistern',minX:2.52,maxX:5.45,minZ:-9,maxZ:-5.28,level:.78,floor:.2},
     {id:'west',minX:-5.5,maxX:-2.9,minZ:-9.2,maxZ:-5.28,level:.49,floor:-.48},
@@ -25,19 +26,8 @@ export async function build({r,scene,camera,params=new URLSearchParams(),seed=61
     source:t=>({wind:.31+.29*(stream(t)-.28),gust:.23,rain:.11*Math.max(0,stream(t)-.52),windX:.92,windZ:.31})})
   const sheet=createCascade({spill:spillway,bed:()=>-1.46,local:true,inletFloor:.935,columns:97,rows:54,poolRows:58})
   // Clear late morning over wooded hills. The pool mirrors the same sky.
-  const {map,sky}=horizon(scene,'slate',1.05)
-  const water=await createWater({renderer:r,seed,environment:map,horizon:[.5,.72,.88],sunlight:[1,.9,.72],network,weatherField,sheet,crossing:.16,
-    sun:[.37,.79,-.49],density:.34,tint:[.008,.125,.135],wind:.32,intensity:1.4,waves:.36,
-    causticSpeed:.18,caustics:.62,backend:params.get('bake')||'auto'})
-  const geom=new BoxGeometry(),concrete=new MeshStandardMaterial({color:0x99938a,roughness:.71}),
-    dark=new MeshStandardMaterial({color:0x645f57,roughness:.84})
-  function solid(x,y,z,w,h,d,m=concrete){
-    const block=new Mesh(geom,m)
-    block.position.set(x,y,z);block.scale.set(w,h,d)
-    block.castShadow=block.receiveShadow=true
-    scene.add(block)
-  }
-  solid(0,-1.62,0,58,.32,58)
+  const {map,sky}=horizon(scene,'haze',1.05)
+  const blocks=[],solid=(x,y,z,w,h,d,tone)=>blocks.push({at:[x,y,z],size:[w,h,d],tone}),dark=.8
   solid(-2.45,-.58,.49,1.28,1.84,1.74,dark)
   for(const s of [-1,1]){
     solid(5.89*s,-.43,.85,.78,2.1,11.3)
@@ -54,11 +44,30 @@ export async function build({r,scene,camera,params=new URLSearchParams(),seed=61
     for(const side of [a-.11,b+.11])solid(side,.26,z+d/2,.22,1.67,d)
     for(const side of [z-.11,-5.17])solid(c,.26,side,b-a+.44,1.67,.22)
   }
-  const lamp=new DirectionalLight(0xffe8c4,3.2)
+  // Which water wets a face there: its own basin, seen from just outside the face.
+  const wetBy=(x,y,z)=>{
+    if(y>.82&&Math.abs(x)<1.44&&z>-10.01)return{y:stage,splash:.1}
+    if(x>2.5&&x<5.47&&z>-9.02&&z<-5.26)return{y:.78,splash:.05}
+    if(x>-5.52&&x<-2.88&&z>-9.22&&z<-5.26)return{y:.49,splash:.05}
+    if(Math.abs(x)>5.52||z<-4.82||z>6.52)return null
+    return{y:0,splash:.11+.15*Math.exp(-.55*((x/1.6)**2+(z+.7)**2))}
+  }
+  const site=buildSite(scene,blocks,wetBy,seed)
+  const lamp=new DirectionalLight(0xffe9cb,3.1)
   lamp.position.set(6,12,-7);lamp.castShadow=true
   Object.assign(lamp.shadow.camera,{left:-10,right:10,top:10,bottom:-10})
   lamp.shadow.mapSize.set(1024,1024);lamp.shadow.normalBias=.018
-  scene.add(lamp,new HemisphereLight(0xa9cff5,0x9a9080,1.05))
+  scene.add(lamp,new HemisphereLight(0xbcd6f2,0xa39c92,1.5))
+  // Refracted rays that leave the picture find the real floor here. Nothing
+  // above the pool surface is in it, so the flume does not roof it over.
+  const float=r.isWebGPURenderer||r.extensions.has('EXT_color_buffer_float')
+  const survey=createBedSurvey(r,{minX:-5.7,maxX:5.7,minZ:-5,maxZ:6.7,level:.02,depth:1.7,width:1024,
+    type:float?HalfFloatType:UnsignedByteType})
+  r.shadowMap.needsUpdate=true
+  survey.capture(scene)
+  const water=await createWater({renderer:r,seed,environment:map,horizon:[.5,.72,.88],sunlight:[1,.9,.72],network,weatherField,sheet,survey,crossing:.16,
+    sun:[.37,.79,-.49],density:.29,tint:[.012,.123,.16],wind:.32,intensity:1.4,waves:.36,
+    causticSpeed:.18,caustics:.62,backend:params.get('bake')||'auto'})
   const aim=new Vector3(),arm=new Vector3(),sph=new Spherical()
   const views={
     fall:[3,1.12,2.27,0,.49,-.91],
@@ -93,6 +102,6 @@ export async function build({r,scene,camera,params=new URLSearchParams(),seed=61
       if(Math.abs(balance.residual)>1e-8)throw Error('Network volume drift')
       return {study:'connected',value:jet.inFlight,unit:'m³',jet,balance}
     },
-    dispose(){water.dispose();sheet.dispose();weatherField.dispose();lamp.shadow.dispose();geom.dispose();concrete.dispose();map.dispose();sky.geometry.dispose();sky.material.dispose();dark.dispose()}
+    dispose(){water.dispose();survey.dispose();sheet.dispose();weatherField.dispose();lamp.shadow.dispose();site.dispose();map.dispose();sky.geometry.dispose();sky.material.dispose()}
   }
 }

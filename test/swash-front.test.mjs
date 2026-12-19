@@ -72,3 +72,10 @@ test('an approaching bore neither waits at a cell nor skips to the next', () => 
     assert.ok(jitter < .25, `front speed jitters by ${jitter.toFixed(2)} at ${rate} fps`)
   }
 })
+
+test('the even front still climbs the beach as far as a wave should', () => {
+  const s = swash()
+  let reach = 0
+  for (let t = 2; t < 4; t += .1) { s.advance(t); reach = Math.max(reach, s.measure().front) }
+  assert.ok(reach > 1.55 && reach < 1.8, `run-up ${reach.toFixed(2)} m`)
+})

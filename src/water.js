@@ -25,6 +25,7 @@ import { createLightField } from './light-field.js'
 import { createInterface } from './interface.js'
 import { checkAttachments } from './attachments.js'
 import { createWaterMirror } from './mirror.js'
+import { createDepthResolve } from './depth-resolve.js'
 import { contactLimit, contactRate, createContactField, createContacts, wetTexture } from './contact.js'
 import { extinction, lightBend, packShades, reflectance, sunEntry, sunFocus, sunOpen } from './transit.js'
 
@@ -111,10 +112,11 @@ const slots = ['waHitA', 'waHitB', 'waHitC', 'waHitD', 'waHitE', 'waHitF']
  * See docs/rendering.md for units, integration order and depth requirements.
  */
 export async function createWater({
-  renderer, seed = 0, detail = false, backend = 'auto', signal, onProgress, ...settings
+  renderer, seed = 0, detail = false, samples = 0, backend = 'auto', signal, onProgress, ...settings
 } = {}) {
   if (!renderer?.isWebGPURenderer && !renderer?.isWebGLRenderer) throw new TypeError('Expected a Three.js renderer')
   if (typeof detail !== 'boolean') throw new TypeError('Expected boolean detail')
+  if (samples !== 0 && samples !== 4) throw new RangeError('Expected 0 or 4 samples')
   validate(settings)
   signal?.throwIfAborted()
   const gpu = !!renderer.isWebGPURenderer
@@ -135,18 +137,22 @@ export async function createWater({
   const hdr = gpu || renderer.extensions.has('EXT_color_buffer_float') ||
     renderer.extensions.has('EXT_color_buffer_half_float')
   const target = new RenderTarget(1, 1, {
-    type: hdr ? HalfFloatType : UnsignedByteType, depthTexture: new DepthTexture(1, 1),
+    samples, type: hdr ? HalfFloatType : UnsignedByteType, depthTexture: new DepthTexture(1, 1),
     minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false
   })
   target.texture.name = 'WateryJS opaque colour'
   target.depthTexture.name = 'WateryJS opaque depth'
+  // Three resolves colour on both backends and depth on WebGL 2 only. WebGPU
+  // hands back depth with samples, which the surface shader cannot read.
+  const flat = gpu && samples ? createDepthResolve(native, target.depthTexture) : null
+  const opaque = flat ? { texture: target.texture, depthTexture: flat.texture, get width() { return target.width }, get height() { return target.height } } : target
   const images = makeTextures(atlas, seed)
   const u = {
     waRays: { value: target.texture }, waBubbles: { value: images.sky }, waBank: { value: images.sky }, waAirProbe: { value: target.texture },
     waHistory: { value: target.texture },
-    waBed: { value: target.texture }, waBedDepth: { value: target.depthTexture },
-    waSheet: { value: target.texture }, waSheetDepth: { value: target.depthTexture },
-    waColour: { value: target.texture }, waDepth: { value: target.depthTexture },
+    waBed: { value: target.texture }, waBedDepth: { value: opaque.depthTexture },
+    waSheet: { value: target.texture }, waSheetDepth: { value: opaque.depthTexture },
+    waColour: { value: target.texture }, waDepth: { value: opaque.depthTexture },
     waEnv: { value: images.sky }, waMirror: { value: target.texture }, waField: { value: null },
     waNoise: { value: images.phase }, waAtlas: { value: images.waves }
   }
@@ -438,7 +444,7 @@ export async function createWater({
       else { c.value.set(0, 0, 0, cfg.directShare); a.value.set(1, 0, 0, 0); b.value.set(0, 0, 1, 0) }
     })
     sunTransmission = 1 - reflectance(u.waSun.value.y)
-    u.waTransit.value.set(cfg.directShare, sunTransmission, cfg.particleScale, 0)
+    u.waTransit.value.set(cfg.directShare, sunTransmission, cfg.particleScale, samples ? 1 : 0)
     // Slot 0 is the rightmost panel: the first listed diagnostic reads leftmost.
     const panels = (cfg.inspect ?? []).slice().reverse()
     u.waInspect.value.set(...[0, 1, 2].map(i => panels[i] ? diagnostics.indexOf(panels[i]) : -1), panels.length ? .2 : 0)
@@ -764,7 +770,7 @@ export async function createWater({
     splash?.object?.removeFromParent()
     splash=null
     if(!next)return
-    const object=next.object??await next.prepare(target.depthTexture)
+    const object=next.object??await next.prepare(opaque.depthTexture)
     if(disposed)return
     screen.add(object)
     splash=next
@@ -794,6 +800,7 @@ export async function createWater({
         target.setSize(w, h)
         renderer.setRenderTarget(target)
         renderer.render(scene, camera)
+        flat?.render(renderer, camera2d, w, h)
       }
       simulate(seconds)
       if (!dynamics) u.waHistory.value=source.texture
@@ -847,6 +854,7 @@ export async function createWater({
     dynamics?.dispose()
     layer?.dispose()
     rear?.dispose()
+    flat?.dispose()
     target.dispose()
     wakeTarget?.dispose()
     touchField?.dispose()
@@ -1213,7 +1221,7 @@ export async function createWater({
     },
     render(scene, camera, seconds, output = renderer.getRenderTarget()) {
       if (!scene?.isObject3D) throw new TypeError('Expected a Three.js scene')
-      pass(scene, camera, target, seconds, output)
+      pass(scene, camera, opaque, seconds, output)
     },
     /**
      * Compile the surface shader off the main thread. Runs the passes that
@@ -1223,7 +1231,7 @@ export async function createWater({
     async prepare(scene, camera, seconds = time, output = renderer.getRenderTarget()) {
       if (!scene?.isObject3D) throw new TypeError('Expected a Three.js scene')
       const job = warming = {}
-      try { pass(scene, camera, target, seconds, output) }
+      try { pass(scene, camera, opaque, seconds, output) }
       finally { warming = null }
       await job.ready
     },
@@ -1243,7 +1251,7 @@ export async function createWater({
           memory: memoryVersion >= 0, stream: cfg.stream, flowTime: flowLast === undefined ? null : flowTime(flowLast), wakePeriod: wake?.period ?? null },
         optics: { refraction: 'metric march', shades: shadePack?.length ?? 0, directShare: cfg.directShare,
           transmission: sunTransmission, inspect: cfg.inspect ? cfg.inspect.slice() : [], history: 'none' },
-        atlasBytes: atlas.data.byteLength, width: target.width, height: target.height, mirrored: !!u.waOptions.value.z, frame, time, disposed
+        atlasBytes: atlas.data.byteLength, width: target.width, height: target.height, samples, mirrored: !!u.waOptions.value.z, frame, time, disposed
       }
     }
   }

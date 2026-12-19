@@ -213,6 +213,7 @@ For underwater close-ups, `particleScale` multiplies the physical radius of susp
 | --- | --- |
 | `backend` | Wave baker only. `auto`, `cpu`, or `webgpu`. The draw backend follows the renderer. |
 | `detail` | Creation option. Add a 64-layer short-wave band. The two-band atlas uses 12 MiB, the three-band atlas 16 MiB before mipmaps. |
+| `samples` | Creation option, `0` (default) or `4`. Multisample the opaque scene that `render()` draws, so thin leaves and twigs stop blinking. Depth stays one sample per pixel. Costs about 48 bytes per pixel of GPU memory. `createAirProbe` takes the same option. |
 | `crossing` | 0 disables the displaced camera window. A positive value up to 0.45 m uses at least the camera near distance. Use 0.105 m for the demo. Requires one unbounded level with terrain occlusion. |
 | `foamDrift` | Integer 0 to 4096. Default 0. Positive counts need a bank, a current map with nonzero foam sources, a single level and no displaced sheet. Budgets up to 1024 use a 1024-pixel long edge, larger budgets use 2048. |
 | `bank`, `shoreFoam`, `runup` | Optional `shoreField` and independent foam and wash gains from 0 to 2. |

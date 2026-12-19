@@ -24,14 +24,14 @@ function cracks(x, z, size) {
   const c = 0.8829, s = 0.4695
   const u = (c * x - s * z) / size, v = (s * x + c * z) / size * 1.3
   const iu = Math.floor(u), iv = Math.floor(v)
-  let f1 = 9, f2 = 9
+  let f1 = 81, f2 = 81
   for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
     const a = iu + i, b = iv + j
     const px = a + 0.15 + 0.7 * hash12(a * 1.7, b * 3.1), pz = b + 0.15 + 0.7 * hash12(a * 5.3 + 11, b * 0.7 - 4)
-    const d = Math.hypot(px - u, pz - v)
+    const d = (px - u) * (px - u) + (pz - v) * (pz - v)
     if (d < f1) { f2 = f1; f1 = d } else if (d < f2) f2 = d
   }
-  return f2 - f1
+  return Math.sqrt(f2) - Math.sqrt(f1)
 }
 
 /** Signed distance into the water, metres (negative on land). */
@@ -54,12 +54,19 @@ export function lakeness(x, z) {
 /** Ground height (m) and a material hint. */
 export function ground(x, z, out = null) {
   const s = shore(x, z), open = lakeness(x, z)
-  // Flat-topped slabs: a steep rise from the joint, then a plateau with a
-  // slow tilt, finer secondary joints cut shallower.
-  const crack = cracks(x, z, 4.6), crack2 = cracks(x + 31, z - 17, 2.1)
-  const tilt = 0.55 + 0.45 * valueNoise(x / 7, z / 7) + 0.12 * (valueNoise(x / 2.3 + 5, z / 2.3) - 0.5)
-  const slab = Math.pow(smoothstep(0.015, 0.16, crack), 0.45) * tilt * (0.82 + 0.18 * smoothstep(0.01, 0.1, crack2))
   const bank = Math.exp(-(((s + 3) / 7) ** 2))
+  let isle = 0
+  for (const i of islands) isle += i.h * Math.exp(-((x - i.x) ** 2 + (z - i.z) ** 2) / (i.r * i.r) * 1.6)
+  // Flat-topped slabs: a steep rise from the joint, then a plateau with a
+  // slow tilt, finer secondary joints cut shallower. They only show at the
+  // banks; the open bed and the far slopes save the search (under 0.1 mm).
+  let crack = 1, slab = 0
+  if (bank + isle > 1e-4) {
+    const crack2 = cracks(x + 31, z - 17, 2.1)
+    const tilt = 0.55 + 0.45 * valueNoise(x / 7, z / 7) + 0.12 * (valueNoise(x / 2.3 + 5, z / 2.3) - 0.5)
+    crack = cracks(x, z, 4.6)
+    slab = Math.pow(smoothstep(0.015, 0.16, crack), 0.45) * tilt * (0.82 + 0.18 * smoothstep(0.01, 0.1, crack2))
+  }
   let h
   if (s >= 0) {
     const deep = 3.1 + 19 * open
@@ -71,10 +78,7 @@ export function ground(x, z, out = null) {
       (9 + 26 * fbm(x / 60, z / 60)) * smoothstep(16, 90, e) * (0.4 + 0.6 * fbm(x / 23, z / 23))
   }
   h += bank * (0.95 * slab - 0.35) * (1 - 0.6 * open)
-  for (const i of islands) {
-    const d = Math.hypot(x - i.x, z - i.z) / i.r
-    h += i.h * Math.exp(-d * d * 1.6) * (0.7 + 0.3 * slab)
-  }
+  h += isle * (0.7 + 0.3 * slab)
   if (out) { out.shore = s; out.slab = slab; out.bank = bank; out.open = open; out.crack = crack }
   return h
 }
@@ -162,13 +166,13 @@ export function buildStones(seed) {
       if (Math.hypot(s.x - x, s.z - z) < (s.r + r) * 1.08) return false
     return true
   }
-  const info = {}
   for (let n = 0; n < 9000 && placed.length < 520; n++) {
     const z = -44 + rnd() * 100, side = rnd() < 0.5 ? -1 : 1
     const x = channelX(z) + side * (4 + rnd() * 14)
-    const y = ground(x, z, info)
-    const s = info.shore
-    if (s < -2.5 || s > 6.5 || y < -2.2) continue
+    const s = shore(x, z)
+    if (s < -2.5 || s > 6.5) continue
+    const y = ground(x, z)
+    if (y < -2.2) continue
     const big = s < 1.2 && rnd() < 0.12
     const r = big ? 0.55 + rnd() * 0.7 : 0.1 + Math.pow(rnd(), 2.2) * 0.42
     if (!free(x, z, r)) continue
@@ -179,32 +183,47 @@ export function buildStones(seed) {
     grid.get(key(i, j)).push(st)
   }
   const material = new T.MeshStandardMaterial({ ...stoneSkin({ side: 160 }), vertexColors: true, normalScale: new T.Vector2(0.8, 0.8), roughness: 0.8, metalness: 0 })
-  const group = new T.Group()
-  group.name = 'Skiff stones'
-  const m = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), c = new T.Color()
+  const m = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), c = new T.Color(), at = new T.Vector3(), size = new T.Vector3()
   // Boulders get a fine mesh; a hand-sized stone on the bed does not need one.
-  const tiers = [[0.5, 12], [0.22, 6], [0, 3]]
-  kinds.forEach((form, k) => tiers.forEach(([least, n], tier) => {
-    const list = placed.filter(s => s.kind === k && s.r >= least && s.r < (tiers[tier - 1]?.[0] ?? 9))
-    if (!list.length) return
-    const mesh = new T.InstancedMesh(form.geometry(n, -0.2), material, list.length)
-    list.forEach((s, i) => {
-      q.setFromEuler(e.set(s.tilt, s.yaw, s.tilt * 0.6))
-      const sink = s.r * (0.3 + 0.15 * s.tone)
-      m.compose(new T.Vector3(s.x, s.y + s.r * 0.55 - sink, s.z), q, new T.Vector3(2.1 * s.r, 2.1 * s.r, 2.1 * s.r))
-      mesh.setMatrixAt(i, m)
-      const warm = s.tone
-      const l = 0.62 + 0.36 * hash12(s.x * 3.1, s.z * 1.7)
-      mesh.setColorAt(i, c.setRGB(l * (0.97 + 0.2 * warm), l, l * (1.05 - 0.25 * warm)))
-    })
-    mesh.instanceMatrix.needsUpdate = true
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-    mesh.castShadow = mesh.receiveShadow = true
-    mesh.computeBoundingSphere()
-    group.add(mesh)
-  }))
-  group.userData.count = placed.length
-  return group
+  const tiers = [[0.5, 12], [0.22, 6], [0, 3]], forms = new Map()
+  const meshOf = s => {
+    const n = tiers.find(([least]) => s.r >= least)[1], id = s.kind * 16 + n
+    if (!forms.has(id)) forms.set(id, kinds[s.kind].geometry(n, -0.2))
+    return forms.get(id)
+  }
+  // One mesh for all stones. As instances, every form at every size was its own
+  // shader to build, and the three passes drew twelve meshes each.
+  let vertices = 0, corners = 0
+  for (const s of placed) { const g = meshOf(s); vertices += g.attributes.position.count; corners += g.index.count }
+  const data = { position: new Float32Array(3 * vertices), normal: new Float32Array(3 * vertices), color: new Float32Array(3 * vertices), uv: new Float32Array(2 * vertices) }
+  const index = new Uint32Array(corners)
+  let v = 0, o = 0
+  for (const s of placed) {
+    const g = meshOf(s), p = g.attributes.position.array, d = g.attributes.normal.array, shade = g.attributes.color.array, ids = g.index.array
+    q.setFromEuler(e.set(s.tilt, s.yaw, s.tilt * 0.6))
+    const k = 2.1 * s.r, sink = s.r * (0.3 + 0.15 * s.tone)
+    m.compose(at.set(s.x, s.y + s.r * 0.55 - sink, s.z), q, size.set(k, k, k))
+    const l = 0.62 + 0.36 * hash12(s.x * 3.1, s.z * 1.7), tint = c.setRGB(l * (0.97 + 0.2 * s.tone), l, l * (1.05 - 0.25 * s.tone)).toArray(), a = m.elements
+    for (let i = 0; i < p.length; i += 3) for (let r = 0; r < 3; r++) {
+      const w = 3 * v + i + r
+      data.position[w] = a[r] * p[i] + a[4 + r] * p[i + 1] + a[8 + r] * p[i + 2] + a[12 + r]
+      data.normal[w] = (a[r] * d[i] + a[4 + r] * d[i + 1] + a[8 + r] * d[i + 2]) / k
+      data.color[w] = shade[i + r] * tint[r]
+    }
+    data.uv.set(g.attributes.uv.array, 2 * v)
+    for (let i = 0; i < ids.length; i++) index[o++] = v + ids[i]
+    v += p.length / 3
+  }
+  for (const g of forms.values()) g.dispose()
+  const geometry = new T.BufferGeometry()
+  for (const [name, array] of Object.entries(data)) geometry.setAttribute(name, new T.BufferAttribute(array, name === 'uv' ? 2 : 3))
+  geometry.setIndex(new T.BufferAttribute(index, 1))
+  geometry.computeBoundingSphere()
+  const mesh = new T.Mesh(geometry, material)
+  mesh.name = 'Skiff stones'
+  mesh.castShadow = mesh.receiveShadow = true
+  mesh.userData.count = placed.length
+  return mesh
 }
 
 /** Layered far ridges in haze (no vegetation backdrop). */

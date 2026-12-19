@@ -198,7 +198,9 @@ export function createWake({ cells = 320, cell = 0.42, trail = 96, interval = 0.
       const gate = smoothstep(0.28, 0.72, valueNoise(t * 1.9 + side * 17.3, side * 4.1 + 2))
       // Calm: a hard turn piles the water up against the outer side.
       const skid = smoothstep(0.12, 0.5, (calm ? side : -side) * s.r) * smoothstep(1.8, 4.5, U)
-      let n = (calm ? 0.45 : 1) * (150 * white * (calm ? 0.78 + 0.22 * gate : 0.25 + 0.75 * gate) + 140 * skid) * dt
+      // It leaves in patches with dark water between them, not as one sheet.
+      const hold = calm ? 0.78 - 0.62 * skid : 0.25
+      let n = (calm ? 0.45 : 1) * (150 * white * (hold + (1 - hold) * gate) + (calm ? 60 * gate : 140) * skid) * dt
       while (n > 0) {
         if (n < 1 && random() > n) break
         n -= 1

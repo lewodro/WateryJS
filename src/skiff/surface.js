@@ -182,7 +182,14 @@ vec4 liftGrid(vec3 vertex) {
 // so an opening travels and lengthens instead of scrolling through the band.
 // The side that advances gets a hard torn lip, the inner side runs out softly.
 const calmFoam = `
-    vec2 across = vec2(uBoatA.x,uBoatA.z) * clamp(wx*2.2,-1.0,1.0);
+    // Behind a turn the foam still lies along the track it was laid on. Taking
+    // the boat's axis there would comb it across and turn it with the helm.
+    vec2 axis = vec2(uBoatC.x,uBoatC.z);
+    vec2 laid = (vec2(fm.z,fm.w)*2.0-1.0)*smoothstep(.2,1.4,sternDist) + vec2(axis.x*axis.x-axis.y*axis.y,2.0*axis.x*axis.y)*.15;
+    float turned = .5*atan2(laid.y,laid.x);
+    vec2 aft = vec2(cos(turned),sin(turned));
+    aft = aft*select(-1.0,1.0,dot(aft,axis) > 0.0);
+    vec2 across = vec2(aft.y,-aft.x) * clamp(wx*2.2,-1.0,1.0);
     float age = min(sternDist/max(uBoat.x,1.5),2.6);
     vec2 reachOut = across * (.36*uFoam.w);
     vec2 uvIn = fuv-reachOut;
@@ -193,8 +200,10 @@ const calmFoam = `
     float rim = (abs(wx)-line)/(.55*band+.03);
     edge = clamp(mix(edge,rim,young),-1.0,1.0)*smoothstep(.2,.6,abs(wx));
     float lead = smoothstep(.0,.75,edge);
-    vec2 flow = normalize(vec2(uBoatC.x,uBoatC.z)+across*(.3+.55*lead))*(.10+.075*age)*.42;
-    float tearMip = max(1.3, log2(max(.01,135.0*fp)));
+    vec2 flow = normalize(aft+across*(.3+.55*lead))*(.10+.075*age)*.42;
+    // Crumbs smaller than the water runs past in a fraction of a frame would
+    // only flash; they join their neighbours as the boat gets faster.
+    float tearMip = max(1.3, log2(max(.01,135.0*length(vec2(fp,.005*uBoat.x)))));
     vec2 uv0 = (P+.2*drift-across*(.6-.6*exp(-.9*age)))*.42;
     vec2 uvA = uv0+flow;
     vec2 uvB = uv0-flow;

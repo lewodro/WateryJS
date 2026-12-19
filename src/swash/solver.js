@@ -52,6 +52,8 @@ const wetDepth = 6e-4, filmDepth = 1e-4
 // Share of the wetting left after one memory step. The sand darkens as a
 // cell fills, not at once.
 export const wetting = .8
+// How much the depth on either side weighs in the roller's drag, see eddy().
+export const sweep = .3
 const carry = (a, b, before, after) => before <= filmDepth ? b : after <= filmDepth ? a : .5 * (a + b)
 
 const F64 = m => new Float64Array(m), F32 = m => new Float32Array(m)
@@ -255,10 +257,14 @@ export function swashFromDomain(domain) {
   // newly wetted face along, which would otherwise start from rest, so that
   // the front does not wait at every cell.
   const spreading = roller * cell * inv * inv * dt, limit = .2
-  function eddy(v, back, on, wetBack, wetOn) {
-    if (!wetBack) back = v
-    if (!wetOn) on = v
-    return Math.min(limit, spreading * Math.max(0, back - on)) * (back - 2 * v + on)
+  // Thin water ahead is swept up and hardly slows the mass behind it. Each
+  // side therefore counts partly by the water it holds, so that the bore
+  // keeps enough momentum to climb the beach.
+  const pull = (h, hf) => 1 - sweep * Math.max(0, 1 - h / hf)
+  function eddy(v, back, on, hBack, hOn, hf) {
+    if (!(hBack > dryDepth)) back = v
+    if (!(hOn > dryDepth)) on = v
+    return Math.min(limit, spreading * Math.max(0, back - on)) * (pull(hBack, hf) * (back - v) + pull(hOn, hf) * (on - v))
   }
 
   function momentum(t) {
@@ -275,7 +281,7 @@ export function swashFromDomain(domain) {
         let adv = uf > 0 ? uf * (uf - u[f - 1]) : uf * (u[f + 1] - uf)
         const wa = .25 * (w[row + i - 1] + w[row + i] + w[row + nx + i - 1] + w[row + nx + i])
         if (wa > 0) { if (j > 0) adv += wa * (uf - u[f - N1]) } else if (j < nz - 1) adv += wa * (u[f + N1] - uf)
-        let v = uf - dt * inv * (g * (eR - eL) + adv) + eddy(uf, u[f - 1], u[f + 1], h[kL] > dryDepth && i > 1, h[kR] > dryDepth && i < nx - 1)
+        let v = uf - dt * inv * (g * (eR - eL) + adv) + eddy(uf, u[f - 1], u[f + 1], i > 1 ? h[kL] : 0, i < nx - 1 ? h[kR] : 0, hf)
         const speed = Math.sqrt(v * v + wa * wa)
         v /= 1 + dt * (friction * speed / hf + laminar / (hf * hf))
         uN[f] = v > vmax ? vmax : v < -vmax ? -vmax : v
@@ -294,7 +300,7 @@ export function swashFromDomain(domain) {
         let adv = wf > 0 ? wf * (wf - w[f - nx]) : wf * (w[f + nx] - wf)
         const ua = .25 * (u[ur0 + i] + u[ur0 + i + 1] + u[ur1 + i] + u[ur1 + i + 1])
         if (ua > 0) { if (i > 0) adv += ua * (wf - w[f - 1]) } else if (i < nx - 1) adv += ua * (w[f + 1] - wf)
-        let v = wf - dt * inv * (g * (eN - eS) + adv) + eddy(wf, w[f - nx], w[f + nx], h[kS] > dryDepth, h[kN] > dryDepth && j < nz - 1)
+        let v = wf - dt * inv * (g * (eN - eS) + adv) + eddy(wf, w[f - nx], w[f + nx], h[kS], j < nz - 1 ? h[kN] : 0, hf)
         const speed = Math.sqrt(v * v + ua * ua)
         v /= 1 + dt * (friction * speed / hf + laminar / (hf * hf))
         wN[f] = v > vmax ? vmax : v < -vmax ? -vmax : v

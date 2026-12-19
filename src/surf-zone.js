@@ -211,7 +211,9 @@ export function createSurfZone({seed=0,level=0,shore=0,height=.66,length=10,forc
     const cycleAge=(fraction<.5?fraction:fraction-1)*period
     const launch=hit.duration
     const lift=ramp(-.95-launch,-launch,age)
-    const contact=ramp(.31,.53,age)
+    // The fold is gone before it is thin. The last few centimetres of an
+    // overhang would draw a dark hairline through the foam.
+    const contact=ramp(.17,.38,age)
     const flight=sat(1+age/Math.max(.0001,launch))
     const gain=h>0?ramp(-.49*period,-.29*period,cycleAge)*(1-ramp(Math.min(.51,.2*period),.335*period,cycleAge)):0
     a.id=hit.id;a.t=t;a.line=line;a.age=age;a.height=h;a.front=line.breakAt+speed*age

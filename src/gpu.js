@@ -1,5 +1,5 @@
 import { DoubleSide, NodeMaterial } from 'three/webgpu'
-import { attribute, varying, vertexIndex, ivec2, positionLocal, positionView, sampler, texture, uniform, uv, vec4, wgslFn } from 'three/tsl'
+import { attribute, varying, vertexIndex, ivec2, positionLocal, positionView, sampler, screenCoordinate, texture, uniform, uv, vec4, wgslFn } from 'three/tsl'
 import { images, inputs } from './pass.js'
 import { surfaceVariant } from './surface-variant.js'
 import { wakeInputs, wakeImages } from './wake-field.js'
@@ -29,6 +29,30 @@ export function gridPass(source,clock,images) {
   }
   m.fragmentNode=wgslFn(source)(...args)
   m.vertexNode=vec4(positionLocal.xy,.5,1)
+  return m
+}
+
+// The surface shader reads plain depth. On one surface the mean of the four
+// samples is the depth at the pixel centre, so a thin film on a flat beach
+// meets the ground where it did without samples. Across an edge the mean would
+// invent a receiver between a leaf and the water: keep one sample there.
+// WebGL 2 gets a single sample from three's own blit.
+export function createDepthPass(map) {
+  const m=new NodeMaterial()
+  m.name='WateryJS depth resolve'
+  m.depthTest=false
+  m.toneMapped=false
+  m.vertexNode=vec4(positionLocal.xy,.5,1)
+  m.depthNode=wgslFn(`fn resolveDepth(at:vec2f,map:texture_depth_multisampled_2d)->f32{
+    let p=vec2i(at);
+    let d=vec4f(textureLoad(map,p,0),textureLoad(map,p,1),textureLoad(map,p,2),textureLoad(map,p,3));
+    let low=min(min(d.x,d.y),min(d.z,d.w));
+    let high=max(max(d.x,d.y),max(d.z,d.w));
+    // Distance goes with 1/(1-d), or with 1/d when depth is reversed.
+    if(1.-low>(1.-high)*1.02||high>low*1.02){return d.x;}
+    return dot(d,vec4f(.25));
+  }`)(screenCoordinate.xy,texture(map))
+  m.fragmentNode=vec4(0)
   return m
 }
 

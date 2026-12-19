@@ -33,7 +33,7 @@ export function grain(seed){
  return t
 }
 export const common=`
-uniform float uTime,wet,glacier;
+uniform float uTime,wet,glacier,dusk;
 uniform vec3 uSunDir,lightTint;
 uniform sampler2D grain,occlusion;
 uniform mat4 shadowVP;
@@ -57,9 +57,11 @@ vec3 air(vec3 d){
  float a=max(.0,d.y),sun=max(dot(d,uSunDir),0.);
  float gold=.91-smoothstep(.07,.53,uSunDir.y)*.86;
  vec3 c=mix(mix(vec3(.57,.82,1.05),vec3(1.,.575,.26),gold),vec3(.056,.185,.285),smoothstep(.0,.68,a));
+ c=mix(c,mix(vec3(1.2,.36,.4),vec3(.13,.08,.38),smoothstep(.0,.46,a)),dusk);
  vec2 q=d.xz/(a+.086)*vec2(.8,2.4)+uTime*.008;
  float cloud=smoothstep(.42,.78,fractal(q+2.1*fractal(q*.6)))*smoothstep(.01,.13,a);
- c=mix(c,mix(vec3(.44,.55,.69),vec3(1.,.78,.53),gold)*(.65+.9*sun),cloud*.78);
+ c=mix(c,mix(vec3(.44,.55,.69),vec3(1.,.78,.53),gold)*(.65+.9*sun),cloud*.78*(1.-dusk));
+ c=mix(c,vec3(1.02,.5,.56)*(.5+.8*sun),cloud*.62*dusk);
  c+=lightTint*(pow(sun,9.)*.36+pow(sun,96.)*.65+pow(sun,830.)*2.1+smoothstep(.99989,.99995,sun)*16.);
  return c;
 }
@@ -98,12 +100,14 @@ export function landscape(scene,uniforms,seed){
    float moss=smoothstep(.15,2.4,p.y)*smoothstep(.16,.88,norm.y)*smoothstep(.31,.6,m);
    vec3 base=mix(vec3(.04,.04,.039),vec3(.24,.205,.157),m);
    base=mix(base,vec3(.13,.144,.05),moss);
+   base=mix(base,base*vec3(.8,.96,1.12),dusk*(1.-under));
    base*=.19+.93*grainy+.45*micro-.26*seam;
    // Below the line the stone is warm and the sand lies in broad fields of
    // ochre and olive weed. Their detail goes before their colour does.
    float field=noiseAt(q*.21+m*.35)*.62+noiseAt(q*.46+7.)*.38,fine=1.-smoothstep(.5,2.4,down);
    base=mix(base,mix(vec3(.2,.165,.115),base*vec3(1.35,1.16,.86),.3+.5*fine),under);
    vec3 floorTone=mix(vec3(.5,.375,.205),vec3(.185,.195,.085),smoothstep(.44,.6,field));
+   floorTone=mix(floorTone,mix(vec3(.66,.56,.44),vec3(.4,.43,.4),smoothstep(.44,.6,field)),dusk);
    base=mix(base,floorTone*mix(.86,.5+.5*m+.24*micro,fine*.8+.1),sand);
    base=mix(base,vec3(.73,.84,.91),glacier*smoothstep(.26,.66,p.y)*smoothstep(.52,.9,N.y+grainy*.19));
    base*=1.-.52*wet*(1.-smoothstep(.06,.43,p.y+.13*(m-.5)))*smoothstep(-.69,.0,p.y);

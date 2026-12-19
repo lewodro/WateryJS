@@ -8,14 +8,14 @@ import { mkdir, rm } from 'node:fs/promises'
 const draft=process.argv.includes('draft')
 const fps=15, work='test-results/loop'
 const loop=[
-  ['examples/lab.html?capture&water=lagoon',.6,1.7],
+  ['examples/lab.html?capture&opening',.6,1.7],
   ['?scene=rapids&env=original',3.2,1.6],
   ['?scene=shore&study=barrel&view=ride',1.45,1.6],
   ['?study=offshore&view=bow',8.9,1.8],
   ['?scene=falls&study=plunge&view=long&env=original',.5,1.6],
   ['?study=freeze&view=step',1,1.7],
   ['?study=swash&view=cove',11.6,1.8],
-  ['?scene=lake&env=original',3,3.2,'title'],
+  ['?scene=lake&env=original',3,2.6,'title'],
 ]
 const stills=[
   ['rapids','?scene=rapids&env=original',3.6],
@@ -64,7 +64,7 @@ for(const [query,start,seconds,title] of loop){
   for(let k=0;k<count;k++){
     const t=k/count*seconds
     await to(start+t)
-    if(title)await page.evaluate(card,Math.min(1,Math.max(0,(t-1.1)/.5)))
+    if(title)await page.evaluate(card,Math.min(1,Math.max(0,(t-.8)/.5)))
     await page.screenshot({path:`${work}/${String(frame++).padStart(4,'0')}.png`})
   }
   await page.close()
@@ -80,7 +80,7 @@ await browser.close()
 await server.close()
 if(!draft){
   const ff=(...args)=>{const r=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-y',...args],{stdio:'inherit'});if(r.status)throw new Error('ffmpeg failed')}
-  ff('-framerate',String(fps),'-i',work+'/%04d.png','-c:v','libwebp_anim','-quality','45','-compression_level','6','-loop','0','docs/media/launch.webp')
-  ff('-i',work+'/0012.png','-q:v','3','docs/media/launch.jpg')
+  ff('-framerate',String(fps),'-i',work+'/%04d.png','-c:v','libwebp_anim','-quality','34','-compression_level','6','-loop','0','docs/media/launch.webp')
+  ff('-i',work+'/0003.png','-q:v','3','docs/media/launch.jpg')
   for(const [name] of stills)ff('-i',`${work}/${name}.png`,'-vf','scale=864:486:flags=lanczos','-quality','84','docs/media/'+name+'.webp')
 }
