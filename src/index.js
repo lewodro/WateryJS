@@ -15,6 +15,7 @@ export * from './wave-compute.js';
 export * from './current.js';
 export { stoneCurrent } from './stone-current.js'
 export { obstacleHead, stoneHead } from './stone-head.js'
+export { createThicket } from './thicket.js'
 export * from './water.js';
 export {createBuoyancy,createWaterInteractions} from './interaction.js'
 export * from './sound.js';

@@ -115,6 +115,20 @@ The demo uses 2150 trails in Creek and 960 below 700 px on load. The desktop sce
 
 The page shares the texture of the bank, so it needs no binding and no loop over stones. Each visible water pixel reads it once. The cost does not depend on the number of obstacles. For posts or roots, call `stoneHead({ field, bank, obstacles, depthAt })` with plain circles `{ s: z, y: x, radius }` and set `field.head` to the result. The obstacles need at least one grid cell of radius. A staged bank (`shoreStages`) keeps the previous level without the page. `obstacleHead({ field, obstacles })` returns the analytic sampler, which `createRapids({ obstacles })` uses for its own mesh.
 
+## Belts of thin obstacles
+
+`stoneCurrent` and `shoreField` treat each root, reed or pile on its own. `createThicket` adds what many of them do together. It is a CPU bake at setup, without a pass of its own.
+
+```js
+const belt = createThicket({ minX, maxX, minZ, maxZ, stems, current: [0.31, 0.11], waves: [1, 0] })
+const reach = currentMap({ ...area, sample(x, z, v) { belt.velocity(x, z, v); v.depth = -bed(x, z) } })
+const weatherField = createWaterWeather({ ...box, roof: (x, z) => 1 - belt.transmission(x, z) ** 2, source })
+```
+
+`stems` lists `{x, z, radius}` at the waterline. `velocity` is a porous flow: it conserves water, slows inside dense clusters and speeds up in the gaps. `drag` sets the resistance. `transmission` is the remaining wave height, 1 / (1 + `loss` × frontal width along the path), averaged over a narrow fan of directions. It is a height, so square it for the energy that `roof` expects. `density` returns the frontal width per area in 1/m. Pass the same stems as contours to `shoreField` and `stoneCurrent` for the film, the local head and the eddies. A root needs a radius of two grid cells to steer the flow. Wave reflection and the mean set-up of the belt are omitted.
+
+The study `?study=mangrove` uses this with a local weather field. That field occupies the texture slot of `foamDrift`, so the study draws its few foam lines itself. After a jump in time it replays the last five seconds.
+
 ## Surface motion
 
 The surface uses the same [periodic three-slice blend](../src/waves.md) as the light field. Shading normals, interface height and the CPU floater sampler share the surface phase. At `surfaceSpeed` below 1, each successively shorter band runs at a further factor of `0.52 + 0.48 * surfaceSpeed`. At 1, all bands advance at their baked rates. The demo uses 0.27 for Lake, 0.34 for Creek and 1 for the other scenes. The local solver, bank wash, foam transport, spray, impacts, rain and sound keep their original time base.
