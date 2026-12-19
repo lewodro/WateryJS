@@ -21,7 +21,7 @@ const shots={
 export async function build({r,scene,camera,params,seed,inputs}){
   const gpu=!!r.isWebGPURenderer
   const optics={calm:1,horizon:[.70,.27,.43,4.6],zenith:[.045,.11,.44,.85],sunlight:[1,.47,.17],
-    sun:[-.52,.112,-.84],intensity:1.9,fog:.0014,volume:[.003,.056,.122],density:.42}
+    sun:[-.52,.112,-.84],intensity:1.9,fog:.0005,volume:[.003,.056,.122],density:.42}
   const swell={height:1.5,period:8.2,heading:[-.35,-1],spread:20}
   const water=await createOpenSea({renderer:r,seed,ice:true,physicsGrid:64,n:params.has('n')?Number(params.get('n')):undefined,optics,
     backend:params.get('fft')||'auto',
@@ -35,7 +35,11 @@ export async function build({r,scene,camera,params,seed,inputs}){
   sun.castShadow=true
   sun.shadow.mapSize.set(4096,4096)
   sun.shadow.bias=-.0004;sun.shadow.normalBias=.06
-  const sky=new T.HemisphereLight(new T.Color(.20,.42,1),new T.Color(.04,.32,.46),1.15)
+  const sky=new T.HemisphereLight(new T.Color(.20,.42,1),new T.Color(.04,.32,.46),.72)
+  // The blue half of the sky, opposite the sun, models the drifts in shade.
+  const back=new T.DirectionalLight(new T.Color(.22,.42,1),2.6)
+  back.position.set(.8,.42,.30)
+  scene.add(back)
   scene.add(sun,sun.target,sky)
   scene.fog=new T.FogExp2(0xffffff,.0021)
   const haze={horizon:optics.horizon,zenith:optics.zenith,light:[...optics.sunlight,1],sun:aim.toArray()}

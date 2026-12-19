@@ -1,7 +1,8 @@
-import {Color,CustomBlending,Data3DTexture,FrontSide,LinearFilter,OneFactor,OneMinusSrcAlphaFactor,MeshDepthMaterial,MeshDistanceMaterial,
+import {Color,CustomBlending,Data3DTexture,FrontSide,InstancedInterleavedBuffer,LinearFilter,OneFactor,OneMinusSrcAlphaFactor,MeshDepthMaterial,MeshDistanceMaterial,
   MeshStandardMaterial,RGBADepthPacking,RepeatWrapping,ShaderChunk,Vector3,Vector4} from 'three'
 import {shaderPair} from '../offshore/dialect.js'
 import {randomStream} from './fracture.js'
+import {runSliced,runThrough} from './slices.js'
 
 // Ice for arbitrary solid meshes. The body stays opaque: depth, shadows and
 // the water pass see a plain surface. What looks translucent is a short walk
@@ -11,14 +12,14 @@ import {randomStream} from './fracture.js'
 const N=64
 const wrap=x=>x&(N-1)
 // Smooth periodic value noise by cubic interpolation of a small lattice.
-function octave(out,cells,gain,rand){
+function* octave(out,cells,gain,rand){
   const n=cells,grid=Float32Array.from({length:n**3},()=>rand()-.5)
   const at=new Int32Array(N),next=new Int32Array(N),frac=new Float32Array(N)
   for(let i=0;i<N;i++){
     const u=i*n/N,k=Math.floor(u),f=u-k
     at[i]=k;next[i]=(k+1)%n;frac[i]=f*f*(3-2*f)
   }
-  for(let z=0,o=0;z<N;z++)for(let y=0;y<N;y++){
+  for(let z=0,o=0;z<N;z++){if(!(z&15))yield;for(let y=0;y<N;y++){
     const a=n*(at[y]+n*at[z]),b=n*(next[y]+n*at[z]),c=n*(at[y]+n*next[z]),d=n*(next[y]+n*next[z]),v=frac[y],w=frac[z]
     for(let x=0;x<N;x++,o++){
       const i=at[x],j=next[x],u=frac[x]
@@ -26,21 +27,24 @@ function octave(out,cells,gain,rand){
       const q=(grid[c+i]+(grid[c+j]-grid[c+i])*u)*(1-v)+(grid[d+i]+(grid[d+j]-grid[d+i])*u)*v
       out[o]+=gain*(p+(q-p)*w)
     }
-  }
+  }}
 }
 /** Periodic ice volume. R cloud, G distance to the nearest fracture, B air, A fine grain. */
-export function makeIceVolume(seed=6138){
+export const makeIceVolume=(seed=6138)=>runThrough(carve(seed))
+function* carve(seed){
   const rand=randomStream(seed),count=N**3,out=new Uint8Array(count*4)
   const cloud=new Float32Array(count),grain=new Float32Array(count),dx=new Float32Array(count)
-  for(const [c,g] of [[4,1],[8,.5],[16,.25],[32,.12]])octave(cloud,c,g,rand)
-  for(const [c,g] of [[8,.7],[16,1],[32,.8]])octave(grain,c,g,rand)
-  for(const [c,g] of [[5,1.5],[11,.8],[21,.3]])octave(dx,c,g,rand)
+  for(const [c,g] of [[4,1],[8,.5],[16,.25],[32,.12]])yield* octave(cloud,c,g,rand)
+  for(const [c,g] of [[8,.7],[16,1],[32,.8]])yield* octave(grain,c,g,rand)
+  for(const [c,g] of [[5,1.5],[11,.8],[21,.3]])yield* octave(dx,c,g,rand)
   // Cell walls of jittered seeds: bent sheets that meet in edges, like real
   // fractures. The seeds lie flatter than deep, so most sheets lean.
   const n=4,size=N/n,seeds=[]
   for(let i=0;i<n**3;i++)seeds.push([(i%n+.1+.8*rand())*size,((i/n|0)%n+.1+.8*rand())*size,((i/(n*n)|0)+.1+.8*rand())*size])
   const air=new Float32Array(count)
+  yield
   for(let i=0;i<420;i++){
+    if(i%84===83)yield
     const cx=rand()*N,cy=rand()*N,cz=rand()*N,r=.7+1.5*rand()**4,e=Math.ceil(r+1)
     for(let z=-e;z<=e;z++)for(let y=-e;y<=e;y++)for(let x=-e;x<=e;x++){
       const px=Math.floor(cx)+x,py=Math.floor(cy)+y,pz=Math.floor(cz)+z
@@ -48,41 +52,41 @@ export function makeIceVolume(seed=6138){
       air[k]=Math.max(air[k],Math.min(1,Math.max(0,r+.5-d)))
     }
   }
-  const near=new Array(27)
-  for(let z=0,o=0;z<N;z++)for(let y=0;y<N;y++)for(let x=0;x<N;x++,o++){
+  const near=new Float64Array(81)
+  for(let z=0,o=0;z<N;z++){yield;for(let y=0;y<N;y++)for(let x=0;x<N;x++,o++){
     if(!(x%size)){
       const a=x/size|0,b=y/size|0,c=z/size|0
       for(let i=0;i<27;i++){
         const p=a+i%3-1,q=b+(i/3|0)%3-1,r=c+(i/9|0)-1
         const s=seeds[(p+n)%n+n*((q+n)%n+n*((r+n)%n))]
-        near[i]=[s[0]+(p<0?-N:p>=n?N:0),s[1]+(q<0?-N:q>=n?N:0),s[2]+(r<0?-N:r>=n?N:0)]
+        near[3*i]=s[0]+(p<0?-N:p>=n?N:0);near[3*i+1]=s[1]+(q<0?-N:q>=n?N:0);near[3*i+2]=s[2]+(r<0?-N:r>=n?N:0)
       }
     }
     const X=x+2.4*dx[o],Y=y+2.4*dx[(o+7919)%count],Z=z+2.4*dx[(o+104729)%count]
-    let d1=1e9,d2=1e9,A,B
-    for(const s of near){
-      const d=(s[0]-X)**2+(s[1]-Y)**2+(s[2]-Z)**2
+    let d1=1e9,d2=1e9,A=0,B=0
+    for(let s=0;s<81;s+=3){
+      const u=near[s]-X,v=near[s+1]-Y,w=near[s+2]-Z,d=u*u+v*v+w*w
       if(d<d1){d2=d1;B=A;d1=d;A=s}else if(d<d2){d2=d;B=s}
     }
-    const wall=(d2-d1)/(2*Math.hypot(A[0]-B[0],A[1]-B[1],A[2]-B[2]))
+    const wall=(d2-d1)/(2*Math.hypot(near[A]-near[B],near[A+1]-near[B+1],near[A+2]-near[B+2]))
     const k=4*o,byte=v=>Math.max(0,Math.min(255,Math.round(v)))
     out[k]=byte(127.5+190*cloud[o]);out[k+1]=byte(wall*42);out[k+2]=byte(255*air[o]);out[k+3]=byte(127.5+165*grain[o])
-  }
+  }}
   return out
 }
 // All ice of one seed shares one megabyte.
 const volumes=new Map()
-function volume(seed){
+async function volume(seed){
   let v=volumes.get(seed)
-  if(!v){
-    const map=new Data3DTexture(makeIceVolume(seed),N,N,N)
+  if(!v)volumes.set(seed,v={map:null,users:0,job:runSliced(carve(seed)).then(data=>{
+    const map=new Data3DTexture(data,N,N,N)
     map.wrapS=map.wrapT=map.wrapR=RepeatWrapping
     map.minFilter=map.magFilter=LinearFilter;map.generateMipmaps=false
     map.name='Ice · cracks, air and cloud';map.needsUpdate=true
-    volumes.set(seed,v={map,users:0})
-  }
+    return v.map=map
+  })})
   v.users++
-  return v.map
+  return v.job
 }
 function release(seed){
   const v=volumes.get(seed)
@@ -242,7 +246,7 @@ export async function createIceMaterial({renderer,seed=6138,tint=[.1,.5,.8],snow
   if(![thickness,depth,scale].every(v=>finite(v,1e-4,1e4))||!finite(sky,0,10)||!finite(leak,0,1)||!finite(ribs,0,1)||!finite(clarity,0,1)||!finite(ribSpacing,1e-4,1e3)||!finite(stretch,.05,20))throw RangeError('Invalid ice measure')
   const color=tint?.isColor||typeof tint==='string'||typeof tint==='number'?new Color(tint).toArray():tint
   if(!Array.isArray(color)||color.length!==3||!color.every(v=>finite(v,0,1)))throw RangeError('Expected an ice tint')
-  const gpu=!!renderer?.isWebGPURenderer,field=volume(seed)
+  const gpu=!!renderer?.isWebGPURenderer,field=await volume(seed)
   // tint is what remains of white light after `depth` metres.
   const u={
     amount:{value:new Vector4(snow,frost,bubbles,thickness)},
@@ -369,9 +373,21 @@ void iceDirect(const in IncidentLight light,const in vec3 at,const in vec3 n,con
   return material
 }
 
+// Beyond the uniform limit the matrices come as a vertex buffer. The nodes are
+// shared: a shader has room for 16 vertex inputs.
+const rows=new WeakMap()
+function matrixRows(matrix,input,mat3){
+  let axes=rows.get(matrix)
+  if(!axes){
+    const row=new InstancedInterleavedBuffer(matrix.array,16,1)
+    Object.defineProperty(row,'version',{get:()=>matrix.version})
+    rows.set(matrix,axes=[0,4,8].map(i=>input(row,'vec4',16,i)))
+  }
+  return mat3(...axes.map(a=>a.xyz))
+}
 async function nodes(u,deform,film,stretch){
   const t=await import('three/tsl'),{MeshStandardNodeMaterial,PhysicalLightingModel}=await import('three/webgpu')
-  const {Fn,attribute,buffer,cameraViewMatrix,dFdx,dFdy,fract,float,instanceIndex,mat3,mix,modelViewMatrix,normalLocal,normalView,normalViewGeometry,
+  const {Fn,attribute,buffer,drawIndex,instancedBufferAttribute,int,ivec2,textureLoad,textureSize,cameraViewMatrix,dFdx,dFdy,fract,float,instanceIndex,mat3,mix,modelViewMatrix,normalLocal,normalView,normalViewGeometry,
     positionGeometry,positionLocal,positionViewDirection,normalGeometry,output,refract,roughness,sampler,texture3D,transformNormalToView,uniform,varying,vec3,vec4,wgslFn}=t
   const helper=wgslFn(read3.wgsl)
   const call=Object.fromEntries(order.map(k=>[k,wgslFn(shaders[k].wgsl,needs[k]?[helper]:[])]))
@@ -390,20 +406,29 @@ async function nodes(u,deform,film,stretch){
     const entry=name=>wgslFn(shaderPair(parts.find(s=>named(s)===name)).wgsl,own)(...inputs)
     place=entry('icePlace');facing=entry('iceFacing');matter=entry('iceMatter')
   }
-  // Body axes in view space. Instances up to the usual uniform limit carry
-  // their own pattern. Larger sets share the space of the mesh.
-  const frame=Fn(({object})=>{
-    let m=mat3(modelViewMatrix)
-    if(object.isInstancedMesh&&object.instanceMatrix.count<=1000)
-      m=m.mul(mat3(buffer(object.instanceMatrix.array,'mat4',object.instanceMatrix.count).element(instanceIndex)))
+  // Body axes in view space, as the WebGL 2 side reads them from the matrix of
+  // an instance or of a batched piece. Every one carries its own pattern.
+  const frame=Fn(builder=>{
+    const {object}=builder,m=mat3(modelViewMatrix)
+    if(object.isBatchedMesh){
+      const at=(map,i)=>{const w=int(textureSize(textureLoad(map),0).x);return textureLoad(map,ivec2(i.mod(w),i.div(w)))}
+      const id=int(at(object._indirectTexture,int(builder.getDrawIndex()===null?instanceIndex:drawIndex)).x).mul(4)
+      return m.mul(mat3(...[0,1,2].map(i=>at(object._matricesTexture,id.add(i)).xyz)))
+    }
+    if(object.isInstancedMesh){
+      const {instanceMatrix}=object
+      if(instanceMatrix.count*64<=builder.getUniformBufferLimit())
+        return m.mul(mat3(buffer(instanceMatrix.array,'mat4',instanceMatrix.count).element(instanceIndex)))
+      return m.mul(matrixRows(instanceMatrix,instancedBufferAttribute,mat3))
+    }
     return m
   })
   const axis=i=>frame().element(i)
   const X=varying(axis(0).normalize(),'iceX').normalize(),Y=varying(axis(1).normalize(),'iceY').normalize(),Z=X.cross(Y)
   const P=varying(Fn(({object})=>{
-    const own=object.isBatchedMesh||object.isInstancedMesh&&object.instanceMatrix.count<=1000
+    const own=object.isBatchedMesh||object.isInstancedMesh
     const p=(deform?place:own?positionGeometry:positionLocal).mul(vec3(axis(0).length(),axis(1).length().div(stretch),axis(2).length()))
-    return own&&!object.isBatchedMesh?p.add(fract(float(instanceIndex).mul(vec3(.618,.755,.57))).mul(7)):p
+    return object.isInstancedMesh?p.add(fract(float(instanceIndex).mul(vec3(.618,.755,.57))).mul(7)):p
   })(),'iceP')
   const given=deform?varying(matter,'iceD'):Fn(({geometry})=>geometry.hasAttribute('ice')?attribute('ice','vec4'):vec4(0))()
   const up=cameraViewMatrix.mul(vec4(0,1,0,0)).xyz,V=positionViewDirection

@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {PerspectiveCamera} from 'three'
+import {DataUtils,PerspectiveCamera} from 'three'
 import {createGlacier} from 'wateryjs/ice'
 import {createFront} from '../src/ice/front.js'
 import {box,clip,measure,split} from '../src/ice/convex.js'
 import {berg} from '../src/ice/glacier.js'
+import {encodeHalf} from '../src/offshore/fields.js'
 import {burstAt,createBursts} from '../src/offshore/burst.js'
 import {Vector4} from 'three'
 
@@ -59,9 +60,22 @@ test('calving is a function of time, whichever way time is reached',async()=>{
     assert.equal(a.update(t,{camera,freeze:.4}),false);assert.deepEqual(state(a),one)
     assert.ok(one.every(v=>typeof v!=='number'||Number.isFinite(v)))
   }
+  // Far debris sleeps once it has settled. Waking it must not leave a trace.
+  const far=camera.clone();far.position.z=420;far.updateMatrixWorld()
+  const sea=t=>{a.update(t,{camera:far,freeze:0});return state(a)}
+  const late=sea(90);assert.deepEqual(sea(130).filter(v=>v==='Ice crumbs').length,2)
+  a.update(60,{camera,freeze:0});sea(6);assert.deepEqual(sea(90),late)
+  b.update(90,{camera:far,freeze:0});assert.deepEqual(state(b),late)
   assert.throws(()=>a.calve(1,{where:0}),RangeError)
   assert.throws(()=>a.calve(20,{where:900}),RangeError);assert.throws(()=>a.calve(20,{size:0}),RangeError);assert.throws(()=>a.calve(NaN),RangeError)
   a.dispose();a.dispose();b.dispose();assert.throws(()=>a.update(0),/disposed/)
+})
+test('events at one moment never take the same tower',async()=>{
+  const at=[6,6,6,9],g=await createGlacier({...small,bergs:0,brash:0,events:at.map((at,i)=>({at,where:i<3?0:4,size:i?.4:.9}))})
+  const cells=g.events.flatMap(e=>e.cells)
+  assert.equal(new Set(cells).size,cells.length)
+  g.update(12);assert.ok(g.events.every(e=>e.pieces.length))
+  g.dispose()
 })
 test('cold closes the cove from the wall outwards and is reversible',async()=>{
   const g=await createGlacier(small),sheet=g.object.getObjectByName('Sheet ice'),falls=g.object.getObjectByName('Frozen falls'),melt=g.object.getObjectByName('Meltwater')
@@ -79,6 +93,11 @@ test('cold closes the cove from the wall outwards and is reversible',async()=>{
   await assert.rejects(createGlacier({bergs:-1}),RangeError);await assert.rejects(createGlacier({detail:9}),RangeError);await assert.rejects(createGlacier({sea:{}}),TypeError)
   g.dispose()
 })
+test('the sea upload packs the same half floats as three.js',()=>{
+  const v=Float32Array.from({length:4000},(_,i)=>(i&1?-1:1)*10**(-9+13.8*((i*.618)%1)))
+  v.set([0,-0,1,65504,-65504,2**-24,2**-14,2**-15])
+  assert.deepEqual([...encodeHalf(v,new Uint16Array(v.length))],[...v].map(x=>DataUtils.toHalfFloat(x)))
+})
 test('a sea burst runs outward, keeps true slopes and leaves calm water',()=>{
   const slots=Array.from({length:3},()=>[new Vector4(),new Vector4()]),b=createBursts(slots),q={},front=t=>{
     b.update(t);let far=0
@@ -90,4 +109,12 @@ test('a sea burst runs outward, keeps true slopes and leaves calm water',()=>{
   assert.ok(Math.abs(s.dx-(h(37+e,21)-h(37-e,21))/(2*e))<2e-3);assert.ok(Math.abs(s.dz-(h(37,21+e)-h(37,21-e))/(2*e))<2e-3)
   assert.equal(front(200),0);undo();assert.equal(front(6),0)
   for(const bad of [{height:-1},{length:0},{speed:0},{at:NaN}])assert.throws(()=>b.add(bad),RangeError)
+})
+test('a glacier refused for its events takes its material with it',async()=>{
+  const {MeshStandardMaterial}=await import('three'),old=MeshStandardMaterial.prototype.dispose
+  let gone=0
+  MeshStandardMaterial.prototype.dispose=function(){gone++;old.call(this)}
+  try{await assert.rejects(createGlacier({...small,events:[{at:9,where:0},{at:3,where:20}]}),RangeError)}
+  finally{delete MeshStandardMaterial.prototype.dispose}
+  assert.ok(gone>0)
 })

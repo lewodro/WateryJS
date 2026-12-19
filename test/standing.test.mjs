@@ -77,3 +77,20 @@ test('the drop program names nothing that GLSL reserves', async () => {
     assert.doesNotMatch(code, /\b(?:float|int|vec[234]|mat4)\s+(?:out|in|inout|half|filter|active|input|output|sample|common|patch|fixed|using)\b\s*[=;,)]/)
   cloud.dispose(); cascade.dispose()
 })
+
+test('a droplet cloud prepares once and stays gone when it is disposed on the way', async () => {
+  const cascade = make('normal'), options = { renderer: { isWebGLRenderer: true }, cascade, count: 100 }
+  const cloud = createDropletCloud(options)
+  const [a, b] = await Promise.all([cloud.prepare(null), cloud.prepare(null)])
+  assert.ok(a && a === b && a === cloud.object && a === await cloud.prepare(null))
+  let freed = 0
+  a.material.addEventListener('dispose', () => freed++)
+  cloud.dispose(); cloud.dispose()
+  assert.equal(freed, 1)
+  const early = createDropletCloud(options), job = early.prepare(null)
+  early.dispose()
+  assert.equal(await job, null)
+  assert.equal(early.object, null)
+  assert.equal(await early.prepare(null), null)
+  cascade.dispose()
+})

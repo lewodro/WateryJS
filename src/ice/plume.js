@@ -54,7 +54,7 @@ export function createPlume({capacity=3000}={}){
         long=1+p.long*ramp(2,16,l);if(l>.01){cos=a/l;sin=b/l}
       }
       const lx=cos*r*long,ly=sin*r*long,wx=cos*r/Math.sqrt(long),wy=sin*r/Math.sqrt(long)
-      let a=p.alpha*ramp(0,.07,q)*(1-ramp(.35,1,q))
+      let a=p.alpha*ramp(0,.07,q)*(1-ramp(p.late??.35,1,q))
       a*=ramp(1.5,9,-p.d)
       for(let j=0;j<4;j++){
         const x=j===1||j===2?1:-1,y=j>1?1:-1,u=x*lx-y*wy,v=x*ly+y*wx,o=12*i+3*j,m=16*i+4*j,w=8*i+2*j

@@ -50,7 +50,7 @@ export function plates(x,y,salt){
 }
 
 /** All rules of one glacier front as functions of place, and its towers. */
-export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=0,rows=7}={}){
+export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=0,rows=5}={}){
   if(![seed,width,height,depth,waterline].every(Number.isFinite)||width<60||width>4000||height<10||height>200||depth<100||depth>12000||
     !Number.isInteger(rows)||rows<2||rows>12)throw RangeError('Invalid glacier measure')
   const s=seed%977,size=height/56
@@ -77,7 +77,7 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
     r:size*(7+9*hash01(salt,i,62)),h:size*(5+9*hash01(salt,i,63))}))
   const notch=(x,y)=>{
     const h=y-waterline
-    let cut=2.9*size*(.45+1.1*noise(x/19+s,4.5,1.5))*Math.exp(-(((h-.5)/(2.3*size))**2))
+    let cut=4.6*size*(.4+1.1*noise(x/19+s,4.5,1.5))*Math.exp(-(((h-.6*size)/(3.1*size))**2))
     for(const c of caves){
       const a=1-((x-c.x)/c.r)**2-(Math.max(0,h)/c.h)**2
       if(a>0)cut+=size*11*Math.sqrt(a)*ramp(0,.35,a)
@@ -86,16 +86,24 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
   }
   // Ice creeps faster at the top: towers lean and curl, each place its own way.
   function shape(p,out,face){
-    const [x,y,z]=p,bend=size*ramp(.22*height,1.15*height,y-waterline),top=face?.kind===faces.top?.35:1
-    const inner=face&&face.kind===faces.crack?.55:1
-    const slab=plates(x/7.5+.02*y,y/11+z*.045,salt),flake=chips(x/3.1+.1*z,y/3.4+z*.1,salt+31)
-    const broad=noise(x/13,y/21,z/13+s)-.5,fold=noise(x/4.2+s,y/9,z/4.2)-.5
-    const push=size*top*inner*(2.9*slab+1.5*flake+1.5*broad+.5*fold)
-    const ledge=size*top*.4*(noise(x*.03,y*1.1+.12*x*.2,2.5)-.5)
-    out[0]=x+bend*13*(noise(x/21/size+s,3.1,z/17/size)-.5)+size*top*inner*(1.15*(noise(y/17,z/7,x/9+s)-.5)+.8*(chips(z/4.1+.2*x/4.1,y/7.5,salt+77)))
-    out[1]=y+size*.8*(noise(x/5,z/5,s+3.5)-.5)*(face?.kind===faces.top?1.4:.5)
-    out[2]=z+bend*(2+11*(noise(z/17/size+9,1.7,x/21/size+s)-.5))+push+ledge-notch(x,y)
+    const [x,y,z]=p,bend=size*ramp(.3*height,1.2*height,y-waterline),top=face?.kind===faces.top?.45:1
+    const inner=face&&face.kind===faces.crack?.6:1
+    // Most of a face is one calm plane. Shells and plates sit in patches.
+    const torn=ramp(.5,.66,noise(x/15,y/19+3.1,z/15))
+    const slab=plates(x/9+.02*y,y/31+z*.03,salt),flake=torn*chips(x/3.4+.1*z,y/4.6+z*.1,salt+31)
+    const broad=noise(x/19,y/34,z/19+s)-.5
+    // Years of snow pressed to layers: harder ones stand out as thin ledges.
+    const bed=(y+.07*x+3*noise(x/43,2.5,z/43))/(3.6*size),f=bed-Math.floor(bed),hard=lattice(Math.floor(bed),11,salt&255)
+    const layer=(hard-.5)*ramp(0,.3,f)*(1-ramp(.75,1,f))
+    out[0]=x+bend*3*(noise(x/40/size+s,3.1,z/30/size)-.5)+size*top*inner*(.5*(noise(y/23,z/9,x/11+s)-.5)+torn*.7*chips(z/4.6+.2*x/4.1,y/8,salt+77))
+    out[1]=y+size*.7*(noise(x/6,z/6,s+3.5)-.5)*(face?.kind===faces.top?1.7:.4)
+    out[2]=z+bend*3.5*(noise(z/30/size+9,1.7,x/40/size+s)-.35)+size*top*inner*(1.5*slab+1.5*flake+1.3*broad+.9*layer)-notch(x,y)
     return out
+  }
+  /** Hard blue and soft white layers, 0..1, along the same beds as the relief. */
+  const strata=(x,y,z)=>{
+    const a=(y+.07*x+3*noise(x/43,2.5,z/43))/(3.6*size),i=Math.floor(a),u=ramp(.1,.4,a-i)
+    return mix(lattice(i-1,11,salt&255),lattice(i,11,salt&255),u)
   }
   // Dirt lies in old snow layers that were tilted and folded on the way, and
   // in the trail of a medial moraine.
@@ -113,14 +121,12 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
   // Old bubble-free ice: lens-shaped bands without white.
   const blue=(x,y,z)=>ramp(.58,.74,noise(x/44+.02*y,(y+.22*x)/11,z/40+s))
 
-  const cells=[],spacing=12.6*size,pitch=11.5*size,columns=Math.ceil(width/spacing),sites=[]
+  const cells=[],spacing=23*size,pitch=16*size,columns=Math.ceil(width/spacing),sites=[]
   for(let r=0;r<rows;r++)for(let c=0;c<columns;c++){
     const j=k=>hash01(salt+r*8191,c,k)
-    // Uneven widths: sites drift together in places, and some are left out so
-    // that their neighbours grow into broad walls between the needles.
-    const x=(c+.5+(r&1?.25:-.25)+.6*(j(1)-.5)+1.5*(noise(c*.43,r*.6,s)-.5))*spacing-width/2
-    const out=c>0&&c<columns-1&&j(9)<(r<2?.24:.1)&&!(sites[sites.length-1]?.out)
-    sites.push({r,c,x,z:line(x)-(r+.5+.5*(r?j(2)-.5:0))*pitch,j,out})
+    // Broad masses of uneven width. Every other row is set off by half.
+    const x=(c+.5+(r&1?.25:-.25)+.5*(j(1)-.5)+.7*(noise(c*.43,r*.6,s)-.5))*spacing-width/2
+    sites.push({r,c,x,z:line(x)-(r+.5+.4*(r?j(2)-.5:0))*pitch,j,out:false})
   }
   const bottom=waterline-Math.max(12,height*.32)
   const site=(r,c)=>r>=0&&r<rows&&c>=0&&c<columns?sites[r*columns+c]:null
@@ -128,19 +134,19 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
     if(a.out)continue
     const {r,c,x,z,j}=a,lead=r===0
     const roof=lead?waterline+crest(x):surface(x,z)
-    // Standing needles, sunken blocks and whole bays give the skyline rhythm.
-    let top=roof+size*(lead?15:17)*(j(3)-.45)+(j(4)>.84?size*9:0)-(j(4)<.2?size*13:0)
-    top=Math.max(top,waterline+height*.22)
-    let solid=box(x-34*size,r<2?bottom:Math.max(bottom,top-(r<4?24:15)*size),z-34*size,x+34*size,top+6*size,z+34*size,faces.crack)
+    // A few masses have sunk or stand proud. The rest keeps one broad level.
+    let top=roof+size*9*(j(3)-.5)-(j(4)<.18?size*11:0)+(j(4)>.9?size*5:0)
+    top=Math.max(top,waterline+height*.24)
+    let solid=box(x-60*size,r<2?bottom:Math.max(bottom,top-(r<4?24:15)*size),z-60*size,x+60*size,top+6*size,z+60*size,faces.crack)
     for(const f of solid)f.hidden=f.n[1]<0
     let gaps=0
     for(let dr=-2;dr<=2&&solid;dr++)for(let dc=-2;dc<=2&&solid;dc++){
       const b=(dr||dc)&&site(r+dr,c+dc)
       if(!b||b.out)continue
       const dx=b.x-x,dz=b.z-z,l=Math.hypot(dx,dz),lo=Math.min(r*columns+c,b.r*columns+b.c),hi=r*columns+c+b.r*columns+b.c
-      const h=hash01(salt^lo,hi,17),wide=h>.74?1:0
+      const h=hash01(salt^lo,hi,17),wide=h>.5?1:0
       // Wide at the top, closed at depth.
-      const open=size*(.12+.35*h+wide*(.9+2.8*hash01(salt^lo,hi,18))),flare=.012+.04*h+wide*.07
+      const open=size*(.12+.35*h+wide*(.8+4*hash01(salt^lo,hi,18)**1.5)),flare=.003+.008*h+wide*.035
       const n=unit(dx/l,flare,dz/l),y0=waterline+3*size
       const px=x+dx*(.5-.5*open/l),pz=z+dz*(.5-.5*open/l)
       solid=clip(solid,n,n[0]*px+n[1]*y0+n[2]*pz,faces.crack)
@@ -148,42 +154,34 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
     }
     if(!solid)continue
     if(lead){
-      const yaw=.5*(j(5)-.5)-.5*(line(x+6)-line(x-6))/12,lean=.12*(j(6)-.42)
+      const yaw=.5*(j(5)-.5)-.5*(line(x+6)-line(x-6))/12,lean=.10*(j(6)-.35)
       const n=unit(Math.sin(yaw),-lean,Math.cos(yaw)),front=line(x)+size*2.6*(j(7)-.5)
       solid=clip(solid,n,n[0]*x+n[1]*(waterline+.3*height)+n[2]*front,faces.weathered)
     }
     // The outermost towers end at the rock.
     if(!solid)continue
-    for(let k=0;k<2;k++){
-      const t=2*Math.PI*j(10+k),tilt=(k?.55+1.3*j(12):.16+.5*j(13))
-      const n=unit(Math.cos(t)*tilt,1,Math.sin(t)*tilt+(lead&&!k?.14:0))
-      const d=n[0]*x+n[1]*top+n[2]*z
-      solid=clip(solid,n,d+(k?size*2*j(14):0),faces.top)||solid
+    // Broken-off tops: nearly level, some with a second, steeper break.
+    for(let k=0;k<(j(9)<.3?2:1);k++){
+      const t=2*Math.PI*j(10+k),tilt=k?.35+.5*j(12):.03+.15*j(13)
+      const n=unit(Math.cos(t)*tilt,1,Math.sin(t)*tilt)
+      solid=clip(solid,n,n[0]*x+n[1]*top+n[2]*z+(k?size*3*j(14):0),faces.top)||solid
     }
-    // Melt and wind sharpen what stands free: steep cuts from all sides turn
-    // a column into a blade, a tooth or a wedge with a broken crest.
-    const sharp=r<5?3+Math.floor(2.4*j(70)):0,round=6.283*j(71),narrow=j(72)
-    for(let k=0;k<sharp;k++){
-      const t=round+(k&1?Math.PI:0)+(k>>1)*1.35+.8*(j(73+k)-.5),e=.22+.75*j(80+k)**1.4,n=unit(Math.cos(t),e,Math.sin(t))
-      const reach=size*(k<2?1+4.2*narrow:3.5+5*j(87+k))
-      solid=clip(solid,n,n[0]*(x+Math.cos(t)*reach)+n[1]*(top-size*(1+9*j(94+k)))+n[2]*(z+Math.sin(t)*reach),j(101+k)<.2?faces.chip:n[1]>.5?faces.top:faces.weathered)||solid
+    // One in eight has melted to a slender serac. It stands alone for that.
+    const slender=!lead&&r<4&&j(70)<.2
+    if(slender)for(let k=0;k<4;k++){
+      const t=6.283*(j(71)+.25*k)+.5*(j(73+k)-.5),n=unit(Math.cos(t),.05+.1*j(80+k),Math.sin(t)),reach=size*(2.6+2.6*j(87+k))
+      solid=clip(solid,n,n[0]*(x+Math.cos(t)*reach)+n[1]*(top-size*6)+n[2]*(z+Math.sin(t)*reach),faces.weathered)||solid
     }
-    // Shoulders: a large part of the top has slid off towards the sea.
-    if(lead&&j(15)<.42){
-      const t=.9*(j(16)-.5)*2,n=unit(Math.sin(t)*.9,.5+.5*j(17),Math.cos(t))
-      const y=mix(waterline+.45*height,top,.15+.6*j(18))
-      solid=clip(solid,n,n[0]*x+n[1]*y+n[2]*(line(x)-size*(1+5*j(19))),j(8)<.3?faces.fresh:faces.chip)||solid
-    }
-    // Slabs: the tower peels along steep joints, mostly parallel to the face.
+    // Two families of steep joints, square to each other and shared by the
+    // whole mass, split it into columns and slabs. Nothing else cuts it.
     let slabs=[solid]
-    const cuts=lead?2+Math.floor(3*j(20)):r<3?1+Math.floor(2.6*j(20)):Math.floor(1.7*j(20))
+    const turn=.7*(j(5)-.5)-.5*(line(x+6)-line(x-6))/12,cuts=lead?4+Math.floor(3*j(20)):r<3?3+Math.floor(3*j(20)):1+Math.floor(2*j(20))
     for(let k=0;k<cuts;k++){
       let pick=0,most=-1
-      slabs.forEach((s,i)=>{const b=bounds(s),v=(b[3]-b[0])*(b[5]-b[2])*(b[4]-b[1]);if(v>most){most=v;pick=i}})
-      const b=bounds(slabs[pick]),peel=lead?j(30+k)<.45:j(30+k)<.5
-      const a=lead?(j(40+k)-.5)*1.1:2.6*j(40+k),t=(j(50+k)-.5)*(lead?.42:.7)
-      const n=peel?unit(Math.sin(a),t,Math.cos(a)):unit(Math.cos(a),t*1.3,Math.sin(a))
-      const q=.3+.4*j(60+k),d=n[0]*mix(b[0],b[3],q)+n[1]*mix(b[1],b[4],.6)+n[2]*mix(b[2],b[5],q)
+      slabs.forEach((s,i)=>{const b=bounds(s),v=(b[3]-b[0])*(b[5]-b[2]);if(v>most){most=v;pick=i}})
+      const b=bounds(slabs[pick]),across=b[3]-b[0]>(b[5]-b[2])*(lead?.75:1),a=turn+.3*(j(40+k)-.5),t=(j(50+k)-.5)*(k&1?.34:.1)
+      const n=across?unit(Math.cos(a),t,-Math.sin(a)):unit(Math.sin(a),t-.05,Math.cos(a))
+      const q=.16+.68*j(60+k),d=n[0]*mix(b[0],b[3],q)+n[1]*mix(b[1],b[4],.5)+n[2]*mix(b[2],b[5],q)
       const halves=split(slabs[pick],n,d,faces.crack)
       if(halves[0]&&halves[1])slabs.splice(pick,1,...halves)
     }
@@ -192,26 +190,45 @@ export function createFront({seed=6138,width=720,height=56,depth=1800,waterline=
       const k=q=>hash01(salt+r*8191+c,i,100+q),b=bounds(s),mx=(b[0]+b[3])/2,mz=(b[2]+b[5])/2
       const try_=(n,d,kind)=>{const c=clip(s,n,d,kind);if(c&&c.length>3)s=c}
       if(slabs.length>1){
-        // Neighbouring slabs broke off at their own heights and stand back.
-        const t=2*Math.PI*k(1),n=unit(.9*Math.cos(t)*k(2),1,.9*Math.sin(t)*k(2)+.12)
-        const drop=size*(lead?14:13)*k(3)**1.7
+        // Columns broke off at their own heights: steps, not points. Towards
+        // the sea more has gone, so the mass descends like a stair.
+        const t=2*Math.PI*k(1),n=unit(.34*Math.cos(t)*k(2)**2,1,.34*Math.sin(t)*k(2)**2+.04)
+        const sea=sat((mz-(line(mx)-pitch))/pitch),drop=size*(k(3)<.35?1.5*k(8):(lead?3+(8+20*sea)*k(9):3+11*k(9))*k(8)**.6)
         try_(n,n[0]*mx+n[1]*(b[4]-drop)+n[2]*mz,faces.top)
         if(lead){
-          const a=.5*(k(4)-.5),f=unit(Math.sin(a),.1*(k(5)-.5),Math.cos(a))
-          try_(f,support(s,f)-size*(.2+2.8*k(6)**2),recent&&k(7)<.75?faces.fresh:faces.weathered)
+          // Slabs peeled off the front leave the next one standing back.
+          const a=turn+.12*(k(4)-.5),f=unit(Math.sin(a),-.05+.06*k(5),Math.cos(a))
+          try_(f,support(s,f)-size*(.1+3.6*k(6)**1.6),recent&&k(7)<.75?faces.fresh:faces.weathered)
         }
       }
-      // Broken corners.
-      const count=lead?7:r<3?4:1
-      for(let q=0;q<count;q++){
-        const t=2*Math.PI*k(20+q),n=unit(Math.cos(t),.25+1.1*k(30+q)*(q&1?1:-.35),Math.sin(t)+(lead?.35:0))
-        try_(n,support(s,n)-size*(.4+3.4*k(40+q)**2),k(50+q)<(lead?.24:.1)?faces.fresh:faces.chip)
+      // Crushed upright edges, then one or two bites out of the upper rim.
+      for(let q=0;q<(r<2?4:2);q++){
+        const t=turn+Math.PI/4+q*Math.PI/2+.5*(k(20+q)-.5),n=unit(Math.cos(t),.1*(k(30+q)-.4),Math.sin(t))
+        try_(n,support(s,n)-size*(.3+1.9*k(40+q)**2),k(50+q)<.2?faces.fresh:faces.chip)
+      }
+      for(let q=0;q<(lead?3:2);q++){
+        const t=2*Math.PI*k(60+q),n=unit(Math.cos(t),.5+.5*k(62+q),Math.sin(t)+.3)
+        try_(n,support(s,n)-size*(.3+4.4*k(64+q)**1.8),k(67+q)<.2?faces.fresh:faces.chip)
       }
       return s
     })
+    // Old falls lie in heaps at the foot, grounded in the shallow water.
+    if(lead&&j(110)<.5){
+      const hx=x+spacing*.5*(j(111)-.5),n=7+Math.floor(8*j(112))
+      for(let q=0;q<n;q++){
+        const k=v=>hash01(salt+r*8191+c,q,200+v),e=size*(1.1+3.6*k(1)**1.6),off=(k(2)-.5),px=hx+off*spacing*.8,high=(1-2*Math.abs(off))*(1-.75*k(3))
+        const py=waterline-.35*e+size*5.5*high*j(113),pz=line(px)+size*(1+6.5*k(3))
+        let s=box(px-e,py-e*.8,pz-e,px+e,py+e*.8,pz+e,faces.chip)
+        for(let v=0;v<7&&s;v++){
+          const u=2*k(10+v)-1,t=6.283*k(20+v),w=Math.sqrt(1-u*u),m=[Math.cos(t)*w,u,Math.sin(t)*w]
+          s=clip(s,m,m[0]*px+m[1]*py+m[2]*pz+e*(.62+.35*k(30+v)),k(40+v)<.35?faces.fresh:u>.5?faces.top:faces.weathered)||s
+        }
+        slabs.push(s)
+      }
+    }
     cells.push({row:r,column:c,x,z,top,slabs,recent})
   }
-  return {seed,salt,size,width,height,depth,waterline,bottom,rows,columns,line,crest,valley,surface,shape,dirt,blue,notch,caves,cells,hash:hash01}
+  return {seed,salt,size,width,height,depth,waterline,bottom,rows,columns,line,crest,valley,surface,shape,dirt,blue,strata,pitch,spacing,notch,caves,cells,hash:hash01}
 }
 
 // Height of the broken ice on a metre grid. Baked light reads it.

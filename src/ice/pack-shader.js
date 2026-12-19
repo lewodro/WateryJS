@@ -99,16 +99,20 @@ export const packTint=`
       let path:f32=depth*(1.+length(lean));
       let through:vec3f=exp(-vec3f(1.5,.30,.17)*path);
       // Bright where the shelf is shallow, deep blue-green further down.
-      foot=foot+hit*through*mix(vec3f(.10,.66,.74),vec3f(.04,.50,.70),smoothstep(.2,1.1,depth))*(.82+.36*film.b);
+      foot=foot+hit*through*mix(vec3f(.10,.66,.74),vec3f(.04,.50,.70),smoothstep(.2,1.1,depth))*(.82+.36*film.b)*mix(.55,1.1,fract(q.z*13.7));
       seen=seen+hit;
       depth=depth*1.62;
     }
-    let deepBlue:vec3f=volume.rgb*vec3f(.55,.80,1.15)*(.55+.45*diffuse);
+    let deepBlue:vec3f=volume.rgb*vec3f(.4,.80,1.2)*(.55+.45*diffuse);
     let calmSea:f32=smoothstep(-8.,14.,packDeep);
     var body:vec3f=mix(underwater,deepBlue,calmSea);
     body=mix(body,foot*vec3f(.40,1.08,1.36)*(.10+dot(flatLight,vec3f(.35,.4,.25))),seen)*(1.-.45*shade*(1.-.5*seen));
     let iceWall:vec3f=vec3f(.24,.86,1.02)*(.08+dot(flatLight,vec3f(.35,.4,.25)));
-    var top:vec3f=reflected+light.rgb*(specular*visibility*direct)*(1.-image)*(1.-shade);
+    // Only the water towards the sun carries the warm sky, the rest its blue.
+    let sunward:f32=smoothstep(.80,.995,dot(normalize(toward+vec2f(.00001,.0)),normalize(sun.xz+vec2f(.00001,.0))))*(1.-smoothstep(.16,.5,mirror.y));
+    let cool:vec3f=dot(reflected,vec3f(.3,.45,.25))*vec3f(.16,.62,1.30);
+    let sheen:vec3f=mix(cool,reflected,sunward);
+    var top:vec3f=sheen+light.rgb*(specular*visibility*direct*mix(.12,1.,sunward))*(1.-image)*(1.-shade);
     top=mix(top,iceWall,image*.92);
     foam=mix(mix(body,top,clamp(fresnel,.0,1.)),bubbles,air);
 
@@ -126,7 +130,7 @@ export const packTint=`
     glaze=smoothstep(.0,.05,grown);
     let grease:vec3f=mix(foam,flatLight*vec3f(.115,.165,.215),.55+.35*fine.b);
     let finger:f32=smoothstep(.46,.56,blot.g+.22*(fine.r-.5));
-    let nilas:vec3f=mix(flatLight*mix(vec3f(.085,.145,.21),vec3f(.17,.25,.33),finger),reflected,.42*clamp(fresnel,.0,1.));
+    let nilas:vec3f=mix(flatLight*mix(vec3f(.085,.145,.21),vec3f(.17,.25,.33),finger),sheen,.42*clamp(fresnel,.0,1.));
     let grey:vec3f=flatLight*mix(vec3f(.34,.47,.57),vec3f(.55,.67,.75),fine.b);
     let snow:vec3f=flatLight*vec3f(.80,.87,.94)*(.90+.16*blot.b+.10*fine.b);
     var skin:vec3f=mix(grease,nilas,smoothstep(.10,.30,grown));

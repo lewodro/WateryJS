@@ -3,6 +3,7 @@ import {
   NearestFilter, Mesh, RepeatWrapping, RenderTarget, Scene, PlaneGeometry, Vector4, ShaderMaterial
 } from 'three'
 import {shaderPair} from './offshore/dialect.js'
+import {compileAhead} from './compile.js'
 
 export function table(data,w,h) {
   const t=new DataTexture(data,w,h,undefined,FloatType)
@@ -46,19 +47,28 @@ export function sheetGrid(native,{name,columns,rows,code,control,rail,noise,raw=
   const material=dress(build(code,runout&&{map:runout.texture,sampler:true}))
   // Built when the first ice forms. Until then nothing of it exists.
   let icy=null
+  const ice=()=>{
+    if(icy)return icy
+    icy=new Mesh(mesh.geometry,dress(build(frost.code(),{map:frost.table()})))
+    icy.frustumCulled=icy.visible=false;scene.add(icy)
+    return icy
+  }
   const scene=new Scene(),mesh=new Mesh(new PlaneGeometry(2,2),material)
   mesh.frustumCulled=false;scene.add(mesh)
   function update(renderer,camera,t){
     clock.x=t
     prepare(t,clock)
     control.needsUpdate=true
-    const cold=frost?.map()
-    if(cold)icy??=dress(build(frost.code(),{map:cold}))
-    mesh.material=cold?icy:material
+    const cold=!!frost?.frozen()
+    if(cold)ice()
+    if(icy)icy.visible=cold
+    mesh.visible=!cold
     renderer.setRenderTarget(target);renderer.render(scene,camera)
   }
-  return {texture:target.texture,update,dispose(){
-    target.dispose();material.dispose();icy?.dispose();mesh.geometry.dispose()
+  return {texture:target.texture,update,
+    /** Compile the frozen state while the liquid one keeps running. */
+    warm:(renderer,camera)=>compileAhead(renderer,ice(),camera,scene,target),dispose(){
+    target.dispose();material.dispose();icy?.material.dispose();mesh.geometry.dispose()
     control.dispose();rail.dispose();grain.dispose()
   }}
 }

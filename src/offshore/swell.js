@@ -194,16 +194,21 @@ export async function createOpenSea({renderer,seed=6138,n,backend='auto',spectru
     out.labelX-=ox;out.labelZ-=oz
     return out
   }
+  /** Share of the bursts alone in the height, for distant or small bodies. */
+  function ringAt(x,z,t=time){
+    alive()
+    if(!bursts)return 0
+    if(t!==time)bursts.update(t,ox,oz)
+    bursts.sample(x,z,ring)
+    if(t!==time)bursts.update(time,ox,oz)
+    return ring.height
+  }
   function heightAt(x,z,t=time){
     if(!probes)return query(x,z,sample,t).surface
     alive()
     // The same height without the slopes: a third of the transforms.
     const y=level+probes.heightAt(x+ox,z+oz,t)
-    if(!bursts)return y
-    if(t!==time)bursts.update(t,ox,oz)
-    bursts.sample(x,z,ring)
-    if(t!==time)bursts.update(time,ox,oz)
-    return y+ring.height
+    return bursts?y+ringAt(x,z,t):y
   }
   function columnAt(x,y,z,t=time,out={}){
     if(!Number.isFinite(y))throw RangeError('Expected finite height')
@@ -270,7 +275,7 @@ export async function createOpenSea({renderer,seed=6138,n,backend='auto',spectru
     if(!scene)throw Error('Create the sea with scene: true')
     return bursts.add(event)
   }
-  return {object,mesh,sky,capture,burst,spectrum:s,probes,pack,query,columnAt,heightAt,update,advance,set,rebase,dispose,
+  return {object,mesh,sky,capture,burst,spectrum:s,probes,pack,query,columnAt,heightAt,ringAt,update,advance,set,rebase,dispose,
     get stats(){return {renderer:gpu?'webgpu':'webgl2',waves:compute?'webgpu':'cpu',n:s.n,grids:3,steps:sim.version,time,
       errorRms:error,physicsModes:probes?probes.stats().kept:physicsModes,physicsGrid,
       triangles:geometry.index.count/3,bytes:sim.bytes+s.n*s.n*9*8*4/3,disposed}}}

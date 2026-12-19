@@ -213,7 +213,7 @@ async function start() {
     const entry = Object.hasOwn(studies, studyName) ? studies[studyName] : null
     if (!entry) throw new Error('Unknown study: ' + studyName)
     if (!entry.scene.includes(mode)) throw new Error('Study ' + studyName + ' needs scene=' + entry.scene.join(' or '))
-    lab = await entry.create(scene, water, { params, get cloud() { return mode==='falls' ? splash : null }, spray, renderer: r, site, listener, inspect: params.get('inspect') === '1' })
+    lab = await entry.create(scene, water, { params, get cloud() { return mode==='falls' ? splash : null }, spray, renderer: r, camera, site, listener, inspect: params.get('inspect') === '1' })
     if (!fixed) seconds = lab?.clip?.start ?? (mode==='shore'?1.84:0)
   }
   const moment=Number(params.get('moment'))

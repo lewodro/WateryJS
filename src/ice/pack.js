@@ -35,7 +35,7 @@ function pancake(seed){
 }
 // A broken piece: a long, lopsided slab with a slanting top. No two radii and
 // no two corner heights agree, so nothing reads as a box.
-function shard(seed,tall=.5,snow=.6,body=Math.max(.16,tall*.8)){
+function shard(seed,tall=.5,snow=.6,body=Math.max(.16,tall*.8),pale=0){
   const random=mulberry32(seed*7919),M=6+Math.floor(random()*3),p=[],ice=[]
   const jag=Array.from({length:M},()=>[mix(.5,1.05,random()),(random()-.5)*.8,(random()-.5),mix(.72,1,random())])
   const lean=random()*TAU,wedge=.22+.3*random()
@@ -44,7 +44,7 @@ function shard(seed,tall=.5,snow=.6,body=Math.max(.16,tall*.8)){
     return [x*t,(y+rough*h+slant*Math.cos(a-lean))*tall,z]
   })
   const A=ring(.84,.48,.12,wedge),B=ring(1,.22,.22,wedge),C=ring(.80,-.5,.25,-.1)
-  const tri=(a,b,c,s,w)=>{p.push(...a,...b,...c);for(let i=0;i<3;i++)ice.push(body,w,s,.25)}
+  const tri=(a,b,c,s,w)=>{p.push(...a,...b,...c);for(let i=0;i<3;i++)ice.push(body,w+pale,s,.25)}
   const mid=v=>[0,1,2].map(i=>v.reduce((s,q)=>s+q[i],0)/M),up=mid(A),down=mid(C);up[1]+=.06*tall
   for(let i=0;i<M;i++){
     const j=(i+1)%M
@@ -102,20 +102,32 @@ export async function createPackIce({renderer,sea,material,seed=6138,extent=[300
     width<20||depth<20||width>1200||depth>1200||concentration<=0||concentration>1||
     thickness<=0||thickness>8||size<4||size>Math.min(width,depth)/3||pieces<0||pieces>3||!Math.hypot(...wind))
     throw RangeError('Invalid pack ice')
-  if(!material){
-    const {createIceMaterial}=await import('./solid.js')
-    material=await createIceMaterial({renderer,seed,leak:.75,frost:.08})
-  }else material.userData.keep=true
+  // Mass answers late, so a swell overtops the rim that faces it. A wave seen
+  // a little further along its way is that wave a moment ago, and needs no
+  // second transform.
+  const ahead=[0,0]
+  if(swell){
+    const l=9.81*swell.period/TAU*.4/Math.hypot(...swell.heading??[])
+    if(!(l>0&&l<1e3)||swell.heading.length!==2)throw new RangeError('Invalid swell')
+    ahead[0]=swell.heading[0]*l;ahead[1]=swell.heading[1]*l
+  }
   const breeze=wind.map(v=>v/Math.hypot(...wind))
   // Direction into the ice, distance of its border from the origin.
   const border=edge?{heading:[0,-1],offset:-position[1]-depth/2+30,waviness:7,...edge}:{heading:[0,-1],offset:-1e6,waviness:0}
   const turn=Math.hypot(...border.heading)
   const {packRect,packEdge,packState}=sea.pack.uniforms,target=sea.pack.target
-  packEdge.set(border.heading[0]/turn,border.heading[1]/turn,border.offset,border.waviness)
-  const plan=partition({seed,width,depth,x:position[0],z:position[1],size,edge:packEdge,concentration})
+  const rim={x:border.heading[0]/turn,y:border.heading[1]/turn,z:border.offset,w:border.waviness}
+  const plan=partition({seed,width,depth,x:position[0],z:position[1],size,edge:rim,concentration})
   const noise=createNoise(seed^991)
-  const floes=plan.floes.map(f=>floeSolid(f,{thickness,noise,wind:breeze}))
+  const floes=plan.floes.map(f=>floeSolid(f,{thickness,noise,wind:breeze,detail:packInside(f.x,f.z,rim)<size*1.6?1.5:1}))
   if(!floes.length)throw RangeError('Pack ice extent holds no floe')
+  // Nothing is claimed before the plan holds: a refused call leaves no trace.
+  const own=!material
+  if(own){
+    const {createIceMaterial}=await import('./solid.js')
+    material=await createIceMaterial({renderer,seed,leak:.75,frost:.08})
+  }
+  packEdge.set(rim.x,rim.y,rim.z,rim.w)
   const object=new Group(),flats=new Scene(),random=mulberry32(seed^0xB10C)
   object.name='Pack ice'
   flats.background=new Color(0,0,0)
@@ -157,10 +169,11 @@ export async function createPackIce({renderer,sea,material,seed=6138,extent=[300
     }
   }
   for(const [i,f] of floes.entries()){
-    if(f.size<size*.62||random()>.62)continue
+    const near=f.size>size*.24&&packInside(f.x,f.z,packEdge)<size*1.4
+    if(!near&&f.size<size*.62||random()>.62)continue
     const a=random()*TAU,R=f.states[0].radius,at=b=>R[Math.floor(((b/TAU%1+1)%1)*f.segments)%f.segments]*.90
     const b=a+Math.PI*mix(.72,1.28,random())
-    heap(i,Math.cos(a)*at(a),Math.sin(a)*at(a),Math.cos(b)*at(b),Math.sin(b)*at(b),mix(.55,1.25,random()),false)
+    heap(i,Math.cos(a)*at(a),Math.sin(a)*at(a),Math.cos(b)*at(b),Math.sin(b)*at(b),mix(.55,1.25,random())*(near?.7:1),false)
   }
   for(const s of plan.pairs){
     if(s.gap>1.5||s.length<size*.25||random()>.34)continue
@@ -173,11 +186,11 @@ export async function createPackIce({renderer,sea,material,seed=6138,extent=[300
   for(const [i,f] of floes.entries()){
     const deep=packInside(f.x,f.z,packEdge)
     if(f.size<3.2||random()>(deep<24?.6:.13))continue
-    const a=random()*TAU,R=f.states[0].radius[Math.floor(a/TAU*f.segments)]*.74,big=clamp(f.size*.42,1.5,3.3)
-    const face=random()*TAU,n=2+Math.floor(random()*3)
+    const a=random()*TAU,R=f.states[0].radius[Math.floor(a/TAU*f.segments)]*.74,big=clamp(f.size*.36,1,2.3)
+    const face=random()*TAU,n=3+Math.floor(random()*3)
     let high=0
     for(let k=0;k<=n;k++){
-      const s=big*(k===0?1:mix(.4,.8,random())),flat=k===n,tilt=flat?mix(.12,.26,random()):mix(.62,1.2,random())
+      const s=big*(k===0?1:mix(.4,.8,random())),flat=k===n,tilt=flat?mix(.12,.26,random()):mix(.3,.66,random())
       const x=Math.cos(a)*R+(k?(random()-.5)*big*1.5:0),z=Math.sin(a)*R+(k?(random()-.5)*big*1.5:0),base=floeTop(f,x,z)
       if(base===null)continue
       const y=base+s*(flat?.16:.52*Math.sin(tilt)-.1)
@@ -201,11 +214,11 @@ export async function createPackIce({renderer,sea,material,seed=6138,extent=[300
   const pads=swarm([pancake(seed+1),pancake(seed+2),pancake(seed+3)],rounds,'Pancake ice')
   const brash=swarm([shard(seed%97+1,.34),shard(seed%97+2,.46),shard(seed%97+3,.26)],chips,'Brash ice')
   const rubble=swarm([shard(seed%89+4,.28,.95),shard(seed%89+5,.40,.8),shard(seed%89+6,.34,.9)],blocks,'Pressure ridges')
-  const raised=swarm([shard(seed%83+3,.20,.95,.8),shard(seed%83+8,.26,.9,.8),shard(seed%83+12,.16,.95,.8)],slabs,'Upturned slabs')
+  const raised=swarm([shard(seed%83+3,.46,.95,1.1,.1),shard(seed%83+8,.56,.95,1,.05),shard(seed%83+12,.4,.95,1.2,.15)],slabs,'Upturned slabs')
   object.add(plates)
   const circle=[]
   for(let i=0;i<12;i++)circle.push(Math.cos(i/12*TAU),Math.sin(i/12*TAU))
-  const dots=new InstancedMesh(stamp(circle,.5,.55,.5,.38),chart,Math.max(1,rounds.length+chips.length))
+  const dots=new InstancedMesh(stamp(circle,.5,.55,.5,.5),chart,Math.max(1,rounds.length+chips.length))
   dots.frustumCulled=false
   flats.add(dots)
 
@@ -246,15 +259,6 @@ export async function createPackIce({renderer,sea,material,seed=6138,extent=[300
   let now=NaN,freeze=NaN,melt=NaN,gains='',disposed=false,version=0,shape=0
   const alive=()=>{if(disposed)throw Error('Pack ice disposed')}
 
-  // Mass answers late, so a swell overtops the rim that faces it. A wave seen
-  // a little further along its way is that wave a moment ago, and needs no
-  // second transform.
-  const ahead=[0,0]
-  if(swell){
-    const l=9.81*swell.period/TAU*.4/Math.hypot(...swell.heading)
-    if(!Number.isFinite(l))throw new RangeError('Invalid swell')
-    ahead[0]=swell.heading[0]*l;ahead[1]=swell.heading[1]*l
-  }
   // Rigid pose on a sloping sea: up vector, heading, uniform spread.
   function place(m,x,y,z,sx,sz,yaw,s,sy=1){
     const l=1/Math.hypot(sx,1,sz),ux=-sx*l,uy=l,uz=-sz*l,c=Math.cos(yaw),q=Math.sin(yaw)
@@ -360,7 +364,7 @@ export async function createPackIce({renderer,sea,material,seed=6138,extent=[300
     fill++
     let marks=0
     const mat={elements:null,offset:0}
-    function float(set,scaleOf,height){
+    function float(set,scaleOf,height,foot=1){
       for(const {mesh,own} of set.sets){
         let n=0
         mat.elements=mesh.instanceMatrix.array
@@ -377,7 +381,7 @@ export async function createPackIce({renderer,sea,material,seed=6138,extent=[300
           place(mat,p.px+dx,y+sea.pack.level+height(p,s),p.pz+dz,sx+bob*Math.sin(p.seed*40+now*1.7),sz+bob*Math.cos(p.seed*70+now*1.4),p.seed*TAU+slow*Math.sin(p.kind*9+now*.1),r,clamp(r,.12,1))
           if(r>.18){
             const e=dots.instanceMatrix.array,o=16*marks++
-            e.fill(0,o,o+16);e[o]=e[o+10]=r;e[o+5]=e[o+15]=1;e[o+12]=p.px;e[o+14]=p.pz
+            e.fill(0,o,o+16);e[o]=e[o+10]=r*foot;e[o+5]=e[o+15]=1;e[o+12]=p.px;e[o+14]=p.pz
           }
         }
         mesh.count=n;mesh.visible=n>0;mesh.instanceMatrix.needsUpdate=true
@@ -390,7 +394,7 @@ export async function createPackIce({renderer,sea,material,seed=6138,extent=[300
       const start=.20+.22*p.kind+.10*clamp(p.gap/9,0,1)
       return ease(start,start+.26,f)*(1-.9*m*(1-ease(.55,.95,f)))
     },(p,s)=>.02+.04*p.seed+.05*p.r+(p.deep<12?.04:0)-.07*ease(.8,1,f))
-    float(brash,p=>(p.deep<0?clamp(1.1+p.deep/26,0,1):1)*mix(1,.55,m*p.kind),(p,s)=>mix(-.05,.05,p.kind)*p.r)
+    float(brash,p=>(p.deep<0?clamp(1.1+p.deep/26,0,1):1)*mix(1,.55,m*p.kind),(p,s)=>mix(-.05,.05,p.kind)*p.r,.58)
     dots.count=marks;dots.visible=marks>0;dots.instanceMatrix.needsUpdate=true
     for(const set of [rubble,raised])for(const {mesh,own} of set.sets){
       let n=0
@@ -453,7 +457,7 @@ export async function createPackIce({renderer,sea,material,seed=6138,extent=[300
     alive()
     const f=state.freeze??(Number.isNaN(freeze)?0:freeze),m=state.melt??(Number.isNaN(melt)?0:melt)
     if(!Number.isFinite(seconds)||!unit(f)||!unit(m))throw RangeError('Invalid pack ice state')
-    const moved=state.camera?state.camera.matrixWorld.elements.join():''
+    const moved=state.camera?state.camera.matrixWorld.elements.join()+':'+state.camera.projectionMatrix.elements.join():''
     if(!solve(seconds,f,m)&&drawn===version&&moved===seen)return false
     seen=moved
     thaw();dress(state.camera);draw();drawn=version
@@ -513,7 +517,7 @@ export async function createPackIce({renderer,sea,material,seed=6138,extent=[300
     disposed=true;object.removeFromParent()
     plates.dispose();outlines.dispose();dots.dispose();dots.geometry.dispose();chart.dispose()
     for(const set of [pads,brash,rubble,raised])for(const {mesh} of set.sets){mesh.geometry.dispose();mesh.dispose()}
-    if(!material.userData.keep)material.dispose()
+    if(own)material.dispose()
     packEdge.set(0,-1,1e6,0);packRect.set(0,0,0,0)
   }
   return {object,material,floes,landmarks,update,query,heightAt,dispose,

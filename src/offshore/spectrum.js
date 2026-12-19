@@ -220,7 +220,8 @@ export function createOceanReference(spectrum){
   const {n,flow,bands=spectrum.stats.bands,modes}=spectrum
   const size=n*n,fft=createFFT(n),grid=new Float32Array(size*36)
   const [a,b,c,d,e,f,g,h]=Array.from({length:8},()=>new Float64Array(size))
-  const H=new Float64Array(2)
+  // Every phase serves its mode and the conjugate one.
+  const zr=new Float64Array(size),zi=new Float64Array(size),twin=Uint16Array.from({length:size},(_,i)=>oceanConjugate(i,n))
   let prev=new Float32Array(size*6),next=prev.slice(),last,version=0,wind=1,swell=1
   function update(seconds,windGain=1,swellGain=1){
     if(![seconds,windGain,swellGain].every(finite)||windGain<0||swellGain<0)throw RangeError('Invalid ocean clock or energy')
@@ -231,10 +232,14 @@ export function createOceanReference(spectrum){
     for(let band=0;band<3;band++){
       const origin=band*size,life=[2.5,1.42,.64][band],fade=carry?Math.exp(-dt/life):0
       const step=carry?dt/bands[band].cell:0
+      for(let i=0,p=8*origin;i<size;i++,p+=8){
+        const u=modes[p]*swell+modes[p+2]*wind,v=modes[p+1]*swell+modes[p+3]*wind
+        if(u===0&&v===0){zr[i]=zi[i]=0;continue}
+        const at=modes[p+4]*seconds,c=Math.cos(at),s=Math.sin(at)
+        zr[i]=u*c+v*s;zi[i]=v*c-u*s
+      }
       for(let i=0;i<size;i++){
-        const p=8*(origin+i),q=8*(origin+oceanConjugate(i,n))
-        oceanPhase(modes,p,q,seconds,wind,swell,H)
-        const u=modes[p+5],v=modes[p+6],k=modes[p+7],x=H[0],y=H[1]
+        const p=8*(origin+i),q=twin[i],u=modes[p+5],v=modes[p+6],k=modes[p+7],x=zr[i]+zr[q],y=zi[i]-zi[q]
         // Four complex grids carry eight real fields. Each constituent
         // is Hermitian. Their packing does not require either to be zero.
         a[i]=-chop*(y*u+x*v);b[i]=chop*(x*u-y*v)
