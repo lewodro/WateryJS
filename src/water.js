@@ -680,6 +680,7 @@ export async function createWater({
       u.waInside.value.z=airCount
       u.waPlume.value.fromArray(plume.span)
       u.waPlumeBox.value.fromArray(plume.bounds)
+      u.waSurge.value.fromArray(plume.surge)
       for(let i=0;i<airCount;i++)u['waJet'+i].value.fromArray(plume.cells,4*i)
     }else u.waPlume.value.set(0,0,0,0)
     if(plume?.mist&&cfg.sheet.mist!==false){

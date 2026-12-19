@@ -2,6 +2,7 @@ import { surfaceVariant } from './surface-variant.js'
 import { interfaceBody, sunInputs, sunWaves } from './interface.js'
 import { immersion } from './immersion.js'
 import { airInputs } from './entrainment.js'
+import { boils } from './plunge.js'
 import { shoreline, shorePonds } from './shore-light.js'
 import {detailedBands} from './spectrum.js'
 import {waterOpticsGLSL} from './optics.js'
@@ -578,18 +579,21 @@ vec4 waBoil(vec2 q,vec2 tilt,float white,float lod){
   float slab=read_waNoise(slow,lod+.6).a;
   float tatter=read_waNoise(vec2(1.7*q.x+.17*q.y,.6*(q.y-.78*run))+.24*vec2(slab-.5),lod+.7).a;
   float relief=slab-read_waNoise(slow+vec2(.035,-.014)*sign(waSun.x+.001),lod+1.).a;
+  float grain=read_waNoise(vec2(3.9*q.x-.4*q.y,1.25*(q.y-.84*run))+.3*vec2(tatter-.5),lod+1.8).a;
   float stock=.56*slab+.44*tatter;
   float cut=mix(.64,.33,smoothstep(.0,.6,white))-.2*smoothstep(.6,1.,white);
   // Some stretches of the edge are cut sharp, the others thin out.
   float soft=mix(.018,.1,smoothstep(.4,.62,slab));
   float cover=smoothstep(cut-soft,cut+soft,stock);
   float edge=cover*(1.-smoothstep(cut+.03,cut+.13,stock));
-  return vec4(cover,edge*smoothstep(.3,.6,tatter),3.4*relief+1.7*(tatter-.5)-.9*clamp(stock-cut-.1,.0,.22),slab);
+  return vec4(cover,edge*smoothstep(.3,.6,tatter),3.*relief+1.5*(tatter-.5)+.9*(grain-.5)-.9*clamp(stock-cut-.1,.0,.22),slab);
 }
 // Fresh foam is white all through and lit from every side. It has no facing.
 vec3 waBoilTint(vec4 boil,vec3 normal,float direct,float white){
   float fresh=smoothstep(.5,.95,white);
-  float shade=clamp(.16+.5*dot(normalize(mix(normal,vec3(.0,1.,.0),fresh)),waSun.xyz)+boil.z+.2*fresh,.16*fresh,1.);
+  float lift=.5*dot(normalize(mix(normal,vec3(.0,1.,.0),fresh)),waSun.xyz)+boil.z+.2*fresh-.3;
+  // Bend towards both ends. A hard limit leaves flat blue-grey cut-outs.
+  float shade=.46+.06*fresh+.74*lift/sqrt(1.+2.5*lift*lift);
   vec3 body=waSky.rgb*(.11+.28*shade)+waTone.rgb*.36+waLight.xyz*(.19*shade*direct);
   return mix(body,waSky.rgb*.49+waLight.xyz*(.1+.54*direct),boil.y);
 }
@@ -897,10 +901,12 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
   if(falling>.001){
     float tongue=read_waNoise(chute*vec2(.61,.44),lod).a-.5;
     vec2 slip=chute+vec2(.13*tongue,.082*tongue+.024*ripple.x);
-    float fibre=read_waNoise(slip*vec2(2.74,.94),lod+.3).a;
+    // The faster the water falls, the longer the eye smears its threads.
+    float smear=smoothstep(.08,.42,travel);
+    float fibre=read_waNoise(slip*vec2(2.74,.94),lod+.3+.35*smear).a;
     float tear=read_waNoise(vec2(.84*slip.x+.29*slip.y,slip.y-.21*slip.x)*2.12,lod+.24).a;
     veilNoise=clamp(.24*tongue+.66*fibre+.34*tear,.0,1.);
-    strands=read_waNoise(slip*vec2(6.6,2.1),lod+.78).a;
+    strands=read_waNoise(slip*vec2(6.6,2.1),lod+.78+.6*smear).a;
     float breaks=smoothstep(.22,.79,.43*fibre+.37*tear+.32*strands+.23*tongue);
     curtainCover=smoothstep(.02,.94,curtainCover+(breaks-.57)*4.*curtainCover*(1.-curtainCover));
     atomized=smoothstep(.26,1.02,.52*aeration+.38*veilNoise+.22*tear+.21*tongue+.19*(strands-.44));
@@ -1196,12 +1202,19 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     lit=mix(lit,milky,foam);
   }
   if(falling>.001&&waPlume.w>.001){
-    // The last hand's breadth of the sheet drowns in its own impact.
+    // Every boil throws foam up the foot of the sheet on its own clock. In
+    // between and at the thin ends only a narrow hem hides the contact.
     float climb=at.y-waPlume.z;
-    if(climb<.44){
-      float drowned=1.06-climb*2.6;
+    float along=(p.x-waPlume.x)/waSurge.w-.4375;
+    vec3 far=(vec3(along)-vec3(${boils.map(b=>b.place.toFixed(2)).join(',')}))/vec3(${boils.map(b=>b.reach.toFixed(2)).join(',')});
+    float top=.055+dot(waSurge.xyz,exp(-far*far));
+    float up=climb/top;
+    if(up<2.){
+      float drowned=1.1-.62*up;
       vec4 boil=waBoil(vec2(p.x,p.y-climb),vec2(.0),drowned,lod);
-      float bury=waChart.z*boil.x*(1.-smoothstep(.2,.42,climb));
+      // It ends in the sheet's own strands, never at a level of its own.
+      float reach=up+1.5*(.5-veilNoise)+.8*(.5-boil.w);
+      float bury=waChart.z*boil.x*(1.-smoothstep(.7,1.25,reach));
       lit=mix(lit,waBoilTint(boil,vec3(.0,1.,.0),direct,drowned),bury);
       foam=max(foam,bury);
     }

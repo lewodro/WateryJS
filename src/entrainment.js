@@ -2,13 +2,15 @@
 // with compact support. Its extinction profile is (1 - radius²)². Integrate
 // analytically between the eye, first bed and first exit, in world metres.
 export const airCount=8
-export const airInputs=Object.fromEntries(['waPlume','waPlumeBox','waMistBox',...Array.from({length:airCount},(_,i)=>['waJet'+i,'waMist'+i]).flat()].map(k=>[k,'vec4']))
+export const airInputs=Object.fromEntries(['waPlume','waPlumeBox','waMistBox','waSurge',...Array.from({length:airCount},(_,i)=>['waJet'+i,'waMist'+i]).flat()].map(k=>[k,'vec4']))
 
-export function createEntrainment(centre,width,level,station){
+export function createEntrainment(centre,width,level,station,boils=null){
   const pitch=width/airCount,left=centre-width*.5+pitch*.5
   const cells=new Float32Array(airCount*4),work={}
   const span=[left,pitch,0,0],bounds=[0,0,0,0]
   const mist=new Float32Array(airCount*4),mistBounds=[0,0,0,0]
+  // How far up its sheet each of three boils throws foam, metres.
+  const surge=[0,0,0,0]
   let last
   function update(t){
     if(last===t)return
@@ -32,6 +34,7 @@ export function createEntrainment(centre,width,level,station){
     bounds[0]=min;bounds[1]=max;bounds[2]=span[2]-bottom*1.21;bounds[3]=pitch*1.73
     mistBounds[0]=lo;mistBounds[1]=hi;mistBounds[2]=span[2]+1.1*top;mistBounds[3]=peak
     span[3]=strength
+    boils?.(t,surge)
     last=t
   }
   function densityAt(x,y,z,t){
@@ -45,7 +48,7 @@ export function createEntrainment(centre,width,level,station){
     }
     return extinction
   }
-  return {update,densityAt,cells,span,bounds,mist,mistBounds}
+  return {update,densityAt,cells,span,bounds,mist,mistBounds,surge}
 }
 
 export const plumeShader=/*glsl*/`
