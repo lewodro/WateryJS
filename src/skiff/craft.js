@@ -83,9 +83,11 @@ export function createCraft({ hull, water, ground = null, thrust = 1500, maxStee
     s.motor += Math.max(-rate, Math.min(rate, aim - s.motor))
     // Planar forces in the body frame (x forward, y starboard, yaw left +).
     const T = s.thrust, side = T * Math.sin(s.motor)
-    const X = T * Math.cos(s.motor) - drag(s.u) - 0.35 * m * Math.abs(s.v * s.r)
-    const Y = side - (95 + 120 * Math.abs(s.u) + 260 * Math.abs(s.v)) * s.v
-    const N = lever * side - (240 + 230 * Math.abs(s.u)) * s.r * (1 + 0.6 * Math.abs(s.r)) + 18 * s.u * s.v
+    const X = T * Math.cos(s.motor) - drag(s.u)
+    // Chine and skeg bite the harder the hull slides or spins. Without these
+    // squares a full rudder ends in a pirouette on the spot.
+    const Y = side - (95 + 120 * Math.abs(s.u) + 2000 * Math.abs(s.v)) * s.v
+    const N = lever * side - (240 + 230 * Math.abs(s.u)) * s.r * (1 + 0.6 * Math.abs(s.r)) - 2600 * s.r * Math.abs(s.r) + 18 * s.u * s.v
     // m(u' + v r) = X ; m(v' − u r) = Y  (yaw positive to port)
     const accU = (X - mx * s.v * s.r) / mx, accV = (Y + my * s.u * s.r) / my
     s.u += accU * h

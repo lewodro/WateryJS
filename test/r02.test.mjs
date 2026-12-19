@@ -93,6 +93,17 @@ test('thrust, hump trim, banked turn and yaw after-effect', () => {
   assert.ok(Math.abs(selfWave(hull, hull.half * 0.66, 0, 3.3)) > 0.05)
 })
 
+test('full rudder holds a turn of a few boat lengths instead of a spin', () => {
+  const craft = createCraft({ hull: createHullForm(), water: () => 0 }), s = craft.state
+  for (let i = 0; i < 24 * 240; i++) {
+    craft.step(1 / 240, i / 240, { throttle: 0.84, steer: i < 1920 ? 0 : 1 })
+    if (i < 2400 || i % 240) continue
+    const U = Math.hypot(s.u, s.v), radius = U / s.r
+    assert.ok(radius > 6 && radius < 14, 'radius ' + radius)
+    assert.ok(s.u > 3 && s.v / s.u < 0.3, 'keeps way on, slip ' + s.v / s.u)
+  }
+})
+
 test('demo timeline: idle, set-off, strong wake by 5 s, cruise; proof is the foam left behind', () => {
   const sim = createSimulation({ seed: 6138 })
   const rows = []
