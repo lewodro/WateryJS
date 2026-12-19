@@ -216,9 +216,16 @@ export function createSurfZone({seed=0,level=0,shore=0,height=.66,length=10,forc
     a.hitAge=shoreAge
     a.roller=old.z+Math.min(2.4,speed*shoreAge*(1-.114*shoreAge))
     const runDuration=Math.sqrt(Math.max(.01,old.height)*2/g)/line.slope
-    const run=sat(shoreAge/Math.max(.3,runDuration*1.4))
+    const washTime=Math.max(.3,runDuration*1.4),run=sat(shoreAge/washTime)
     const energy=old.height/(.5+line.slope*3.1)*(1-ramp(.81,1,fraction))
-    a.uprush=energy*.393*Math.sin(Math.PI*run)**1.39
+    // The bore reaches the sand at speed, slows uphill and drains over the
+    // longer remainder. Height and flow come from the same warped arch.
+    const arch=Math.PI*run**.72,lifted=Math.max(0,Math.sin(arch))
+    a.uprush=energy*.393*lifted**1.39
+    // Shoreline speed, d(uprush)/dt over the slope. The product of the
+    // powers tends to a constant at the toe, so floor run to stay finite.
+    a.wash=run<1?energy*.393*1.39*.72*Math.PI*Math.max(.001,run)**-.28*
+      Math.max(0,Math.sin(Math.max(arch,Math.PI*.001**.72)))**.39*Math.cos(arch)/(washTime*line.slope):0
     a.run=run
     a.back=energy*ramp(.45,.87,run)*(1-ramp(.88,1,run))
     a.residual=ramp(0,.12,shoreAge)*Math.exp(-.59*shoreAge)*old.height*(1-ramp(.84,1,fraction))
@@ -312,7 +319,7 @@ export function createSurfZone({seed=0,level=0,shore=0,height=.66,length=10,forc
       const spume=ramp(-.31,-.016,carried)*(1-ramp(.0,.63,carried))
       const edgeFilm=ramp(-.072,.09,s+.75)*ramp(.041,.136,wash)
       heightY+=wash*(1+wrack*1.26)+roller*(.352+1.19*wrack+.086*spume)+retreat*(.056+.65*wrack)
-      velocity+=roller*2.4+wash*(1-2*a.run)*3.3-.76*retreat
+      velocity+=roller*2.4+a.wash*ramp(-2.39,-.21,s)-.76*retreat
       density+=roller*(1.46+.47*xz+.28*a.pore)+trail*(.51+.51*xz+.21*a.pore)+
         retreat*(.24+.49*xz)+edgeFilm*(.17+.42*a.airStrip+.29*xz)
     }
