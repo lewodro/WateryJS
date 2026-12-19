@@ -112,7 +112,7 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
     rig.place(camera, view, pointer, camera.aspect, shown.rig)
     dome.position.copy(camera.position)
     spray.update(t, camera, r.getDrawingBufferSize(buffer).height)
-    water.boat(boat.frame, Math.hypot(c.u, c.v))
+    water.boat(boat.frame, Math.hypot(c.u, c.v), { load: Math.abs(c.thrust) / 1500, motor: b.motor, yaw: c.r, slip: c.v })
     water.render(scene, camera, t, spray.object)
   }
   function reset() { voyage.reset(); spray.clear(); helm.state.keysAfter = Infinity }

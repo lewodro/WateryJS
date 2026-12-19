@@ -133,7 +133,8 @@ export function createCraft({ hull, water, ground = null, thrust = 1500, maxStee
     // At take-off the aft pressure centre creates a short nose-up moment.
     // It relaxes as the hull rides over its own bow wave.
     Mp += (T * .47 + m * Math.max(0,accU) * .405 * smoothstep(.5,1.65,U) * (1-smoothstep(2.6,5,U))) * cp
-    Mr += -420 * s.u * s.r
+    // The chine holds a hard turn: the heel levels off with the motor still in the water.
+    Mr -= 620 * Math.tanh(420 * s.u * s.r / 620)
     s.w += F / m * h
     s.q += Mp / Iy * h - s.q * Math.min(1, 1.2 * h)
     s.p += Mr / Ix * h - s.p * Math.min(1, 1.8 * h)
