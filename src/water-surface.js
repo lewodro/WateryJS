@@ -103,7 +103,7 @@ void main() {
   vec2 xz = worldBase.xz;
 
   // Dampen wave motion as water freezes below 0 C
-  float iceFactor = smoothstep(0.0, -4.0, uTemperatureC);
+  float iceFactor = smoothstep(0.0, 4.0, -uTemperatureC);
   float liquidFactor = 1.0 - iceFactor * 0.92;
 
   float windAmp = clamp(0.15 + uWindSpeed * 0.08, 0.12, 1.4) * liquidFactor;
@@ -227,7 +227,7 @@ void main() {
   vec2 flowOffset = uFlowDir * (uFlowSpeed * uTime);
   vec2 sampleXZ = vWorldPos.xz - flowOffset;
 
-  float iceFactor = smoothstep(0.0, -4.0, uTemperatureC);
+  float iceFactor = smoothstep(0.0, 4.0, -uTemperatureC);
   float liquidFactor = 1.0 - iceFactor;
 
   // Analytical + FBM micro-normal perturbation
@@ -344,6 +344,20 @@ function readSignal(signals, key) {
   return typeof signals.get === 'function' ? signals.get(key) : signals[key]
 }
 
+function readDirection(value, defaults) {
+  const out = defaults.slice()
+  if (!value) return out
+  const x = Array.isArray(value) ? value[0] : value.x
+  const y = Array.isArray(value) ? value[1] : (out.length === 3 ? value.y : (value.y ?? value.z))
+  if (Number.isFinite(x)) out[0] = x
+  if (Number.isFinite(y)) out[1] = y
+  if (out.length === 3) {
+    const z = Array.isArray(value) ? value[2] : value.z
+    if (Number.isFinite(z)) out[2] = z
+  }
+  return out
+}
+
 function makeVec2(THREE, x, y) {
   return THREE && typeof THREE.Vector2 === 'function' ? new THREE.Vector2(x, y) : { x, y }
 }
@@ -376,19 +390,19 @@ export function createWaterUniforms(options = {}, THREE = null) {
     ? { ...getWaterPreset(options.preset), ...options }
     : options
 
-  const windDir = merged.windDir ?? [1, 0]
-  const flowDir = merged.flowDir ?? [0, 0]
-  const sunDir = merged.sunDir ?? [0.45, 0.78, 0.42]
+  const windDir = readDirection(merged.windDir, [1, 0])
+  const flowDir = readDirection(merged.flowDir, [0, 0])
+  const sunDir = readDirection(merged.sunDir, [0.45, 0.78, 0.42])
 
   return {
     uTime: { value: merged.time ?? 0 },
     uWindSpeed: { value: merged.windSpeed ?? 2.0 },
-    uWindDir: { value: makeVec2(THREE, windDir[0] ?? 1, windDir[1] ?? 0) },
-    uFlowDir: { value: makeVec2(THREE, flowDir[0] ?? 0, flowDir[1] ?? 0) },
+    uWindDir: { value: makeVec2(THREE, windDir[0], windDir[1]) },
+    uFlowDir: { value: makeVec2(THREE, flowDir[0], flowDir[1]) },
     uFlowSpeed: { value: merged.flowSpeed ?? 0.0 },
     uRainIntensity: { value: merged.rainIntensity ?? 0.0 },
     uTemperatureC: { value: merged.temperatureC ?? 15.0 },
-    uSunDir: { value: makeVec3(THREE, sunDir[0] ?? 0.45, sunDir[1] ?? 0.78, sunDir[2] ?? 0.42) },
+    uSunDir: { value: makeVec3(THREE, sunDir[0], sunDir[1], sunDir[2]) },
     uSunColor: { value: makeColor(THREE, merged.sunColor ?? 0xfff4d6) },
     uSkyColor: { value: makeColor(THREE, merged.skyColor ?? 0x7cb8e8) },
     uShallowColor: { value: makeColor(THREE, merged.shallowColor ?? 0x2aa8a8) },
