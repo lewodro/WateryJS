@@ -136,13 +136,61 @@ float swFarEta(vec2 xz){
   vec2 q=vec2((xz.x-swFar.x)*swFar.y,(swFar.w-xz.y)*swFar.z);
   return swGrid.w+read_swFarWave(q,0.).r*(1.-smoothstep(.85,1.,q.y));
 }
+// Quadratic B-spline over the solver cells. Straight interpolation lets a
+// front race through the thin part of a cell, then wait for the next one
+// to fill. A pair of cells costs one filtered tap, so 3x3 cells cost four.
+vec4 swTaps(vec2 q){
+  vec2 texel=swGrid.x*swDomain.zw;
+  vec2 g=q/texel;
+  vec2 c=floor(g);
+  vec2 f=g-c;
+  vec2 far=.5*f*f;
+  vec2 mid=.5+f-f*f;
+  return vec4((c-.5+mid/(1.-far))*texel,(c+1.5)*texel);
+}
+vec2 swTapShare(vec2 q){
+  vec2 g=q/(swGrid.x*swDomain.zw);
+  vec2 f=g-floor(g);
+  return .5*f*f;
+}
+vec4 swSmoothFlow(vec2 q){
+  vec4 t=swTaps(q);
+  vec2 s=swTapShare(q);
+  return mix(mix(read_swFlow(t.xy,0.),read_swFlow(t.zy,0.),s.x),mix(read_swFlow(t.xw,0.),read_swFlow(t.zw,0.),s.x),s.y);
+}
+vec4 swSmoothMem(vec2 q){
+  vec4 t=swTaps(q);
+  vec2 s=swTapShare(q);
+  return mix(mix(read_swMem(t.xy,0.),read_swMem(t.zy,0.),s.x),mix(read_swMem(t.xw,0.),read_swMem(t.zw,0.),s.x),s.y);
+}
+vec4 swSmoothCoord(vec2 q){
+  vec4 t=swTaps(q);
+  vec2 s=swTapShare(q);
+  return mix(mix(read_swCoord(t.xy,0.),read_swCoord(t.zy,0.),s.x),mix(read_swCoord(t.xw,0.),read_swCoord(t.zw,0.),s.x),s.y);
+}
+// Film thickness at its edge. The root of the depth rises steadily while a
+// cell fills, so its spline gives the edge an even speed.
+float swFilm(vec2 q){
+  vec2 texel=swGrid.x*swDomain.zw;
+  vec2 g=q/texel;
+  vec2 c=floor(g);
+  vec2 f=g-c;
+  vec3 wx=vec3(.5*(1.-f.x)*(1.-f.x),.5+f.x-f.x*f.x,.5*f.x*f.x);
+  vec3 wy=vec3(.5*(1.-f.y)*(1.-f.y),.5+f.y-f.y*f.y,.5*f.y*f.y);
+  vec2 o=c+.5;
+  vec3 a=sqrt(max(vec3(0.),vec3(read_swFlow((o+vec2(-1.,-1.))*texel,0.).y,read_swFlow((o+vec2(0.,-1.))*texel,0.).y,read_swFlow((o+vec2(1.,-1.))*texel,0.).y)));
+  vec3 b=sqrt(max(vec3(0.),vec3(read_swFlow((o+vec2(-1.,0.))*texel,0.).y,read_swFlow(o*texel,0.).y,read_swFlow((o+vec2(1.,0.))*texel,0.).y)));
+  vec3 d=sqrt(max(vec3(0.),vec3(read_swFlow((o+vec2(-1.,1.))*texel,0.).y,read_swFlow((o+vec2(0.,1.))*texel,0.).y,read_swFlow((o+vec2(1.,1.))*texel,0.).y)));
+  float e=dot(wy,vec3(dot(a,wx),dot(b,wx),dot(d,wx)));
+  return e*e;
+}
 float swSurface(vec2 xz){
   float wgt=swInside(xz);
   float far=swFarEta(xz);
   if(wgt<=0.){
     return far;
   }
-  float sim=read_swFlow((xz-swDomain.xy)*swDomain.zw,0.).r;
+  float sim=swSmoothFlow((xz-swDomain.xy)*swDomain.zw).r;
   return mix(far,sim,wgt);
 }
 
@@ -283,8 +331,8 @@ vec3 swNormal(vec2 uv,vec3 G,vec3 V){
 vec3 swGround(vec3 base,vec3 G,vec3 V,vec3 Ng,float fp,float vis){
   float inside=swInside(vec2(G.x,G.z));
   vec2 q=(vec2(G.x,G.z)-swDomain.xy)*swDomain.zw;
-  vec4 mem=read_swMem(q,0.)*inside;
-  vec4 hydraulics=read_swFlow(q,0.);
+  vec4 mem=swSmoothMem(q)*inside;
+  vec4 hydraulics=swSmoothFlow(q);
   float above=G.y-hydraulics.x+hydraulics.y;
   float lift=smoothstep(.024,.043,above)*inside;
   float wetStone=1.-smoothstep(mem.w-.004,mem.w+.01,G.y);
@@ -349,9 +397,9 @@ vec3 swShade(vec2 uv){
     vec2 xz=vec2(P.x,P.z);
     float inside=swInside(xz);
     vec2 q=(xz-swDomain.xy)*swDomain.zw;
-    vec4 flow=read_swFlow(q,0.);
-    vec4 mem=read_swMem(q,0.);
-    vec4 co=read_swCoord(q,0.);
+    vec4 flow=swSmoothFlow(q);
+    vec4 mem=swSmoothMem(q);
+    vec4 co=swSmoothCoord(q);
     vec2 vel=vec2(flow.z,flow.w)*inside;
     float F=mem.x*inside;
     vec2 X=xz+mix(vec2(co.z,co.w),vec2(co.x,co.y),swGrid.y)*inside;
@@ -454,7 +502,7 @@ vec3 swShade(vec2 uv){
       thick=swSurface(vec2(G.x,G.z))-G.y;
       thick+=(fine.b-.5)*.0024*(1.-smoothstep(.003,.012,thick));
     }
-    float film=smoothstep(0.,.0028,thick)*mix(1.,smoothstep(.00035,.002,flow.y),inside);
+    float film=smoothstep(0.,.0028,thick)*mix(1.,smoothstep(.0006,.0024,swFilm(q)),inside);
     col=mix(col,water,film);
   }
   float haze=1.-exp(-dist*swSkyA.w);
