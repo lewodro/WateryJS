@@ -3,7 +3,7 @@
 // coordinate on the free sheet, so detail accelerates with the water.
 import { createWaterSheet } from './sheet.js'
 import { sheetGrid, table as gridTable } from './sheet-grid.js'
-import { plungeKernel } from './plunge-kernels.js'
+import { plungeKernel, poolMemory } from './plunge-kernels.js'
 import { createCascadeProbe } from './plunge-probe.js'
 import { createEntrainment } from './entrainment.js'
 
@@ -261,13 +261,60 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
   }}})
   // A local, aperiodic hydraulic jump. Smooth pressure laterally at the
   // scale of entrainment, independent of the spacing of the source grid.
-  const pool=new Float32Array(columns*4)
+  // Below the smoothed landing line the same table remembers which strands
+  // arrived when. The kernel and the point queries read identical rows.
+  const {step,ages,life,speed:ringSpeed}=poolMemory
+  const lanes=Math.max(2,Math.min(12,Math.floor(columns/3),Math.round(width/.45)))
+  const controlRows=ages/4+3,eventRow=4*columns*(ages/4+2)
+  const pool=new Float32Array(columns*4*controlRows)
   const stations=new Float32Array(poolRows),rest=new Float32Array(columns*poolRows*4)
   function preparePool(t){
     impacts(t)
-    combine(table,pool)
+    combine(table,pool,t)
   }
-  function combine(table,pool){
+  // A landed strand is a fact: keep it on an absolute 0.08 s raster, so a
+  // frame adds at most one row and any seek rebuilds the same ones. A host
+  // hydrograph can be rewound and edited. Its two gauges validate each row.
+  const slots=64,arrivals=new Float32Array(slots*columns),raw=new Float32Array(columns),landing={}
+  const keys=new Float64Array(slots).fill(NaN),gauges=new Float64Array(2*slots)
+  const drop=Math.sqrt(2*(spill.stage-level)/g),fixed=!!spill.analyticFlow
+  // White, well aerated strands strike harder than the clear sheet between.
+  const strike=hit=>Math.sqrt(sat(hit.energy/2.2))*(.3+.7*ramp(-.3,.34,hit.churn))
+  function arrival(n){
+    const slot=(n%slots+slots)%slots,t=n*step
+    const a=fixed?0:head(t-drop),b=fixed?0:tail(t)
+    if(keys[slot]!==n||gauges[2*slot]!==a||gauges[2*slot+1]!==b){
+      for(let i=0;i<columns;i++)raw[i]=strike(impact(lips[i],t,landing))
+      for(let i=0,k=slot*columns;i<columns;i++)
+        arrivals[k+i]=.5*raw[i]+.25*(raw[Math.max(0,i-1)]+raw[Math.min(columns-1,i+1)])
+      keys[slot]=n;gauges[2*slot]=a;gauges[2*slot+1]=b
+    }
+    return slot*columns
+  }
+  function remember(t,pool){
+    const now=Math.floor(t/step)
+    rowT=undefined
+    for(let n=0;n<ages;n++){
+      const from=arrival(now-n),to=4*columns*(1+(n>>2))+(n&3)
+      for(let i=0;i<columns;i++)pool[to+4*i]=arrivals[from+i]
+    }
+    pool[eventRow-4*columns]=t/step-now
+    // Single packets stand out of the sheet: one per lane and second, at a
+    // scattered place and time, as strong as the strand that lands there.
+    const turn=Math.floor(t)
+    for(let m=0,k=eventRow;m<lanes;m++)for(let back=0;back<3;back++,k+=4){
+      const n=turn-back,row=n+67*Math.floor(n/256)
+      const age=t-n-.5-.4*noise(7*m+3,row)
+      pool[k+3]=0
+      if(age<=0||age>=life)continue
+      const place=sat((m+.5+.48*noise(7*m+5,row))/lanes)
+      const hit=impact(lips[Math.round(place*(columns-1))],t-age,landing)
+      pool[k]=hit.x;pool[k+1]=hit.z+.05+.3*age;pool[k+2]=age
+      pool[k+3]=strike(hit)
+    }
+  }
+  function combine(table,pool,t){
+    remember(t,pool)
     for(let i=0;i<columns;i++){
       const x=rest[i*4], col=((x-centre)/width+.5)*(columns-1)
       let w=0,area=0,bub=0,dz=0,dOld=0
@@ -286,24 +333,81 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
   }
   function jumpGrid(native){
     return sheetGrid(native,{name:'plunge pool',columns,rows:poolRows,noise:noise.lattice,raw:true,
-      control:gridTable(pool,columns,1),rail:gridTable(rest,columns,poolRows),code:plungeKernel({pool:true,start,local}),
+      control:gridTable(pool,columns,controlRows),rail:gridTable(rest,columns,poolRows),
+      code:plungeKernel({pool:true,start,local,lanes,width}),
       prepare(t,clock){preparePool(t);clock.w=tail(t)}})
+  }
+  // Arrivals at a fractional lane and age, zero beyond the fall's edges.
+  function recall(pool,col,k){
+    const i=Math.floor(col),n=Math.floor(k),u=col-i,v=k-n
+    const a=4*(columns*(1+(n>>2))+i)+(n&3),b=4*(columns*(1+(n+1>>2))+i)+(n+1&3)
+    const l=i<0||i>=columns?0:mix(pool[a],pool[b],v),r=i<-1||i>=columns-1?0:mix(pool[a+4],pool[b+4],v)
+    return mix(l,r,u)
+  }
+  const burst=[0,0],near=new Float64Array(24*lanes)
+  let found=0,rowZ,rowT,rowOf
+  // Grid rows share one z. Keep the few packets in reach and everything
+  // that depends on age alone.
+  function reachable(pool,z,t){
+    rowZ=z;rowT=t;rowOf=pool;found=0
+    for(let e=0,k=eventRow;e<3*lanes;e++,k+=4){
+      const power=pool[k+3],age=pool[k+2],dz=z-pool[k+1]
+      const front=.06+ringSpeed*age,band=.085+.05*age,far=front+2.7*band
+      if(power<=0||Math.abs(dz)>far)continue
+      const fade=1-age/life
+      near[found]=pool[k];near[found+1]=dz*dz;near[found+2]=far*far
+      near[found+3]=front;near[found+4]=1/band
+      near[found+5]=power*age*(.198*Math.exp(1-4.5*age)-.75*Math.exp(1-15*age))
+      near[found+6]=power*ramp(0,.12,age)*Math.exp(-2.6*age)*fade
+      near[found+7]=power*.036*ramp(.03,.2,age)*fade*fade
+      found+=8
+    }
+  }
+  // A packet punches a dent, the rebound lifts a boil and a short train of
+  // rings runs out over the pool while the current carries it downstream.
+  function packets(pool,x,z,t){
+    if(z!==rowZ||t!==rowT||pool!==rowOf)reachable(pool,z,t)
+    let h=0,foam=0
+    for(let k=0;k<found;k+=8){
+      const dx=x-near[k],rr=dx*dx+near[k+1]
+      if(rr>near[k+2])continue
+      const q=(Math.sqrt(rr)-near[k+3])*near[k+4]
+      if(rr<.25){h+=near[k+5]*Math.exp(-54.76*rr);foam+=near[k+6]*Math.exp(-37.21*rr)}
+      if(q>-2.7)h+=near[k+7]*Math.exp(-q*q)*Math.cos(2.1*q)
+    }
+    burst[0]=h;burst[1]=foam
   }
   function writePool(i,j,t,data,k,receiver,pool,probe){
     const z=stations[j]
     const l=(j*columns+i)*4,o=i*4,x=rest[l],wet=rest[l+1],warp=rest[l+2]
-    const d=z-pool[o], m=pool[o+1], rel=z-pool[o+3]
+    const d=z-pool[o], m=pool[o+1], rel=z-pool[o+3], run=Math.max(0,rel)
     const large=noise(2.53*x+.45*warp+.46*t,3.4*z-3.13*t)
     const boil=noise(x*5.62+large*.51,z*6.83-6.64*t+.53*warp)
-    const crest=bell((d-.157-.11*large-.084*warp)*4.38)*Math.sqrt(m)
+    // Time since this water landed. It leaves the jet fast, then slows, so
+    // each remembered strand stretches into a patch that travels with it.
+    const tau=Math.min(3,run*(1.15+.35*run)),frac=pool[eventRow-4*columns]
+    const lane=(((i/(columns-1)-.5)*1.34+(.1*warp+.05*large)*ramp(0,.9,run)/width)/(1+.1*run)+.5)*(columns-1)
+    const fresh=recall(pool,lane,1-frac),stock=recall(pool,lane,Math.min(ages-1.001,1-frac+tau/step))
+    const born=t-tau,tear=tau<3?noise(7*x+.6*warp,4.3*born):0,shred=d<.8||tau<3?noise(15*x,9.7*born+3):0
+    const crest=bell((d-.15-.07*large-.07*warp)*4.6)*Math.sqrt(m)
     const trail=ramp(.0,.28,rel)*Math.exp(-1.72*Math.max(0,rel-.29))*pool[o+2]
     const sheet=bell(d*7.26)*m
     const chop=noise(12.4*x+boil,11.3*z-8.3*t)
-    const h=wet*(.011*large+.008*boil+.008*rest[l+3]+
-      crest*(.075+.076*boil+.048*large+.03*chop)-.021*sheet+trail*(.045*large+.019*boil))
+    packets(pool,x,z,t)
+    const rise=crest*(.014+.074*fresh+.036*boil+.03*large+.03*chop)-(.012+.045*fresh)*sheet+
+      trail*(.04*large+.019*boil+.05*(stock-.5))+burst[0]
+    // Water this full of air collapses before it can stand up as a peak.
+    const h=wet*(.011*large+.008*boil+.008*rest[l+3]+rise/(1+5*Math.max(0,rise)))
     const weight=local?1-ramp(.34,.5,Math.max(Math.abs(j/(poolRows-1)-.5),Math.abs(i/(columns-1)-.5))):1
     data[k]=x;data[k+1]=receiver+h*weight;data[k+2]=z
-    data[k+3]=weight*sat(.71*Math.sqrt(sheet)+crest*(.68+.21*boil+.19*chop)+trail*(.68+.48*large+.26*boil+.13*warp))
+    // The raft thins with age from its weak strands inwards. What is left
+    // are ragged islands around the strongest arrivals.
+    const hold=.05+.24*tau,raft=ramp(hold,hold+.34,.82*stock+.27*tear+.24*shred)*
+      ramp(-.07,.1,d)*Math.exp(-.5*tau)*ramp(3,2.1,tau)*(.6+.16*boil)
+    // Strands set how white the foot is, the fine grain where its edge tears.
+    const body=Math.max(sheet*(.34+.6*fresh),crest*(.22+.74*fresh))
+    const froth=ramp(.13,.74,body+(.27*shred+.12*boil+.16*chop)*ramp(.02,.2,body))*Math.sqrt(m)
+    data[k+3]=weight*sat(Math.max(froth,raft)+.22*Math.min(froth,raft)+.4*burst[1]*(1+.5*chop))
     data[k+4]=.78+.12*sat(rel*.63);data[k+5]=1
     if(probe){
       // Downwash under the jet, rising bubbles downstream. Velocities
@@ -332,7 +436,7 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
   fall.scene.add(basin.scene.children[0])
   // A physics query may seek independently from the renderer. Preserve the
   // public landing records and the spray/audio clock even on random seeks.
-  const durations=new Float64Array(columns),controls=new Float32Array(columns*4)
+  const durations=new Float64Array(columns),controls=new Float32Array(pool.length)
   const heights=new Float64Array(columns),margins=new Float64Array(columns),hit={},history=new Float32Array(4*columns)
   let receiver
   const queries=createCascadeProbe({columns,rows,poolRows,headRows,stations,rest,lips,approach,bed,limits:spill.flightLimits,
@@ -351,14 +455,14 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
         margins[i]=src.head
       }
       if(t===last)controls.set(pool)
-      else combine(history,controls)
+      else combine(history,controls,t)
       return durations
     },
     fall(i,j,t,data,k){writeFall(i,j,t,data,k,durations[i],heights[i],margins[i],true)},
     pool(i,j,t,data,k){writePool(i,j,t,data,k,receiver,controls,true)}
   })
   const probe={}
-  const emitters=lips.map((l,i)=>({x:i,z:l.z,radius:.057,speed:1.52+.58*noise(l.x*3.5,61),size:.0032}))
+  const emitters=lips.map((l,i)=>({x:i,z:l.z,radius:.057,speed:1.34+.4*noise(l.x*3.5,61),size:.0042}))
   for(let i=0;i<columns;i++)emitters.push({x:i,z:lips[i].z,radius:.024,fall:true,size:.0028})
   function track(source,t,out){
     const l=lips[source.x]
@@ -371,7 +475,11 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
       return out
     }
     const h=impact(l,t,probe)
-    if(h.energy<.14)return null
+    // Drops leave the pool in bursts, where and when a strand strikes. A
+    // thin stream only flicks a few low ones.
+    const kick=strike(h)
+    if(kick<.07||h.churn<-.16)return null
+    out.speed=source.speed*(.36+.74*kick)
     out.x=h.x;out.y=tail(t)+.022;out.z=h.z+.075
     out.vx=h.vx+.48*h.churn;out.vz=h.vz*(.22+.22*h.churn)
     return out
@@ -384,7 +492,7 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     const lip=lips[Math.round(((x-centre)/width+.5)*(columns-1))]
     impact(lip,t,parcel)
     impact(lip,t-.32,slice)
-    const power=.73*parcel.energy+.27*slice.energy
+    const power=(.73*parcel.energy+.27*slice.energy)*(1+.55*parcel.churn)
     const speed=Math.max(0,-parcel.vy)
     const stock=1-Math.exp(-.63*power)
     out.z=.72*parcel.z+.28*slice.z+.064*parcel.vz

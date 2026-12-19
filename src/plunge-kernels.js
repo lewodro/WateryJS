@@ -4,6 +4,10 @@
 import {gridProgram} from './sheet-grid.js'
 import {lit} from './offshore/dialect.js'
 
+// Shared with the CPU twin. Arrivals are kept every `step` seconds, four
+// ages per texel, below the landing line. Then one texel with the fraction
+// of the running step, and a row of packets (x, z, age, strength).
+export const poolMemory={step:.08,ages:40,life:1.7,speed:.62}
 const OFFSET={low:-.196,normal:0,high:.122}
 
 // Upstream head, specialised per flow state. The cycle repeats every 16 s.
@@ -18,7 +22,8 @@ fn plungeHead(time:f32)->f32{
 }
 
 // Hydraulic jump surface over the pool rest matrix.
-function poolBody(local,start){
+function poolBody(local,start,lanes,width){
+  const {step,ages,life,speed}=poolMemory
   return `
   let o:vec4f=LOAD(control,i,0);
   let r:vec4f=LOAD(rail,i,id.y);
@@ -30,14 +35,50 @@ function poolBody(local,start){
   if(id.x!=2*i){return vec4f(.78+.12*clamp(rel*.63,.0,1.),1.,.0,.0);}
   let lowWave:f32=plungeNoise(vec2f(2.53*x+.45*r.z+.46*t,3.4*z-3.13*t),grain);
   let boil:f32=plungeNoise(vec2f(x*5.62+lowWave*.51,z*6.83-6.64*t+.53*r.z),grain);
-  let crest:f32=plungeBell((d-.157-.11*lowWave-.084*r.z)*4.38)*sqrt(o.y);
+  let run:f32=max(.0,rel);
+  let tau:f32=min(3.,run*(1.15+.35*run));
+  let span:f32=clock.y*.5-1.;
+  let lane:f32=(((f32(i)/span-.5)*1.34+(.1*r.z+.05*lowWave)*smoothstep(.0,.9,run)*${lit(1/width)})/(1.+.1*run)+.5)*span;
+  let lead:f32=1.-LOAD(control,0,${ages/4+1}).x;
+  let fresh:f32=plungeRecall(lane,lead,span,control);
+  let stock:f32=plungeRecall(lane,min(${lit(ages-1.001)},lead+tau*${lit(1/step)}),span,control);
+  let born:f32=t-tau;
+  let tear:f32=plungeNoise(vec2f(7.*x+.6*r.z,4.3*born),grain);
+  let shred:f32=plungeNoise(vec2f(15.*x,9.7*born+3.),grain);
+  let crest:f32=plungeBell((d-.15-.07*lowWave-.07*r.z)*4.6)*sqrt(o.y);
   // Bubble trail resurfacing downstream of the older impact line.
   let trail:f32=smoothstep(.0,.28,rel)*exp(-1.72*max(.0,rel-.29))*o.z;
   let sheet:f32=plungeBell(d*7.26)*o.y;
   let chop:f32=plungeNoise(vec2f(12.4*x+boil,11.3*z-8.3*t),grain);
-  let h:f32=r.y*(.011*lowWave+.008*boil+.008*r.w+crest*(.075+.076*boil+.048*lowWave+.03*chop)-.021*sheet+trail*(.045*lowWave+.019*boil));
+  var lift:f32=.0;
+  var spume:f32=.0;
+  for(var e:i32=0;e<${3*lanes};e=e+1){
+    let hit:vec4f=LOAD(control,e,${ages/4+2});
+    let front:f32=.06+${lit(speed)}*hit.z;
+    let band:f32=.085+.05*hit.z;
+    let gap:vec2f=vec2f(x-hit.x,z-hit.y);
+    let far:f32=front+2.7*band;
+    if(hit.w>.0&&dot(gap,gap)<=far*far){
+      let range:f32=length(gap);
+      let q:f32=(range-front)/band;
+      let fade:f32=1.-hit.z*${lit(1/life)};
+      if(range<.5){
+        lift=lift+hit.w*plungeBell(range*7.4)*hit.z*(.198*exp(1.-4.5*hit.z)-.75*exp(1.-15.*hit.z));
+        spume=spume+hit.w*plungeBell(range*6.1)*smoothstep(.0,.12,hit.z)*exp(-2.6*hit.z)*fade;
+      }
+      if(q>-2.7){lift=lift+hit.w*.036*smoothstep(.03,.2,hit.z)*fade*fade*plungeBell(q)*cos(2.1*q);}
+    }
+  }
+  let rise:f32=crest*(.014+.074*fresh+.036*boil+.03*lowWave+.03*chop)-(.012+.045*fresh)*sheet+
+    trail*(.04*lowWave+.019*boil+.05*(stock-.5))+lift;
+  let h:f32=r.y*(.011*lowWave+.008*boil+.008*r.w+rise/(1.+5.*max(.0,rise)));
   let weight:f32=${local?'1.-smoothstep(.34,.5,max(abs(v-.5),abs(f32(i)/(clock.y*.5-1.)-.5)))':'1.'};
-  return vec4f(x,clock.w+h*weight,z,weight*clamp(.71*sqrt(sheet)+crest*(.68+.21*boil+.19*chop)+trail*(.68+.48*lowWave+.26*boil+.13*r.z),.0,1.));`
+  let hold:f32=.05+.24*tau;
+  let raft:f32=smoothstep(hold,hold+.34,.82*stock+.27*tear+.24*shred)*
+    smoothstep(-.07,.1,d)*exp(-.5*tau)*(1.-smoothstep(2.1,3.,tau))*(.6+.16*boil);
+  let body:f32=max(sheet*(.34+.6*fresh),crest*(.22+.74*fresh));
+  let froth:f32=smoothstep(.13,.74,body+(.27*shred+.12*boil+.16*chop)*smoothstep(.02,.2,body))*sqrt(o.y);
+  return vec4f(x,clock.w+h*weight,z,weight*clamp(max(froth,raft)+.22*min(froth,raft)+.4*spume*(1.+.5*chop),.0,1.));`
 }
 
 // Approach rows then the ballistic curtain, released at t-age.
@@ -87,7 +128,24 @@ function fallBody(local,headRows,level){
   return vec4f(x+age*vx+f*.007*fine,min(py,up+.032),a.y+age*vz+.013*f*fine,.37*cover+.63*air*smoothstep(.68,1.,cover));`
 }
 
-export function plungeKernel({pool=false,local=false,headRows,start=-1.62,level=0,stage=.89,flow='normal'}={}){
+const recall=`
+fn plungeKept(i:i32,n:i32,top:i32,tex: texture_2d<f32>)->f32{
+  if(i<0||i>top){return .0;}
+  let row:i32=n/4;
+  let v:vec4f=LOAD(tex,i,row+1);
+  let k:i32=n-4*row;
+  return v[k];
+}
+fn plungeRecall(lane:f32,age:f32,span:f32,tex: texture_2d<f32>)->f32{
+  let i:i32=i32(floor(lane));
+  let n:i32=i32(floor(age));
+  let top:i32=i32(span+.5);
+  let u:f32=lane-floor(lane);
+  return mix(mix(plungeKept(i,n,top,tex),plungeKept(i+1,n,top,tex),u),
+    mix(plungeKept(i,n+1,top,tex),plungeKept(i+1,n+1,top,tex),u),age-floor(age));
+}`
+
+export function plungeKernel({pool=false,local=false,headRows,start=-1.62,level=0,stage=.89,flow='normal',lanes=9,width=4.1}={}){
   if(typeof pool!=='boolean'||typeof local!=='boolean'||![start,level,stage].every(Number.isFinite)||
     !['low','normal','high','cycle'].includes(flow)||(!pool&&!(Number.isInteger(headRows)&&headRows>=1)))
     throw new RangeError('Invalid plunge kernel')
@@ -95,7 +153,7 @@ export function plungeKernel({pool=false,local=false,headRows,start=-1.62,level=
 fn sheetVertex(uv0:vec2f,clock:vec4f,control: texture_2d<f32>,rail: texture_2d<f32>,grain: texture_2d<f32>)->vec4f{
   let id:vec2i=vec2i(uv0*clock.yz);
   let i:i32=id.x/2;
-  let t:f32=clock.x;${pool?poolBody(local,start):fallBody(local,headRows,level)}
+  let t:f32=clock.x;${pool?poolBody(local,start,lanes,width):fallBody(local,headRows,level)}
 }`
   // Hardware bilinear filtering quantises sub-texel coordinates enough
   // to change coverage at very thin tips. Match the CPU interpolation.
@@ -109,6 +167,6 @@ fn plungeNoise(p:vec2f,tex: texture_2d<f32>)->f32{
   let lo:f32=mix(LOAD(tex,a.x,a.y).r,LOAD(tex,b.x,a.y).r,v.x);
   let hi:f32=mix(LOAD(tex,a.x,b.y).r,LOAD(tex,b.x,b.y).r,v.x);
   return mix(lo,hi,v.y);
-}${pool?'':headSource(stage,flow)}`
+}${pool?recall:headSource(stage,flow)}`
   return gridProgram(fn,library)
 }

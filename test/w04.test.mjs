@@ -173,3 +173,36 @@ test('columnAt gap reports signed distance to exposed faces and skips supported 
     assert.ok(at(floor+d).wet&&q.gap<0)
   }finally{f.dispose()}
 })
+
+test('the pool answers each arriving strand and a seek rebuilds the same picture',()=>{
+  const columns=96,poolRows=80
+  const make=flow=>createCascade({spill:createSpillway({flow}),bed:()=>-.5,columns,rows:40,poolRows,accelerate:false})
+  const f=make('cycle'),fresh=make('cycle')
+  const shot=(f,t)=>{f.update(t);return f.scene.children[1].material.uniforms.profileMap.value.image.data.slice()}
+  // Share of white water in a strip downstream of the landing line.
+  const white=(v,from,to)=>{
+    let sum=0,n=0
+    for(let k=0;k<v.length;k+=8)if(v[k+2]>from&&v[k+2]<to){sum+=v[k+3];n++}
+    return sum/n
+  }
+  try{
+    // The pulse lands first at the foot and only later reaches the far pool.
+    const before=shot(f,.6),landing=shot(f,1.75),later=shot(f,3.4)
+    assert.ok(white(landing,-.9,-.5)>5*white(before,-.9,-.5))
+    assert.ok(white(later,0,.5)>5*white(landing,0,.5))
+    // Played frame by frame, rewound or opened at that instant.
+    for(let i=0;i<30;i++)shot(f,5+i/60)
+    f.columnAt(.3,0,-.9,17.2)
+    const played=shot(f,5.5)
+    assert.deepEqual(played,shot(fresh,5.5))
+    // The thin flow between two pulses still marks the pool, gently.
+    assert.ok(white(played,-1.3,-.9)>.01)
+    let step=0,lift=0
+    const next=shot(f,5.5+1/60)
+    for(let k=0;k<next.length;k+=8){
+      step=Math.max(step,Math.abs(next[k+1]-played[k+1]))
+      lift=Math.max(lift,Math.abs(next[k+1]))
+    }
+    assert.ok(lift>.01&&lift<.2&&step<.03,`lift ${lift}, step ${step}`)
+  }finally{f.dispose();fresh.dispose()}
+})
