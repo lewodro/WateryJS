@@ -73,7 +73,7 @@ export function createSite(scene,seed){
   const {map,sky}=horizon(scene,'open',1)
   // Bits of bright sky between dark trunks read as foam. The reflected
   // camera hangs below the water and sees a darker, cooler dome.
-  sky.onBeforeRender=(r,s,camera)=>camera.matrixWorld.elements[13]<0?sky.material.color.setRGB(.2,.29,.345):sky.material.color.setRGB(.41,.53,.62)
+  sky.onBeforeRender=(r,s,camera)=>camera.matrixWorld.elements[13]<0?sky.material.color.setRGB(.3,.41,.475):sky.material.color.setRGB(.41,.53,.62)
   const sun=[-.49,.64,-.59]
   const lamp=new DirectionalLight(0xffecca,4.7)
   lamp.position.fromArray(sun).multiplyScalar(14).add(new Vector3(1,0,-1))

@@ -6,7 +6,7 @@ import { area } from './site.js'
 // node is computed when first asked for. The head of the roots is as small
 // as they are: pieces next to one take it from lift(), once, and let it
 // breathe themselves.
-const cell=.42
+const cell=.52
 export function createLevel({water,site,waves}){
   const w=Math.ceil((area.maxX-area.minX)/cell)+2,h=Math.ceil((area.maxZ-area.minZ)/cell)+2,{head}=site.field
   const value=new Float32Array(w*h),stamp=new Uint32Array(w*h)

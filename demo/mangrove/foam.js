@@ -7,10 +7,11 @@ import { sampleCurrent } from '../../src/current.js'
 import { area, dapple } from './site.js'
 import { noise, random, smooth } from '../seed.js'
 
-// Lace of bubbles in three independent rows. Alpha holds the cover. The last
-// row is a plain soft band for the shade behind a root.
+// Lace of bubbles in three independent rows. Alpha holds the cover. The
+// fourth row is a plain soft band for the shade behind a root, the fifth one
+// is combed into long strands: light lying along the current.
 function lace(){
-  const w=1024,h=256,data=new Uint8Array(4*w*h)
+  const w=1024,h=320,data=new Uint8Array(4*w*h)
   for(let y=0,k=0;y<h;y++)for(let x=0;x<w;x++,k+=4){
     const row=y>>6,v=((y&63)+.5)/32-1,u=x/w,s=41*row
     // Every frequency is a whole number per width, so the row tiles.
@@ -19,6 +20,10 @@ function lace(){
     const cover=smooth(.22,.8,body*.75+.62*(a-.5)+.5*(b-.5)+.3*(c-.5)+.18*thread)*(.45+.55*smooth(.3,.6,d+.35*(c-.5)))
     data[k]=data[k+1]=data[k+2]=205+50*d
     data[k+3]=255*cover*smooth(0,.16,1-Math.abs(v))
+    if(row===4){
+      const strand=.6*noise(u*4+s,v*3.5+s,3)+.4*noise(u*16+s,v*11+s,15)
+      data[k]=data[k+1]=data[k+2]=255;data[k+3]=255*(1-v*v)**1.5*smooth(.4,.64,strand)
+    }
     if(row===3){data[k]=data[k+1]=data[k+2]=255;data[k+3]=255*(1-v*v)**2}
   }
   const map=new DataTexture(data,w,h)
@@ -116,11 +121,20 @@ export function createFoam({level,water,site,seed,wood}){
     strips.push({kind:'shoulder',line:Array.from({length:9},(_,k)=>arc((k/8-.5)*2.7,1.25*s.radius+.03)),
       width:.016+.45*s.radius,drift:0,alpha:.34,length:0,x:s.x,z:s.z})
     const line=Array.from({length:6},(_,k)=>arc(Math.PI,s.radius*.5+k*(.034+.6*s.radius)))
+    // Some roots leave a trace four or five diameters long: light on both
+    // sides of the dead water, closing and then swinging with the eddies.
+    if(s.radius>.026&&s.radius<.065&&rand()<.6){
+      const long=s.radius*(8+2.5*rand()),beat=2*Math.PI*rand()
+      for(const hand of [-1,1])strips.push({kind:'wake',beat2:beat,x:s.x,z:s.z,line:Array.from({length:8},(_,k)=>{
+        const f=k/7,along=-.5*s.radius+f*long,off=hand*s.radius*(1.25-.75*smooth(.1,.65,f))
+        return [s.x+ux*along-uz*off,s.z+uz*along+ux*off]
+      }),width:.012+.28*s.radius,drift:speed,alpha:hand>0?.6:.4,length:1.4*long})
+    }
     strips.push({kind:'shade',line,width:s.radius*1.5,drift:0,alpha:.6,length:0,x:s.x,z:s.z})
   }
   // The tide in a few long threads. Each follows a path traced once through
   // the steady current, and enters and leaves as nothing.
-  const stations=24,step=.1
+  const stations=16,step=.1
   for(let n=0;n<12;n++){
     let x=area.minX+.1,z=area.minZ+.15+(area.maxZ-area.minZ-2)*(n+.25+.5*rand())/12
     const path=[[x,z]]
@@ -141,12 +155,18 @@ export function createFoam({level,water,site,seed,wood}){
     strips.push({kind:'thread',path,reach,line:Array.from({length:stations},()=>[0,0]),width:.016+.016*rand(),drift:0,
       alpha:.32+.18*rand(),length:1.2,start:rand()*path.length*step})
   }
+  // Broad cool light in the same streamlines. It parts at the roots, narrows
+  // before them and leaves most of the water alone.
+  for(const s of strips.filter(s=>s.kind==='thread')
+    .flatMap((s,i)=>i%2?[s]:[s,s]))
+    strips.push({...s,kind:'sheen',reach:3.4+1.6*rand(),line:Array.from({length:12},()=>[0,0]),width:.09+.08*rand(),
+      alpha:.27+.14*rand(),length:1.3,start:rand()*s.path.length*step})
   const count=strips.reduce((n,s)=>n+2*s.line.length,0),index=[]
   const position=new BufferAttribute(new Float32Array(3*count),3),colour=new BufferAttribute(new Float32Array(4*count),4),uv=new BufferAttribute(new Float32Array(2*count),2)
   for(const a of [position,colour,uv])a.setUsage(DynamicDrawUsage)
   let first=0
   for(const s of strips){
-    Object.assign(s,{first,row:s.kind==='shade'||s.kind==='shoulder'?3:Math.floor(3*rand()),phase:rand(),beat:2*Math.PI*rand()})
+    Object.assign(s,{first,row:s.kind==='sheen'||s.kind==='wake'?4:s.kind==='shade'||s.kind==='shoulder'?3:Math.floor(3*rand()),phase:rand(),beat:2*Math.PI*rand()})
     for(let k=0;k<s.line.length-1;k++){const a=first+2*k;index.push(a,a+1,a+2,a+2,a+1,a+3)}
     first+=2*s.line.length
   }
@@ -166,7 +186,7 @@ export function createFoam({level,water,site,seed,wood}){
   function rail(i,x,z,nx,nz,width,u,row){
     const p=3*i,q=2*i
     P[p]=x-nx*width;P[p+2]=z-nz*width;P[p+3]=x+nx*width;P[p+5]=z+nz*width
-    T[q]=T[q+2]=u;T[q+1]=(row+.02)/4;T[q+3]=(row+.98)/4
+    T[q]=T[q+2]=u;T[q+1]=(row+.02)/5;T[q+3]=(row+.98)/5
   }
   const lay=(i,y,alpha)=>{P[3*i+1]=P[3*i+4]=y;C[4*i+3]=C[4*i+7]=alpha}
   function paint(i,r,g,b){const c=4*i;C[c]=C[c+4]=r;C[c+1]=C[c+5]=g;C[c+2]=C[c+6]=b}
@@ -181,6 +201,8 @@ export function createFoam({level,water,site,seed,wood}){
     shoulder:{width:f=>.25+.75*bell(f),show:f=>smooth(0,.45,f)*(1-smooth(.55,1,f)),tint:[.15,.225,.19]},
     shade:{width:f=>.8+.5*f,show:f=>smooth(0,.2,f)*(1-smooth(.35,1,f)),tint:[.012,.022,.016]},
     streak:{width:f=>.7+1.5*f,show:f=>smooth(0,.12,f)*(1-smooth(.35,1,f))},
+    wake:{width:f=>.7+.9*f,show:f=>smooth(.08,.36,f)*(1-smooth(.5,1,f)),tint:[.21,.30,.29]},
+    sheen:{width:f=>.3+.7*bell(f),show:f=>smooth(0,.4,f)*(1-smooth(.6,1,f)),tint:[.2,.29,.3]},
     thread:{width:f=>.45+.55*bell(f),show:f=>smooth(0,.3,f)*(1-smooth(.7,1,f))}
   }
   // Most strips never leave their root: only height and cover change.
@@ -190,17 +212,21 @@ export function createFoam({level,water,site,seed,wood}){
     s.cover=s.line.map((_,k)=>s.alpha*look.show(k/last)*(s.kind==='thread'?.6+.4*Math.sin(8*k/last+s.beat):1))
     for(let k=0;k<=last;k++){
       const i=s.first+2*k,[x,z]=s.line[k]
-      if(s.kind!=='thread'){
+      if(!s.path||look.tint){
         const c=.17+.5*dapple(x,z)
         paint(i,...look.tint??[c,c*.93,c*.76])
       }
       normalAt(s.line,k)
       rail(i,x,z,side.x,side.z,s.wide[k],s.phase+k/last*s.length/1.15,s.row)
     }
-    if(s.x!==undefined)s.lift=s.line.map(([x,z])=>level.lift(x,z))
+    if(s.kind==='wake')s.side=s.line.map((_,k)=>{normalAt(s.line,k);return [side.x,side.z]})
+    else if(s.x!==undefined)s.lift=s.line.map(([x,z])=>level.lift(x,z))
     if(s.path)s.sun=s.path.map(([x,z])=>.17+.5*dapple(x,z))
   }
-  function update(t){
+  function update(t,camera){
+    // Light on water belongs to a low gaze. From above one looks through it.
+    const low=1-smooth(.3,.85,Math.abs(camera.matrixWorld.elements[9]))*.75
+    const eye=camera.matrixWorld.elements,away=(x,z)=>Math.hypot(x-eye[12],eye[13],z-eye[14])
     for(const s of strips){
       const last=s.line.length-1
       if(s.lift){
@@ -214,7 +240,19 @@ export function createFoam({level,water,site,seed,wood}){
         for(let k=0;k<=last;k++)lay(s.first+2*k,level.at(s.line[k][0],s.line[k][1])+.001,s.cover[k])
         continue
       }
-      const ride=s.path?travel(s,t):1
+      if(s.side){
+        // Short enough for a straight chord between two heights.
+        const gain=low*(.7+.3*level.breath(s.x,s.z,t))*(.8+.9*smooth(1.2,3,away(s.x,s.z)))
+        const [a,b]=[s.line[0],s.line[last]],y0=level.at(a[0],a[1])+.001,y1=level.at(b[0],b[1])+.001
+        for(let k=0;k<=last;k++){
+          const f=k/last,[x,z]=s.line[k],[nx,nz]=s.side[k],sway=.02*smooth(.25,1,f)*Math.sin(2.6*t-7*f+s.beat2),i=s.first+2*k
+          rail(i,x+nx*sway,z+nz*sway,nx,nz,s.wide[k],s.phase+(f*s.length-s.drift*t)/1.15,s.row)
+          lay(i,y0+(y1-y0)*f,s.cover[k]*gain)
+        }
+        continue
+      }
+      const ride=s.path?travel(s,t)*(s.kind==='sheen'?low:1):1
+      if(ride===0){for(let k=0;k<=last;k++)lay(s.first+2*k,0,0);continue}
       if(s.paths)follow(s,t)
       for(let k=0;k<=last;k++){
         const [x,z,free]=s.line[k],f=k/last,i=s.first+2*k,left=t-life*f
@@ -225,8 +263,10 @@ export function createFoam({level,water,site,seed,wood}){
           .062*f*(Math.sin(2.1*left+s.beat)+.6*Math.sin(3.7*left+2.3*s.beat)+.35*Math.sin(6.1*left))
         const px=x+side.x*sway,pz=z+side.z*sway
         rail(i,px,pz,side.x,side.z,s.wide[k],s.phase+(f*s.length-s.drift*t)/1.15,s.row)
-        lay(i,level.at(px,pz)+.001,s.cover[k]*(s.path?ride:free*(.62+.38*Math.sin(.55*left+s.beat))))
-        if(s.path){const c=s.shown[k];paint(i,c,c*.93,c*.76)}
+        // Right before the lens a soft band is only a smear.
+        const clear=s.kind==='sheen'?smooth(.55,1.3,away(px,pz)):1
+        lay(i,level.at(px,pz)+.001,clear*s.cover[k]*(s.path?ride:free*(.62+.38*Math.sin(.55*left+s.beat))))
+        if(s.kind==='thread'){const c=s.shown[k];paint(i,c,c*.93,c*.76)}
       }
     }
     for(const a of [position,colour,uv])a.needsUpdate=true
