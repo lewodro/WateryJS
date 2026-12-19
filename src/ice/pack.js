@@ -186,10 +186,10 @@ export async function createPackIce({renderer,sea,material,seed=6138,extent=[300
     const deep=packInside(f.x,f.z,packEdge)
     if(f.size<3.2||random()>(deep<24?.6:.13))continue
     const a=random()*TAU,R=f.states[0].radius[Math.floor(a/TAU*f.segments)]*.74,big=clamp(f.size*.36,1,2.3)
-    const face=random()*TAU,n=2+Math.floor(random()*3)
+    const face=random()*TAU,n=3+Math.floor(random()*3)
     let high=0
     for(let k=0;k<=n;k++){
-      const s=big*(k===0?1:mix(.4,.8,random())),flat=k===n,tilt=flat?mix(.12,.26,random()):mix(.62,1.2,random())
+      const s=big*(k===0?1:mix(.4,.8,random())),flat=k===n,tilt=flat?mix(.12,.26,random()):mix(.3,.66,random())
       const x=Math.cos(a)*R+(k?(random()-.5)*big*1.5:0),z=Math.sin(a)*R+(k?(random()-.5)*big*1.5:0),base=floeTop(f,x,z)
       if(base===null)continue
       const y=base+s*(flat?.16:.52*Math.sin(tilt)-.1)
@@ -213,7 +213,7 @@ export async function createPackIce({renderer,sea,material,seed=6138,extent=[300
   const pads=swarm([pancake(seed+1),pancake(seed+2),pancake(seed+3)],rounds,'Pancake ice')
   const brash=swarm([shard(seed%97+1,.34),shard(seed%97+2,.46),shard(seed%97+3,.26)],chips,'Brash ice')
   const rubble=swarm([shard(seed%89+4,.28,.95),shard(seed%89+5,.40,.8),shard(seed%89+6,.34,.9)],blocks,'Pressure ridges')
-  const raised=swarm([shard(seed%83+3,.24,.95,.9,.3),shard(seed%83+8,.32,.9,.7,.15),shard(seed%83+12,.2,.95,1.2,.4)],slabs,'Upturned slabs')
+  const raised=swarm([shard(seed%83+3,.46,.95,1.1,.1),shard(seed%83+8,.56,.95,1,.05),shard(seed%83+12,.4,.95,1.2,.15)],slabs,'Upturned slabs')
   object.add(plates)
   const circle=[]
   for(let i=0;i<12;i++)circle.push(Math.cos(i/12*TAU),Math.sin(i/12*TAU))
