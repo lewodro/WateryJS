@@ -176,9 +176,9 @@ export function horizon(scene, style, intensity) {
     mountain(ctx,width,sunX,2,.254,.041,'#5f8794',.0021,'#a9c8c6')
     mountain(ctx,width,sunX,7,.255,.03,'#3d6353',.0028,'#86aa92')
   } else if (style !== 'open') {
-    mountain(ctx, width, sunX, 61, 0.25, 0.046, rain ? '#47534f' : '#425b42', 0.007)
-    mountain(ctx, width, sunX, 14, 0.252, 0.033, rain ? '#243834' : '#26361f', 0.011)
-
+    // Bare ridges only: standing wood closes the view in front of them.
+    mountain(ctx, width, sunX, 61, 0.25, 0.046, rain ? '#5d737a' : '#8ba6b3', 0, rain ? '#7f9aa3' : '#b3c8ce')
+    mountain(ctx, width, sunX, 14, 0.252, 0.033, rain ? '#3f5557' : '#5f7d80', 0, rain ? '#6f8a91' : '#9db5b9')
   }
   const map = new CanvasTexture(ctx.canvas)
   map.wrapS = RepeatWrapping
@@ -286,10 +286,17 @@ function outlines() {
   map.wrapS = RepeatWrapping
   return map
 }
-export function farShore(scene, bed) {
+// The same strip closes the valley of the creek scenes: woods in three depths
+// of daylight haze, standing on the slopes and across the end of the water.
+const valley = [
+  [34, 9.5, 3, .1, [.26, .35, .37], [.47, .58, .62]],
+  [24, 7.2, 3, .47, [.105, .16, .15], [.34, .44, .46]],
+  [15.5, 4.6, 2, .83, [.034, .058, .042], [.16, .21, .20]]
+]
+export function farShore(scene, bed, { woods = false, veil = null, half = [22.6, 22.6] } = {}) {
   const position = [], uv = [], color = [], index = [], columns = 240
   // radius, height, repeats, phase, crown and foot colours (linear light)
-  const belts = [
+  const belts = woods ? valley : [
     [62, 10.5, 4, .1, [.33, .15, .34], [.70, .33, .42]],
     [41, 8.2, 4, .47, [.16, .075, .20], [.46, .21, .34]],
     [28, 6, 3, .83, [.062, .036, .098], [.22, .10, .20]],
@@ -307,19 +314,22 @@ export function farShore(scene, bed) {
     const row = 3 - n, start = position.length / 3, reeds = n === 3
     for (let i = 0; i <= columns; i++) {
       const a = i / columns * turn, r = reeds ? edge(a) + .3 : radius, x = Math.sin(a) * r, z = -Math.cos(a) * r
-      const limit = Math.min(1, 22.6 / Math.max(Math.abs(x), Math.abs(z)))
+      const limit = Math.min(1, half[0] / Math.abs(x), half[1] / Math.abs(z))
       const ground = reeds ? bed(x, z) - .12 : Math.max(.1, bed(x * limit, z * limit)) - .45
       // The wood steps down to let the sun through and rises to its right.
       const off = Math.atan2(Math.sin(a - toSun), Math.cos(a - toSun)) * 360 / turn
       const bump = (at, w) => Math.exp(-(((off - at) / w) ** 2))
       const rise = reeds ? smooth(10, 12.5, r) * (.55 + .75 * noise(a / turn * 32, 3, 31)) :
-        .86 - .42 * bump(0, 7) + .45 * bump(21, 8) + .22 * bump(-27, 9)
-      const warm = bump(0, 34)
+        woods ? .78 + .5 * noise(a / turn * 16, 5 + n, 15) : .86 - .42 * bump(0, 7) + .45 * bump(21, 8) + .22 * bump(-27, 9)
+      const warm = woods ? 0 : bump(0, 34)
       for (const [t, low] of [[0, -2.5], [0, 0], [.24, 0], [1, 0]]) {
         position.push(x, ground + (reeds ? low * .1 : low) + height * rise * t, z)
         uv.push(a / turn * repeats + phase, 1 - (strip.row * (row + 1) - (low ? 4 : 12) - t * (strip.row - 20)) / strip.height)
         const mist = low || !t ? 1 : t < 1 ? .52 : 0
-        for (let j = 0; j < 3; j++) color.push(mix(top[j], foot[j], mist) * (1 + [.75, .34, -.1][j] * warm))
+        for (let j = 0; j < 3; j++) {
+          const c = mix(top[j], foot[j], mist) * (1 + [.75, .34, -.1][j] * warm)
+          color.push(veil ? mix(.5 * c, veil[j], .5 + .4 * mist) : c)
+        }
       }
       if (i < columns) for (let j = 0; j < 3; j++) {
         const p = start + i * 4 + j
@@ -335,7 +345,7 @@ export function farShore(scene, bed) {
   // Drawn far to near in one call. Depth lets the traced reflection find it.
   const mesh = new Mesh(geometry, new MeshBasicMaterial({ alphaMap: outlines(), vertexColors: true, transparent: true,
     alphaTest: .04, side: DoubleSide, fog: false }))
-  mesh.name = 'far shore'
+  mesh.name = woods ? 'far wood' : 'far shore'
   mesh.renderOrder = -5
   mesh.frustumCulled = false
   scene.add(mesh)

@@ -272,6 +272,7 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
   const clear = study ? (x, z) => { const s = x - center(z); return s > 0.3 && s < 2.3 && z > -1.5 && z < 1.55 } :
     open ? (x, z) => x > open.minX && x < open.maxX && z > open.minZ && z < open.maxZ : null
   if (lake) farShore(scene,bed)
+  else if (!neutral) farShore(scene,bed,{woods:true,veil:rain ? [.238,.397,.456] : null,half:[11.8,17.8]})
   if (!neutral) riparian(scene,{bed,light,center,lake,seed,clear})
   const floaters=neutral ? null : aquaticPlants(scene,{seed,lake,center,bed,light,shelf,clear})
   const reach = lake ? null : hydrology.bakeReach({
