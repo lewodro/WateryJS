@@ -118,28 +118,40 @@ vec4 liftGrid(vec3 vertex) {
   return { uniforms: ['uCamPos','uGrid','uBoatA','uBoatB','uBoatC','uBoat'], textures: {tTrail:'fetch'}, entry:'liftGrid', source }
 }
 
-// Broad connected foam. Smooth noise gives the shapes and the grain, drawn
-// out along the wake, only tears their edges. The threshold rises as the mass
-// drains, so a band opens, thins and goes instead of crumbling into specks.
+// Torn foam. Averaging the grain along the flow turns it into long streaks:
+// thick foam closes over them, draining foam opens there first. The pattern
+// lies on the water, drifts outwards with the shoulder and draws out with age,
+// so an opening travels and lengthens instead of scrolling through the band.
+// The side that advances gets a hard torn lip, the inner side runs out softly.
 const calmFoam = `
-    vec2 od = vec2(fm.z,fm.w) * 2.0 - 1.0;
-    float ang = .5 * atan2(od.y,od.x);
-    vec2 dir = vec2(cos(ang),sin(ang)) * .085;
-    float tearMip = max(1.0, log2(max(.01,150.0*fp)));
-    vec2 uv1 = (P + .12*ripple) * .62 + vec2(t*.014, t*.018);
-    vec4 b = texLod(tGrain,uv1,tearMip);
-    vec2 uvA = uv1+dir;
-    vec2 uvB = uv1-dir;
-    float tear = .4*b.z+.3*(texLod(tGrain,uvA,tearMip).z+texLod(tGrain,uvB,tearMip).z);
-    vec2 fold = P + .4*drift;
-    float shape = .42*valueNoise(fold*1.25+vec2(t*.11,-t*.07))+.2*valueNoise(fold*3.1-vec2(t*.13,t*.1))+.38*tear+.12*(b.z-.5);
-    float mixture = .52*mass;
-    float body = mixture + (shape-.5)*1.8 - .23;
-    float border = .15+min(.3,fp*2.7);
-    cover = smoothstep(.05,.4,mixture)*smoothstep(-border,border,body)*.84;
-    tone = .44+.36*smoothstep(-.05,.55,body)+.42*(b.z-.5);
-    bub = clamp(air*.8*(.5+.8*shape)+mass*.16,.0,.9);
-    grad = grad + (vec2(b.x,b.y)-.5)*(.16*air+.09*mass);
+    vec2 across = vec2(uBoatA.x,uBoatA.z) * clamp(q.x*2.2,-1.0,1.0);
+    float age = min(sternDist/max(uBoat.x,1.5),2.6);
+    vec2 reachOut = across * (.36*uFoam.w);
+    vec2 uvIn = fuv-reachOut;
+    vec2 uvOut = fuv+reachOut;
+    float inner = texMap(tFoam,uvIn).x;
+    float outer = texMap(tFoam,uvOut).x;
+    float edge = 1.7*(inner-outer)/(inner+outer+.06);
+    float rim = (abs(q.x)-.65-.31*sternDist)/(.24+.10*sternDist);
+    edge = clamp(mix(edge,rim,young),-1.0,1.0)*smoothstep(.2,.6,abs(q.x));
+    float lead = smoothstep(.0,.75,edge);
+    vec2 flow = normalize(vec2(uBoatC.x,uBoatC.z)+across*(.3+.55*lead))*(.10+.075*age)*.42;
+    float tearMip = max(1.3, log2(max(.01,135.0*fp)));
+    vec2 uv0 = (P+.2*drift-across*(.6-.6*exp(-.9*age)))*.42;
+    vec2 uvA = uv0+flow;
+    vec2 uvB = uv0-flow;
+    vec2 uvC = uvA+flow;
+    vec2 uvD = uvB-flow;
+    vec4 b = texLod(tGrain,uv0,tearMip);
+    float streak = .24*b.z+.21*(texLod(tGrain,uvA,tearMip).z+texLod(tGrain,uvB,tearMip).z)+.17*(texLod(tGrain,uvC,tearMip).z+texLod(tGrain,uvD,tearMip).z);
+    float fill = 1.0-exp(-1.5*mass);
+    float body = 1.1*fill-.67+3.4*(streak-.5)+.25*(b.z-.5)-.05*age;
+    float border = mix(.24,.08,lead)+min(.3,fp*2.2);
+    cover = smoothstep(.15,.4,fill)*smoothstep(-border,border,body)*(.92-.2*smoothstep(2.6,4.6,sternDist));
+    lip = lead*smoothstep(-.02,.08,body)*(1.0-smoothstep(.06,.26,body))*(1.0-.6*smoothstep(1.0,2.2,age));
+    tone = .47+.17*smoothstep(.0,.7,body)+.6*(b.z-.5)+.36*lip;
+    bub = clamp(air*.8*(.45+.9*streak)+fill*.3,.0,.9);
+    grad = grad + (vec2(b.x,b.y)-.5)*(.16*air+.12*fill);
     variance = variance + .013*air+.005*cover;
 `
 export function waterSource({waves,hull,calm=false}) {
@@ -240,13 +252,17 @@ ${calm?`  // Waves below a hand's breadth cross into a plaid on the sun path. Fi
   float crush = smoothstep(.19,.74,wakeData.z)*smoothstep(.043,.212,length(ringG));
   mass = mass + attached * (.35+.47*swellTex.z)+.18*crush;
   air = clamp(air + attached * .36, 0.0,1.0);
-${calm?`  // One short pale tongue of motor water, breathing in length.
-  float reach = 1.9 + 1.1*valueNoise(vec2(t*1.4,6.3));
-  float along = (q.z-1.75)/reach;
-  float lick = (1.0-smoothstep(.1,.24+.22*along,abs(q.x+.16*(eddyTex.z-.5))))*smoothstep(-.02,.1,along)*(1.0-smoothstep(.3,1.0,along));
-  lick = lick*speed*uBoat.w;
-  air = clamp(air+.95*lick,0.0,1.0);
-  mass = mass+.75*lick*lick;
+${calm?`  // One pale tongue of motor water about 0.6 boat lengths long. It parts into
+  // a long and a short prong.
+  float tongue = (q.z-1.75)/(${(.6*hull.length).toFixed(3)}*(.88+.3*valueNoise(vec2(t*1.4,6.3))));
+  float part = smoothstep(.3,.85,tongue);
+  float sway = q.x+.2*(eddyTex.z-.5);
+  float prongA = (1.0-smoothstep(.0,.27-.08*part,abs(sway-.25*part)))*(1.0-smoothstep(.6,1.15,tongue));
+  float prongB = (1.0-smoothstep(.0,.27-.1*part,abs(sway+.24*part)))*(1.0-smoothstep(.5,.95,tongue));
+  float lick = max(prongA,prongB)*smoothstep(-.02,.08,tongue)*speed*uBoat.w;
+  air = clamp(air+.8*lick,0.0,1.0);
+  mass = mass+1.15*lick;
+  float lip = 0.0;
 `:''}  float cover = 0.0;
   float bub = 0.0;
   float tone = 1.0;
@@ -378,7 +394,7 @@ ${calm?`  // A wider, quieter sun path: the finest ripples spread the lobe inste
 
   vec3 col = mix(water, refl, fres);
   col = col + uSunCol.rgb * (spec * visS * .63 * (1.0 - cover) * (1.0-.84*bub));
-  vec3 foamCol = vec3(0.86, 0.9, 0.9) * tone * (uSunCol.rgb * (max(L.y, 0.0) * (0.2 + 0.8 * visS) * 0.8) + uAmbient.rgb * uAmbient.w);
+  vec3 foamCol = ${calm?'mix(vec3(.72,.87,.82),vec3(.95,.96,.94),lip)':'vec3(0.86, 0.9, 0.9)'} * tone * (uSunCol.rgb * (max(L.y, 0.0) * (0.2 + 0.8 * visS) * 0.8) + uAmbient.rgb * uAmbient.w);
   col = mix(col, foamCol, cover);
   float fogA = uFog.w * dist;
   col = mix(col, uFog.rgb, 1.0 - exp(-fogA * fogA));
