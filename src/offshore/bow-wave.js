@@ -2,7 +2,7 @@
 // aft along both sides as one crest that stands further off the plating with
 // every metre. How high it is follows the plunge of the hull: the size at the
 // stem now is the size further aft a moment later, so every surge peels aft
-// and between two swells there is almost nothing. This is the sea itself:
+// and between two swells only the low ridge of the steady way is left. This is the sea itself:
 // height, foam and air are laid over the contact field, so the ocean pass
 // displaces, lights and breaks them like any other water and nothing can float
 // on top. Steps with the ship simulation, so the picture at a time t only
@@ -25,6 +25,7 @@ const EVENTS = 4, KNOTS = 9          // slams in flight, launch points of each
 const FACTS = 7                      // x, y, z, way out x and z, how much water, when
 const SPAN = 27, WIDE = 9            // reach along the hull and off the plating, m
 const CELL = .25, AHEAD = 6, ACROSS = 16
+const STILL = .34                    // steady ridge, part of the highest crest
 const RUN = 5.4                      // speed of a surge along the hull, m/s
 
 // Distance to the waterline, the station abreast and the way there from the
@@ -106,6 +107,9 @@ export function createBowWave({ sim, height = 1.9, reach = 4.4, wash = .95 }) {
   const reachOf = (e, k) => 1.8 + (3 + 3.6 * e.strength) * k / (KNOTS - 1)
   // Squeezed out while the crest comes up, a little later further aft.
   const leaves = (e, k) => .2 + .88 * reachOf(e, k) / RUN
+  // Under way the forward third always shoulders water aside, slam or not.
+  const pace = Math.min(1, Math.hypot(...sim.flow) / 2.6), steady = way => pace * ss(-.5, 2.5, way) * (1 - ss(8, 15, way))
+  const pile = (size, way) => Math.hypot(size * along(way), STILL * steady(way))
   const stand = way => .55 + reach * way / 16
 
   const pw = [0, 0, 0]
@@ -146,7 +150,7 @@ export function createBowWave({ sim, height = 1.9, reach = 4.4, wash = .95 }) {
         if (t >= e.start + leaves(e, k)) {
           // The crest is still rising here: launch from where the slam takes it,
           // or a strong pile would swallow its own fan.
-          const i = sides[q].reduce((a, b) => Math.abs(ring[b].x - x) < Math.abs(ring[a].x - x) ? b : a), size = Math.max(surge(q, way, t), .2 + .75 * e.strength) * along(way)
+          const i = sides[q].reduce((a, b) => Math.abs(ring[b].x - x) < Math.abs(ring[a].x - x) ? b : a), size = pile(Math.max(surge(q, way, t), .2 + .75 * e.strength), way)
           hull.point(x, immersion(q, x) + height * size * rough(q, way, t), side * (p.z + stand(way)), pw)
           e.line.set([pw[0], pw[1], pw[2], c.nx[i], c.nz[i], ss(.25, .6, size) * ss(form.keel(x), form.keel(x) + .8, immersion(q, x)), t], k * FACTS)
           if (++e.count === KNOTS) state.due[q] = 0
@@ -203,7 +207,7 @@ export function createBowWave({ sim, height = 1.9, reach = 4.4, wash = .95 }) {
       const join = .5 * (1 - ss(0, 2.2, Math.abs(z)))
       let size = surge(q, way, t)
       if (join) size = mix(size, surge(1 - q, way, t), join)
-      const full = height * size * along(way) * wet
+      const full = height * pile(size, way) * wet, calm = steady(way) * wet
       if (full > .03 && d < stand(way) + 5) {
         const body = full * (join ? mix(rough(q, way, t), rough(1 - q, way, t), join) : rough(q, way, t))
         // Uneven tongues push the steep front out and hold it back.
@@ -212,7 +216,7 @@ export function createBowWave({ sim, height = 1.9, reach = 4.4, wash = .95 }) {
         const front = e > 0 ? .66 * (1 - ss(0, 1.55, e)) + .34 * Math.exp(-e * e / 7) : mix(1, mix(.95, .4, ss(1, 9, way)), ss(0, stand(way) + .4, -e))
         const h = body * front
         lift[k] = h; if (h > top) top = h
-        const force = ss(.16, .62, body / height), rip = noise(ship * .8 - e * .55, e * .75 + t * .5, 19 + q)
+        const force = Math.max(ss(.16, .62, body / height), .75 * calm), rip = noise(ship * .8 - e * .55, e * .75 + t * .5, 19 + q)
         const lip = Math.exp(-(((e - .3) / .62) ** 2)) * ss(.34, .56, rip)
         const foot = .5 * Math.exp(-(((e - 2) / .9) ** 2)) * ss(.46, .7, 1 - rip)
         const trail = e < 0 ? .32 * ss(.5, .74, rip) * Math.exp(e / 2.2) : 0
