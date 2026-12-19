@@ -90,7 +90,7 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
     swash.advance(Math.max(0, t))
     last = t
     aim(t, dt, view)
-    float(swash.displayClock)
+    float(swash.displayClock - 2 * (swash.glide ?? 0))
     water.render(scene, camera, t)
   }
 

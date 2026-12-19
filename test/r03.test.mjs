@@ -242,7 +242,7 @@ test('receding film has no height step as sand dries and charts remain at rest',
   const out=Array.from({length:3},()=>new Float32Array(4*s.nx*s.nz))
   let prev
   for(let i=40;i>=0;i--){
-    s.depth[k]=i*.0001
+    s.depth[k]=s.view[4*k+1]=i*.0001
     s.pack(...out)
     const y=out[0][4*k]
     if(prev!==undefined)assert.ok(Math.abs(prev-y)<.0008,'single drying cell popped')

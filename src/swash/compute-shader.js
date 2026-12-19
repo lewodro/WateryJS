@@ -11,7 +11,7 @@ import { wetting } from './solver.js'
 const f = x => lit(Math.fround(x), 10)
 
 export function swashShader({ nx, nz, cell, rate, level, friction, laminar, foamLife, strandLife,
-  breaking, stir, vmax, chartStride }, { runout = false } = {}) {
+  breaking, stir, vmax, chartStride, roller, settle }, { runout = false } = {}) {
   const dt = 1 / rate, inv = 1 / cell
   const outputs = runout
     ? `@group(0) @binding(9) var runoutOut: texture_storage_2d<rgba16float, write>;`
@@ -33,6 +33,8 @@ const LAMINAR: f32 = ${f(laminar)};
 const VMAX: f32 = ${f(vmax)};
 const BREAKING: f32 = ${f(breaking)};
 const STIR: f32 = ${f(stir)};
+const SPREADING: f32 = ${f(roller * dt * inv)};
+const SETTLE: f32 = ${f(settle)};
 const DECAY_WET: f32 = ${f(Math.exp(-dt / foamLife))};
 const DECAY_DRY: f32 = ${f(Math.exp(-dt / strandLife))};
 const CHART_SPAN: f32 = ${f(dt * chartStride)};
@@ -45,6 +47,8 @@ struct Cell {
   flow: vec4f,
   film: vec4f,
   chart: vec4f,
+  // Depth (x, y) and foam (z, w) after one and two low passes. y and w are drawn.
+  view: vec4f,
 }
 
 @group(0) @binding(0) var<storage, read> terrain: array<vec4f>;
@@ -78,6 +82,13 @@ fn drag(v0: f32, side: f32, hf: f32) -> f32 {
   return clamp(v, -VMAX, VMAX);
 }
 
+// Spread of a bore by the turbulence of its roller, see eddy() in solver.js.
+fn eddy(v: f32, behind: f32, beyond: f32, wetBack: bool, wetOn: bool) -> f32 {
+  let back = select(v, behind, wetBack);
+  let on = select(v, beyond, wetOn);
+  return min(0.2, SPREADING * max(0.0, back - on)) * (back - 2.0 * v + on);
+}
+
 // Interior west face of cell (i,j), i > 0. Returns (u, face depth).
 fn xFace(i: u32, j: u32) -> vec2f {
   let kR = j * NX + i;
@@ -98,7 +109,8 @@ fn xFace(i: u32, j: u32) -> vec2f {
   } else if (j < NZ - 1u) {
     adv += wa * (uFace(i, j + 1u) - uf);
   }
-  let v = uf - K0 * (G * (eR - eL) + adv);
+  let v = uf - K0 * (G * (eR - eL) + adv)
+    + eddy(uf, uFace(i - 1u, j), uFace(i + 1u, j), previous[kL].flow.x > DRY && i > 1u, previous[kR].flow.x > DRY && i < NX - 1u);
   return vec2f(drag(v, wa, hf), hf);
 }
 
@@ -121,7 +133,8 @@ fn zFace(i: u32, j: u32) -> vec2f {
   } else if (i < NX - 1u) {
     adv += ua * (wFace(i + 1u, j) - wf);
   }
-  let v = wf - K0 * (G * (eN - eS) + adv);
+  let v = wf - K0 * (G * (eN - eS) + adv)
+    + eddy(wf, wFace(i, j - 1u), wFace(i, j + 1u), previous[kS].flow.x > DRY, previous[kN].flow.x > DRY && j < NZ - 1u);
   return vec2f(drag(v, ua, hf), hf);
 }
 
@@ -269,6 +282,29 @@ fn resetCharts(value: vec4f) -> vec4f {
   return p;
 }
 
+// Foam on a bore rides at the speed of the jump, see rollerSpeed() in solver.js.
+fn rollerSpeed(i: u32, j: u32, own: f32) -> f32 {
+  if (SPREADING <= 0.0 || j < 2u || j + 2u >= NZ) { return own; }
+  let k = j * NX + i;
+  let S = k - 2u * NX;
+  let N = k + 2u * NX;
+  let hS = mid[S].x;
+  let hN = mid[N].x;
+  let wS = 0.5 * (mid[S].z + mid[S + NX].z);
+  var top = 0.0;
+  if (j + 3u < NZ) { top = mid[N + NX].z; }
+  let wN = 0.5 * (mid[N].z + top);
+  let jump = select(terrain[k].x, terrain[S].x + hS, hS > DRY) - select(terrain[k].x, terrain[N].x + hN, hN > DRY);
+  let side = select(1.0, -1.0, jump < 0.0);
+  let behind = select(wN, wS, jump > 0.0);
+  let ahead = select(wS, wN, jump > 0.0);
+  let share = smoothstep(0.012, 0.04, jump * side) * smoothstep(0.12, 0.45, side * (behind - ahead));
+  if (share <= 0.0) { return own; }
+  let least = side * behind;
+  let c = max(least, min(least + 1.4 * side * (behind - ahead), (hS * wS - hN * wN) / jump * side));
+  return own + (c * side - own) * share;
+}
+
 // Semi-Lagrangian step of both material charts; a chart resets to zero on
 // its own phase of the period so stretching stays bounded.
 fn advectCharts(i: u32, j: u32, l: f32, r: f32, d: f32, t: f32) -> vec4f {
@@ -283,7 +319,7 @@ fn advectCharts(i: u32, j: u32, l: f32, r: f32, d: f32, t: f32) -> vec4f {
     }
   }
   let uc = carry(l, r, depthAt(i - 1u, j, 1.0), depthAt(i + 1u, j, 1.0));
-  let wc = carry(d, t, depthAt(i, j - 1u, 1.0), depthAt(i, j + 1u, 1.0));
+  let wc = rollerSpeed(i, j, carry(d, t, depthAt(i, j - 1u, 1.0), depthAt(i, j + 1u, 1.0)));
   let px = clamp(f32(i) - uc * CHART_K, 0.0, f32(NX - 1u));
   let pz = clamp(f32(j) - wc * CHART_K, 0.0, f32(NZ - 1u));
   let a = min(NX - 2u, u32(floor(px)));
@@ -350,15 +386,24 @@ fn evolve(@builtin(global_invocation_id) id: vec3u) {
   let tick = stepInfo.x;
   var chart = old.chart;
   if (tick % STRIDE == 0u) { chart = advectCharts(i, j, l, r, d, t); }
+  next = clamp(next, 0.0, 1.9);
+  // Low passes over about one cell crossing even out the steps of a front.
+  var view = old.view;
+  view.x += SETTLE * (h - view.x);
+  view.y += SETTLE * (view.x - view.y);
+  view.z += SETTLE * (next - view.z);
+  view.w += SETTLE * (view.z - view.w);
   var film = old.film;
-  if (tick % 2u == 0u) { film = remember(k, h, old.film); }
-  nextState[k] = Cell(vec4f(h, l, d, clamp(next, 0.0, 1.9)), film, chart);
+  if (tick % 2u == 0u) { film = remember(k, view.y, old.film); }
+  nextState[k] = Cell(vec4f(h, l, d, next), film, chart, view);
 }
 
 // After the final ping-pong swap, nextState is the preceding tick.
 // Interpolate only the published textures. Physics never reads them.
 fn displayFlow(k: u32, fraction: f32) -> vec4f {
-  return mix(nextState[k].flow, previous[k].flow, fraction);
+  let flow = mix(nextState[k].flow, previous[k].flow, fraction);
+  let view = mix(nextState[k].view, previous[k].view, fraction);
+  return vec4f(view.y, flow.y, flow.z, view.w);
 }
 
 ${runout ? `

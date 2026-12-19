@@ -1241,7 +1241,13 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
       if(crown>.0)film=mix(film,waRollFilm(materialPoint,white,width),crown);
     }
     if(beach>.0){
-      vec4 raft=waRollPair(p+parcels.xy,p+parcels.zw+vec2(.717,1.212),waWashState.y,white,width);
+      // Where a bore overruns the film ahead, two patterns meet in one cell.
+      // Widen the footprint by that compression, or it draws fine lines.
+      vec2 spot=(p-waWashBox.xy)*waWashBox.zw;
+      vec2 reach=vec2(.0,.5/waWashState.x);
+      vec4 along=(read_waBank(waWashUV(spot+reach)+vec2(.0,.5),.0)-read_waBank(waWashUV(spot-reach)+vec2(.0,.5),.0))*(waWashBox.w*waWashState.x);
+      float squeeze=min(24.,max(abs(1.+along.y),abs(1.+along.w)));
+      vec4 raft=waRollPair(p+parcels.xy,p+parcels.zw+vec2(.717,1.212),waWashState.y,white,width*mix(1.,squeeze,smoothstep(2.5,9.,squeeze)));
       if(steep>.0){
         vec2 lip=vec2(p.x,.27*p.y-(at.y-waEye.w));
         raft=mix(raft,waRollFilm(lip,white,width),steep);

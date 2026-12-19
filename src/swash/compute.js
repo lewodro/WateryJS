@@ -61,8 +61,8 @@ export async function createGpuSwash(renderer, domain, signal, {runout=false}={}
     })
     const init=U.STORAGE|U.COPY_DST
     const terrain=buffer('terrain',16*n,init), drying=buffer('drying',8*n,init)
-    const state=[0,1].map(i=>buffer('cells '+i,48*n,init|U.COPY_SRC))
-    const snapshot=buffer('warm state',48*n,U.COPY_DST|U.COPY_SRC)
+    const state=[0,1].map(i=>buffer('cells '+i,64*n,init|U.COPY_SRC))
+    const snapshot=buffer('warm state',64*n,U.COPY_DST|U.COPY_SRC)
     const edge=buffer('boundary',incoming.byteLength,init), flux=buffer('flux',16*n)
     const limiter=buffer('limit',4*n), mid=buffer('intermediate',16*n)
     const info=buffer('time',stamps.byteLength,U.UNIFORM|U.COPY_DST)
@@ -72,16 +72,17 @@ export async function createGpuSwash(renderer, domain, signal, {runout=false}={}
       targets.forEach((resource,j)=>bindings.push({binding:9+j,resource}))
       return device.createBindGroup({layout:groupLayout,entries:bindings})
     })
-    const base=new Float32Array(n*4), dry=new Float32Array(n*2), initial=new Float32Array(n*12)
+    const base=new Float32Array(n*4), dry=new Float32Array(n*2), initial=new Float32Array(n*16)
     for(let k=0;k<n;k++){
       const bed=domain.b[k]-level, h=Math.max(0,-bed)
       base[4*k]=bed; base[4*k+1]=domain.sand[k]-level
       base[4*k+2]=domain.sink[k]; base[4*k+3]=domain.near[k]
       dry[2*k]=domain.damp[k]; dry[2*k+1]=domain.life[k]
-      initial[12*k]=h
-      initial[12*k+4]=h>0?1:domain.damp[k]
-      initial[12*k+6]=bed+h
-      initial[12*k+7]=h>0?0:600
+      initial[16*k]=h
+      initial[16*k+12]=initial[16*k+13]=h
+      initial[16*k+4]=h>0?1:domain.damp[k]
+      initial[16*k+6]=bed+h
+      initial[16*k+7]=h>0?0:600
     }
     queue.writeBuffer(terrain,0,base); queue.writeBuffer(drying,0,dry)
     const gx=Math.ceil(nx/8),gz=Math.ceil(nz/8)
@@ -130,7 +131,7 @@ export async function createGpuSwash(renderer, domain, signal, {runout=false}={}
       alive()
       origin=0; tick=warmTicks; index=0; fraction=1
       const encoder=device.createCommandEncoder()
-      encoder.copyBufferToBuffer(snapshot,0,state[0],0,n*48)
+      encoder.copyBufferToBuffer(snapshot,0,state[0],0,n*64)
       refresh(encoder)
       queue.submit([encoder.finish()])
     }
@@ -163,7 +164,7 @@ export async function createGpuSwash(renderer, domain, signal, {runout=false}={}
     }
     primeAt(0)
     const save=device.createCommandEncoder()
-    save.copyBufferToBuffer(state[index],0,snapshot,0,n*48)
+    save.copyBufferToBuffer(state[index],0,snapshot,0,n*64)
     queue.submit([save.finish()])
     signal?.throwIfAborted()
 
@@ -172,25 +173,27 @@ export async function createGpuSwash(renderer, domain, signal, {runout=false}={}
     async function readState() {
       alive()
       const time=origin+tick*dt-warm
-      const copy=device.createBuffer({size:48*n,usage:U.COPY_DST|U.MAP_READ})
+      const copy=device.createBuffer({size:64*n,usage:U.COPY_DST|U.MAP_READ})
       try{
         const encoder=device.createCommandEncoder()
-        encoder.copyBufferToBuffer(state[index],0,copy,0,n*48)
+        encoder.copyBufferToBuffer(state[index],0,copy,0,n*64)
         queue.submit([encoder.finish()])
         await copy.mapAsync(GPUMapMode.READ)
         const values=new Float32Array(copy.getMappedRange())
         const depth=new Float32Array(n), foam=new Float32Array(n)
         const u=new Float32Array((nx+1)*nz), w=new Float32Array(nx*(nz+1))
         const wet=new Float32Array(n), sheen=new Float32Array(n), crest=new Float32Array(n)
+        const drawnDepth=new Float32Array(n), drawnFoam=new Float32Array(n)
         const offset=new Float32Array(n*2), secondOffset=new Float32Array(n*2)
         for(let j=0,k=0;j<nz;j++)for(let i=0;i<nx;i++,k++){
-          const m=12*k
+          const m=16*k
           depth[k]=values[m];u[k+j]=values[m+1];w[k]=values[m+2];foam[k]=values[m+3]
           wet[k]=values[m+4];sheen[k]=values[m+5];crest[k]=values[m+6]+level
+          drawnDepth[k]=values[m+13];drawnFoam[k]=values[m+15]
           offset[2*k]=values[m+8];offset[2*k+1]=values[m+9]
           secondOffset[2*k]=values[m+10];secondOffset[2*k+1]=values[m+11]
         }
-        return {depth,u,w,foam,wet,sheen,crest,offset,secondOffset,time}
+        return {depth,u,w,foam,wet,sheen,crest,offset,secondOffset,drawnDepth,drawnFoam,time}
       }finally{copy.destroy()}
     }
     async function measure(out) {
@@ -198,7 +201,7 @@ export async function createGpuSwash(renderer, domain, signal, {runout=false}={}
       return domain.measure(depth,foam,u,w,time,out)
     }
     return {
-      backend:'webgpu',renderer,maps,bytes,nx,nz,cell,minX,minZ,maxX,maxZ,rate,warm,level,shore,bed:domain.b,
+      backend:'webgpu',renderer,maps,bytes,nx,nz,cell,minX,minZ,maxX,maxZ,rate,warm,level,shore,bed:domain.b,glide:domain.glide,
       advance,primeAt,reset,readState,measure,dispose,
       get revision(){return revision}, get disposed(){return disposed},
       get blend(){return .5-.5*Math.cos(2*Math.PI*(tick%period)/period)},

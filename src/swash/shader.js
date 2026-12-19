@@ -488,7 +488,18 @@ vec3 swShade(vec2 uv){
       // Include the distance travelled during a short shutter interval
       // in the footprint. A fast sheet carries rafts, not strobing pores.
       float shutter=min(.018,speed*.006);
-      vec4 fa=swBubbles(xz,co,froth,sqrt(fp*fp+shutter*shutter));
+      // Broad gaps that ride with the roller keep it from being one even bar.
+      vec2 wide=vec2(.21,.13);
+      float clump=mix(swDetail((xz+vec2(co.z,co.w))*wide+vec2(.37,.61),fp*.2).b,swDetail((xz+vec2(co.x,co.y))*wide,fp*.2).b,swGrid.y);
+      froth*=mix(1.,.22+1.25*smoothstep(.34,.62,clump),smoothstep(.02,.07,flow.y)*smoothstep(.25,.7,speed));
+      // At the foot of a bore the pattern of the water ahead meets that of
+      // the roller within a cell. Widen the footprint by this compression,
+      // or the squeezed pores alias into a dotted line.
+      vec2 cell=swGrid.x*swDomain.zw;
+      vec4 along=(read_swCoord(q+vec2(0.,.5*cell.y),0.)-read_swCoord(q-vec2(0.,.5*cell.y),0.))/swGrid.x;
+      vec4 aside=(read_swCoord(q+vec2(.5*cell.x,0.),0.)-read_swCoord(q-vec2(.5*cell.x,0.),0.))/swGrid.x;
+      float squeeze=min(24.,max(1.,max(max(length(vec2(aside.x,1.+along.y)),length(vec2(aside.z,1.+along.w))),max(length(vec2(1.+aside.x,along.x)),length(vec2(1.+aside.z,along.z))))));
+      vec4 fa=swBubbles(xz,co,froth,sqrt(fp*fp+shutter*shutter)*mix(1.,squeeze,smoothstep(3.,11.,squeeze)));
       vec3 fl=swFoamLight(N,vis);
       float cover=fa.x*smoothstep(0.,.0018,waterDepth+.0005);
       float volume=.58+.42*smoothstep(.001,.031,flow.y);

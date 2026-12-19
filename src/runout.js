@@ -59,11 +59,14 @@ export function surfBoundary(zone,{edge=zone.shore-1.42,warm=0}={}){
 
 const between=(old,now,f)=>now+(old-now)*(1-f)
 export function createRunout(zone,{minX=-7.2,maxX=7.2,minZ=zone.shore-1.42,maxZ=zone.shore+2.42,
-    cell=.12,rate=72,warm=zone.period,stones=[],seed=6138,backend='auto'}={}){
+    cell=.12,rate=72,warm=zone.period,glide=.75*cell,stones=[],seed=6138,backend='auto'}={}){
   if(!['auto','cpu','webgpu'].includes(backend))throw RangeError('Invalid runout backend')
-  const waves=surfBoundary(zone,{edge:minZ,warm})
+  if(!Number.isFinite(glide)||glide<0)throw RangeError('Invalid runout glide')
+  // The drawn film trails its cells by two low passes. Feed the edge early by
+  // as much, so that the bore still meets the analytic front it came from.
+  const waves=surfBoundary(zone,{edge:minZ,warm:warm-2*glide})
   const beach={level:zone.level,coarse:zone.bottom,seed,stones}
-  const options={beach,waves,minX,maxX,minZ,maxZ,cell,rate,warm,
+  const options={beach,waves,minX,maxX,minZ,maxZ,cell,rate,warm,glide,
     friction:.0046,breaking:.89,foamLife:3.72,strandLife:3.1,drying:12}
   const domain=swashDomain(options),{nx,nz}=domain
   // The flow and two material charts share a binding. The last row of
@@ -163,21 +166,21 @@ export function createRunout(zone,{minX=-7.2,maxX=7.2,minZ=zone.shore-1.42,maxZ=
     last=goal
   }
   function pack(state,values,upload){
-    const {bed,depth,foam,wet,w,offset,secondOffset}=state
+    const {bed,wet,w,offset,secondOffset,view}=state
     const half=DataUtils.toHalfFloat
-    // Gameplay samples stay on exact ticks. Only the picture moves between.
+    // Gameplay samples the drawn film at exact ticks. Only the picture moves between.
     const {fraction:f,chartFraction:g}=state
-    const {previousDepth:h0,previousFoam:foam0,previousW:w0,previousOffset:o0,previousSecondOffset:s0}=state
+    const {previousView:view0,previousW:w0,previousOffset:o0,previousSecondOffset:s0}=state
     let edge=-Infinity
-    for(let i=0,k=0;i<depth.length;i++,k+=4){
-      const h=depth[i],v=.5*(w[i]+w[i+nx])
+    for(let i=0,k=0;i<bed.length;i++,k+=4){
+      const q=4*i,h=view[q+1],v=.5*(w[i]+w[i+nx])
       const dry=Math.max(0,1-h/.003)
       const z=bed[i]-zone.level+h-.003*dry*dry
-      values[k]=z;values[k+1]=foam[i];values[k+2]=wet[i];values[k+3]=v
+      values[k]=z;values[k+1]=view[q+3];values[k+2]=wet[i];values[k+3]=v
       if(!upload)continue
       const a=k+row,b=a+gap,j=2*i
-      const d=between(h0[i],h,f),thin=Math.max(0,1-d/.003)
-      pixels[a]=half(bed[i]-zone.level+d-.003*thin*thin);pixels[a+1]=half(between(foam0[i],foam[i],f))
+      const d=between(view0[q+1],view[q+1],f),thin=Math.max(0,1-d/.003)
+      pixels[a]=half(bed[i]-zone.level+d-.003*thin*thin);pixels[a+1]=half(between(view0[q+3],view[q+3],f))
       pixels[a+2]=half(wet[i]);pixels[a+3]=half(between(.5*(w0[i]+w0[i+nx]),v,f))
       for(let n=0;n<2;n++){
         pixels[b+n]=half(between(o0[j+n],offset[j+n],g))
@@ -221,17 +224,17 @@ export function createRunout(zone,{minX=-7.2,maxX=7.2,minZ=zone.shore-1.42,maxZ=
     out.lateral=.5*((f[a]*(1-dx)+f[a+1]+f[a+2]*dx)*(1-dz)+(f[c]*(1-dx)+f[c+1]+f[c+2]*dx)*dz)
     return out
   }
-  function edgeOf(depth){
-    for(let i=depth.length-1;i>=0;i--)if(depth[i]>.0016)return minZ+(Math.floor(i/nx)+.5)*cell
+  function edgeOf(depth,stride=1,at=0){
+    for(let i=nx*nz-1;i>=0;i--)if(depth[stride*i+at]>.0016)return minZ+(Math.floor(i/nx)+.5)*cell
     return minZ
   }
   async function measureReach(){
-    return ready().backend==='webgpu'?edgeOf((await sim.readState()).depth):reach
+    return ready().backend==='webgpu'?edgeOf((await sim.readState()).drawnDepth):reach
   }
   return {box,prepare,assertRenderer,update,sample,measureReach,
     get texture(){ready();return texture},get sim(){return ready()},
     get backend(){return sim?.backend??null},get probing(){return !!forecast},
-    get reach(){return sim?.backend==='webgpu'?edgeOf(probe(Math.max(0,last/rate)).sim.depth):reach},
+    get reach(){return sim?.backend==='webgpu'?edgeOf(probe(Math.max(0,last/rate)).sim.view,4,1):reach},
     dispose(){
       if(disposed)return
       disposed=true;forecast=null
