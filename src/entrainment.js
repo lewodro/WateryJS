@@ -48,7 +48,7 @@ export function createEntrainment(centre,width,level,station,boils=null){
     }
     return extinction
   }
-  return {update,densityAt,cells,span,bounds,mist,mistBounds,surge}
+  return {update,refresh(){last=undefined},densityAt,cells,span,bounds,mist,mistBounds,surge}
 }
 
 export const plumeShader=/*glsl*/`

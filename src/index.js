@@ -43,6 +43,8 @@ export { createLagoon } from './lagoon/index.js'
 export { createSkiffWater, createWake, createCraft } from './skiff/index.js'
 export { createSea, createOcean, createOpenSea, createOceanSpectrum, createHullDynamics, createShipSimulation } from './offshore/index.js'
 export { createSpillway, createCascade } from './plunge.js'
+export { createDropletCloud } from './droplets.js'
+export { createCascadeIce } from './ice/cascade.js'
 
 export { createAirProbe } from './air-probe.js'
 

@@ -71,7 +71,7 @@ export function createWaterSpray({emitters=[],budget=512,seed=1,track,families=f
     for(const hit of hits)hit.start=-Infinity
     cursor=0;object.count=0;object.visible=false
   }
-  let n=0,eye=null,focal=0,fade=1
+  let n=0,eye=null,focal=0,fade=1,epoch=track?.epoch
   // Flatten a track result (or source) into the work object, with the same defaults as before.
   function resolve(p,s) {
     o.x=p.x;o.y=p.y;o.z=p.z
@@ -165,6 +165,8 @@ export function createWaterSpray({emitters=[],budget=512,seed=1,track,families=f
   // drops that would cover less than about two of them.
   function update(seconds,camera,height=1080) {
     if (!Number.isFinite(seconds)) throw new RangeError('Invalid spray time')
+    // A source may change for another reason than time, see track.epoch.
+    if(cache&&track.epoch!==epoch){cache.fill(NaN);epoch=track.epoch}
     n=0;eye=camera?.position??null;focal=.5*height*(camera?.projectionMatrix?.elements[5]??0);fade=1
     for (const hit of hits) {
       const dt=seconds-hit.start

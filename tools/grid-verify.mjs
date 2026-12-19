@@ -45,8 +45,10 @@ export async function verifyCascade(gpu){
       const spill=createSpillway({flow:local?'high':'cycle',stage:1.04,level:.12})
       const options={spill,local,bed:(x,z)=>-.2+.049*(x*x+z*z),columns:96,rows:43,poolRows:55}
       const cpu=createCascade({...options,accelerate:false}),gpuGrid=createCascade(options)
-      for(const t of [0,.9,1.8,4.5,15.92,1.8]){
+      // Liquid, half frozen at a standing clock, almost solid, liquid again.
+      for(const [t,freeze] of [[0,0],[.9,0],[1.8,0],[4.5,0],[4.5,.35],[4.5,.7],[15.92,.9],[15.92,0],[1.8,0]]){
         targets.length=0
+        cpu.setFreeze(freeze);gpuGrid.setFreeze(freeze)
         cpu.update(t)
         gpuGrid.update(t,native,draw,camera)
         gpuGrid.update(t,native,draw,camera)

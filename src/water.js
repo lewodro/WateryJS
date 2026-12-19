@@ -750,7 +750,7 @@ export async function createWater({
       surface.select(mixed||(radius?gap>=-bound:!u.waMedium.value.y),mixed||(radius?gap<=bound:!!u.waMedium.value.y))
     }
     if(splash){
-      splash.frame(camera,seconds,source.depthTexture,cfg.sheet?layer.depthTexture:null,source.height)
+      splash.frame(camera,seconds,source.depthTexture,cfg.sheet?layer.depthTexture:null,source.height,source.texture)
       if(u.waMedium.value.y)splash.object.visible=false
     }
     if(warming){

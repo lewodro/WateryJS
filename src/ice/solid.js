@@ -236,10 +236,10 @@ const finite=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi
  * vertices in the same small WGSL subset for both backends, see src/ice/icicles.js.
  */
 export async function createIceMaterial({renderer,seed=6138,tint=[.1,.5,.8],snow=0,frost=.15,bubbles=.5,cracks=.5,
-  thickness=.35,depth=.35,scale=1,sky=1,leak=.5,ribs=0,ribSpacing=.01,clarity=0,side=FrontSide,deform=null,film=null}={}){
+  thickness=.35,depth=.35,scale=1,sky=1,leak=.5,ribs=0,ribSpacing=.01,clarity=0,stretch=1,side=FrontSide,deform=null,film=null}={}){
   if(!Number.isFinite(seed))throw RangeError('Invalid ice seed')
   if(![snow,frost,bubbles,cracks].every(v=>finite(v,0,1)))throw RangeError('Ice amounts run from 0 to 1')
-  if(![thickness,depth,scale].every(v=>finite(v,1e-4,1e4))||!finite(sky,0,10)||!finite(leak,0,1)||!finite(ribs,0,1)||!finite(clarity,0,1)||!finite(ribSpacing,1e-4,1e3))throw RangeError('Invalid ice measure')
+  if(![thickness,depth,scale].every(v=>finite(v,1e-4,1e4))||!finite(sky,0,10)||!finite(leak,0,1)||!finite(ribs,0,1)||!finite(clarity,0,1)||!finite(ribSpacing,1e-4,1e3)||!finite(stretch,.05,20))throw RangeError('Invalid ice measure')
   const color=tint?.isColor||typeof tint==='string'||typeof tint==='number'?new Color(tint).toArray():tint
   if(!Array.isArray(color)||color.length!==3||!color.every(v=>finite(v,0,1)))throw RangeError('Expected an ice tint')
   const gpu=!!renderer?.isWebGPURenderer,field=volume(seed)
@@ -251,7 +251,7 @@ export async function createIceMaterial({renderer,seed=6138,tint=[.1,.5,.8],snow
     absorb:{value:new Vector3(...color.map(v=>-Math.log(Math.max(.002,v))/depth))},
     field:{value:field},...(film?{coat:{value:film}}:null),...deform?.uniforms
   }
-  const material=gpu?await nodes(u,deform,film):classic(u,deform,film)
+  const material=gpu?await nodes(u,deform,film,stretch):classic(u,deform,film,stretch)
   material.name='Solid ice';material.side=side
   if(film){
     // Premultiplied: a thin film darkens the stone and only adds its gloss.
@@ -285,7 +285,7 @@ export function deformSource(d){
   const list=[...Object.entries(d.attributes??{}),...Object.entries(d.types??{})].map(([k,t])=>','+k+':'+t).join('')
   return d.code.replaceAll('$ARGS','p:vec3f,n:vec3f'+list).replaceAll('$PASS','p,n'+deformArgs(d).map(k=>','+k).join(''))
 }
-function classic(u,deform,film){
+function classic(u,deform,film,stretch){
   const size={f32:'float',vec2f:'vec2',vec3f:'vec3',vec4f:'vec4'}
   let head='',args=''
   if(deform){
@@ -313,7 +313,7 @@ function classic(u,deform,film){
   iceLocal=mat3(modelViewMatrix)*iceLocal;
   vec3 iceSize=vec3(length(iceLocal[0]),length(iceLocal[1]),length(iceLocal[2]));
   iceX=iceLocal[0]/iceSize.x;iceY=iceLocal[1]/iceSize.y;
-  iceP=transformed*iceSize;
+  iceP=transformed*iceSize;`+(stretch===1?'':`iceP.y*=${(1/stretch).toFixed(5)};`)+`
   #ifdef USE_INSTANCING
   iceP+=fract(float(gl_InstanceID)*vec3(.618,.755,.57))*7.;
   #endif
@@ -352,7 +352,7 @@ void iceDirect(const in IncidentLight light,const in vec3 at,const in vec3 n,con
   reflectedLight.indirectSpecular+=irradiance*RECIPROCAL_PI*shape.z*iceSheen(normal,iceV,iceUp,roughnessFactor);
   #endif`)
   }
-  const key='wateryjs-ice'+(film?'-film':'')+(deform?deformSource(deform):'')
+  const key='wateryjs-ice'+(film?'-film':'')+(stretch===1?'':'-'+stretch)+(deform?deformSource(deform):'')
   material.customProgramCacheKey=()=>key
   if(deform){
     const shade=m=>{
@@ -369,7 +369,7 @@ void iceDirect(const in IncidentLight light,const in vec3 at,const in vec3 n,con
   return material
 }
 
-async function nodes(u,deform,film){
+async function nodes(u,deform,film,stretch){
   const t=await import('three/tsl'),{MeshStandardNodeMaterial,PhysicalLightingModel}=await import('three/webgpu')
   const {Fn,attribute,buffer,cameraViewMatrix,dFdx,dFdy,fract,float,instanceIndex,mat3,mix,modelViewMatrix,normalLocal,normalView,normalViewGeometry,
     positionGeometry,positionLocal,positionViewDirection,normalGeometry,output,refract,roughness,sampler,texture3D,transformNormalToView,uniform,varying,vec3,vec4,wgslFn}=t
@@ -402,7 +402,7 @@ async function nodes(u,deform,film){
   const X=varying(axis(0).normalize(),'iceX').normalize(),Y=varying(axis(1).normalize(),'iceY').normalize(),Z=X.cross(Y)
   const P=varying(Fn(({object})=>{
     const own=object.isBatchedMesh||object.isInstancedMesh&&object.instanceMatrix.count<=1000
-    const p=(deform?place:own?positionGeometry:positionLocal).mul(vec3(axis(0).length(),axis(1).length(),axis(2).length()))
+    const p=(deform?place:own?positionGeometry:positionLocal).mul(vec3(axis(0).length(),axis(1).length().div(stretch),axis(2).length()))
     return own&&!object.isBatchedMesh?p.add(fract(float(instanceIndex).mul(vec3(.618,.755,.57))).mul(7)):p
   })(),'iceP')
   const given=deform?varying(matter,'iceD'):Fn(({geometry})=>geometry.hasAttribute('ice')?attribute('ice','vec4'):vec4(0))()

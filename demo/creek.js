@@ -65,12 +65,12 @@ function gravelBar(s, z, x) {
   return { weight, height: h }
 }
 
-export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar = false, clearing = null, neutral = false, discharge='normal',ford=false } = {}) {
+export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar = false, clearing = null, neutral = false, discharge='normal',ford=false,dusk=null } = {}) {
   const rain = mode === 'rain', lake = mode === 'lake', falls = mode === 'falls', fast = mode === 'rapids' || falls
   const study = bar && mode === 'creek'
   const rand = random(seed)
-  const { map } = horizon(scene, lake ? 'evening' : neutral ? 'slate' : rain ? 'rain' : 'pool', rain ? 0.82 : 1)
-  const direction = lake ? eveningSun : [-0.29, 0.79, -0.54]
+  const { map } = horizon(scene, lake || dusk ? 'evening' : neutral ? 'slate' : rain ? 'rain' : 'pool', rain ? 0.82 : 1, dusk ?? undefined)
+  const direction = dusk ?? (lake ? eveningSun : [-0.29, 0.79, -0.54])
   const sun = new DirectionalLight(lake ? 0xff8f78 : neutral ? 0xffe6c2 : 0xffe4b0, rain ? 1.1 : lake ? 4.65 : 4.7)
   sun.position.fromArray(direction).multiplyScalar(lake ? 26 : 13)
   sun.castShadow = !rain
@@ -84,6 +84,12 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
   scene.fog = new FogExp2(lake ? 0x8e5796 : rain ? 0x86a9b4 : 0xb9ccd4, lake ? 0.021 : rain ? 0.06 : 0.034)
   if(neutral&&!lake)scene.fog.color.setHex(rain ? 0x8aa6b6 : 0xa6c6dc)
   scene.add(sun, new HemisphereLight(lake ? 0x9a84ea : rain ? 0xa9cbe4 : neutral ? 0xaccbf0 : 0xa8d4ff, lake ? 0x6f5272 : neutral ? 0x9a8670 : 0x8c8064, rain ? 1.75 : lake ? 1.5 : 1.04))
+  if(dusk){
+    // Low side light over a violet sky. The shade stays blue.
+    sun.color.setHex(0xff9a5e);sun.intensity=6.2
+    scene.fog.color.setHex(0x9a6aa8);scene.fog.density=.02
+    scene.traverse(o=>{if(o.isHemisphereLight){o.color.setHex(0x9fb4f0);o.groundColor.setHex(0x6a5a78);o.intensity=1.35}})
+  }
   if(lake){
     // A broad pink return from the open water keeps the near bank readable
     // against the sun and draws a warm rim on leaves and stones.
@@ -327,7 +333,9 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
   const emitters = sheet?.emitters??[]
   // No droplets in the rapids: a few lone pixels hopping beside a stone read
   // as dead pixels. The torn crest carries the white water.
-  return { bed, ground: patch ? null : floorAt, center, light, lake, seed, emitters, track:sheet?.track, floaters, settings: {
+  const evening=dusk?{horizon:[.6,.42,.66],sunlight:[1,.5,.3],tint:[.006,.07,.105],intensity:1.7,directShare:.6}:null
+  return { bed, ground: patch ? null : floorAt, center, light, lake, seed, emitters, track:sheet?.track, floaters,
+    drops:dusk?{sky:[.74,.42,.6],deep:[.05,.085,.17]}:null, settings: {
     bank, foamDrift:mode==='creek'?2150:0, scattering:lake?.61:1.04, shoreFoam:lake?1.04:1.10,runup:lake?1.2:.81,
     wetSand: false, horizon:lake ? [.70,.36,.62] : [0.82,1.07,1.23],
     sheet, sheetOnly: fast,
@@ -337,6 +345,7 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
     rain: rain ? 0.84 : 0, intensity: rain ? 0.09 : lake ? 3.2 : 1,
     // Estimated share of direct sun in the opaque radiance of open ground.
     directShare: rain ? 0.1 : lake ? 0.55 : 0.75,
-    sunlight: lake ? [1,.42,.27] : neutral ? [1,.9,.76] : [1,0.88,0.66]
+    sunlight: lake ? [1,.42,.27] : neutral ? [1,.9,.76] : [1,0.88,0.66],
+    ...evening
   } }
 }

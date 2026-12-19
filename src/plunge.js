@@ -1,11 +1,13 @@
 // Spillway in metres. +Z is downstream. Each streamline has an actual
 // crest elevation and an exit station. Travel time is also the material
 // coordinate on the free sheet, so detail accelerates with the water.
+import { DataTexture, FloatType, RedFormat } from 'three'
 import { createWaterSheet } from './sheet.js'
 import { sheetGrid, table as gridTable } from './sheet-grid.js'
 import { plungeKernel, poolMemory } from './plunge-kernels.js'
 import { createCascadeProbe } from './plunge-probe.js'
 import { createEntrainment } from './entrainment.js'
+import { frostField, running } from './plunge-frost.js'
 
 const g=9.81
 const sat=x=>Math.max(0,Math.min(1,x))
@@ -140,6 +142,28 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
   const land=lips.map(()=>({})), src={}, p={}, old={}
   const poolW=width*1.34
   let last, stats, strength=1
+  // At freeze 0 none of this exists and every path below is the liquid one.
+  let freeze=0,cold=null
+  const alive=i=>running(cold.foot[i],freeze)
+  function chill(){
+    const field=frostField(spill,bed,center),sheet=new Float32Array(columns*rows),lid=new Float32Array(columns*poolRows)
+    const span=rows-1-headRows,foot=new Float32Array(columns)
+    for(let i=0;i<columns;i++){
+      const x=lips[i].x,room=field.launch(x).room
+      for(let j=0;j<rows;j++){
+        const k=4*(j*columns+i)
+        sheet[j*columns+i]=j<headRows?field.reach(x,approach[k+1],approach[k+2],room):field.fall(x,(j-headRows)/span,room)
+      }
+      foot[i]=sheet[(rows-1)*columns+i]
+    }
+    for(let k=0;k<lid.length;k++)lid[k]=field.pool(rest[4*k],stations[Math.floor(k/columns)])
+    return {field,sheet,lid,foot,maps:[null,null]}
+  }
+  const single=(data,h)=>{
+    const t=new DataTexture(data,columns,h,RedFormat,FloatType)
+    t.needsUpdate=true
+    return t
+  }
   const table=new Float32Array(4*columns)
   function record(table,k,l,t,hit){
     // Bubbles driven down by the current impact, resurfacing downstream
@@ -149,6 +173,7 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     table[k+1]=sat(hit.energy/3.2)
     table[k+2]=sat(old.energy/2.5)
     table[k+3]=old.z
+    if(freeze>0){const a=alive(k/4);table[k+1]*=a;table[k+2]*=a}
   }
   function impacts(t){
     if(last===t)return
@@ -157,7 +182,7 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
       const l=lips[i],hit=impact(l,t,land[i]),k=4*i
       const now=release(l,t,src)
       const weight=i===0||i===columns-1?.5:1
-      inlet+=weight*now.q;total+=weight*hit.q;power+=weight*hit.energy
+      inlet+=weight*now.q;total+=weight*hit.q;power+=weight*hit.energy*(freeze>0?alive(i):1)
       if(now.head>.004)open+=weight
       record(table,k,l,t,hit)
     }
@@ -184,8 +209,9 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
       data[k]=l.x;data[k+1]=l.z;data[k+2]=l.crest
       data[k+stride]=l.lateral;data[k+stride+1]=l.ledge
     }
-    function prepare(t){
+    function prepare(t,clock){
       impacts(t)
+      clock.w=freeze
       const upper=head(t)
       for(let i=0;i<columns;i++){
         const k=4*i,l=lips[i]
@@ -198,7 +224,9 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     }
     return sheetGrid(native,{name:'fall',columns,rows,prepare,noise:noise.lattice,raw:true,
       control:gridTable(data,columns,2),rail:gridTable(approach,columns,headRows),
-      code:plungeKernel({local,headRows,width,level,stage:spill.stage,flow:spill.analyticFlow})})
+      code:plungeKernel({local,headRows,width,level,stage:spill.stage,flow:spill.analyticFlow}),
+      frost:{map:()=>freeze>0?cold.maps[0]??=single(cold.sheet,rows):null,
+        code:()=>plungeKernel({local,headRows,width,level,stage:spill.stage,flow:spill.analyticFlow,frost:true})}})
   }
   // Evaluate the same vertex for the CPU mesh and for isolated hit tests.
   // The optional last four components are velocity and vertical thickness.
@@ -212,6 +240,7 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
       data[k]=sx;data[k+1]=y;data[k+2]=z
       data[k+3]=.37+.63*sat((.075+.13*b)*ramp(.84,.08,d))
       data[k+4]=.15*Math.max(0,1-d/.45);data[k+5]=mix(wet,.12,ramp(0,.65,d))
+      if(freeze>0)data[k+5]=Math.min(data[k+5],.06*(cold.sheet[j*columns+i]-freeze))
       if(probe){
         release(l,t,src)
         const r=ramp(.62,0,d)
@@ -247,6 +276,7 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     // Open the film where its cover is spent. Left in place it would hide the
     // pool behind it and show the dry ground.
     data[k+5]=Math.max(Math.min(src.head-.003,p.thickness-.0019*f*f,.05*(cover-.22)),.05*(drip-.22))
+    if(freeze>0)data[k+5]=Math.min(data[k+5],.06*(cold.sheet[j*columns+i]-freeze))
     if(probe){
       data[k+6]=p.vx;data[k+7]=p.vy;data[k+8]=p.vz
       // Convert the cross-section perpendicular to the trajectory to
@@ -314,15 +344,16 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     rowT=now=undefined
     for(let n=0;n<ages;n++){
       const from=arrival(newest-n),to=4*columns*(1+(n>>2))+(n&3)
-      for(let i=0;i<columns;i++)pool[to+4*i]=arrivals[from+i]
+      for(let i=0;i<columns;i++)pool[to+4*i]=freeze>0?arrivals[from+i]*alive(i):arrivals[from+i]
     }
     pool[eventRow-4*columns]=t/step-newest
+    pool[eventRow-4*columns+2]=freeze
     for(let n=0;n<3;n++)rising[n]=swelling(n,t)
     for(let i=0;i<columns;i++){
       const u=i/(columns-1)-.5
       let gap=1
       for(let n=0;n<3;n++)gap*=1-Math.min(1,rising[n]*bell((u*1.34-boils[n].place)/boils[n].reach))
-      pool[eventRow-4*columns+4*i+1]=1-gap
+      pool[eventRow-4*columns+4*i+1]=freeze>0?(1-gap)*alive(i):1-gap
     }
     // Single packets stand out of the sheet: one per lane and second, at a
     // scattered place and time, as strong as the strand that lands there.
@@ -333,9 +364,9 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
       pool[k+3]=0
       if(age<=0||age>=life)continue
       const place=sat((m+.5+.48*noise(7*m+5,row))/lanes)
-      const hit=impact(lips[Math.round(place*(columns-1))],t-age,landing)
+      const lane=Math.round(place*(columns-1)),hit=impact(lips[lane],t-age,landing)
       pool[k]=hit.x;pool[k+1]=hit.z+.05+.3*age;pool[k+2]=age
-      pool[k+3]=strike(hit)
+      pool[k+3]=freeze>0?strike(hit)*alive(lane):strike(hit)
     }
   }
   function combine(table,pool,t){
@@ -360,6 +391,8 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     return sheetGrid(native,{name:'plunge pool',columns,rows:poolRows,noise:noise.lattice,raw:true,
       control:gridTable(pool,columns,controlRows),rail:gridTable(rest,columns,poolRows),
       code:plungeKernel({pool:true,start,local,lanes,width}),
+      frost:{map:()=>freeze>0?cold.maps[1]??=single(cold.lid,poolRows):null,
+        code:()=>plungeKernel({pool:true,start,local,lanes,width,frost:true})},
       prepare(t,clock){preparePool(t);clock.w=tail(t)}})
   }
   // The newest arrivals at the age of this frame, the same for every row.
@@ -484,9 +517,10 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     const rise=crest*(.1+.9*heap)*(.014+.078*fresh0+.042*boil+.048*large)-(.012+.045*fresh0)*sheet+.075*collar+
       trail*(.04*large+.019*boil+.05*(stock-.5))+.7*tall[i]
     // Water this full of air collapses before it can stand up as a peak.
-    const h=wet*(.011*large+.008*boil+.008*rest[l+3]+rise/(1+5*Math.max(0,rise)))
+    const open=freeze>0?running(cold.lid[j*columns+i],freeze):1
+    const h=open*wet*(.011*large+.008*boil+.008*rest[l+3]+rise/(1+5*Math.max(0,rise)))
     const weight=local?1-ramp(.34,.5,Math.max(Math.abs(j/(poolRows-1)-.5),Math.abs(i/(columns-1)-.5))):1
-    data[k]=x;data[k+1]=receiver+h*weight;data[k+2]=z
+    data[k]=x;data[k+1]=receiver+h*weight-.03*(1-open);data[k+2]=z
     // The raft thins with age from its weak strands inwards. What is left
     // are ragged islands around the strongest arrivals.
     const hold=.05+.24*tau
@@ -498,7 +532,7 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
       ramp(-.07,.1,d)*Math.exp(-.5*tau)*ramp(3,2.1,tau)*(.6+.16*boil):0
     // Strands set how white the foot is, the fine grain where its edge tears.
     const froth=body<.001?0:ramp(.13,.74,body+(.32*shred+.16*boil)*ramp(.02,.2,body))*Math.sqrt(m)
-    data[k+3]=weight*sat(Math.max(collar,froth,raft)+.22*Math.min(froth,raft)+.4*spume[i]*(1+.5*boil))
+    data[k+3]=open*weight*sat(Math.max(collar,froth,raft)+.22*Math.min(froth,raft)+.4*spume[i]*(1+.5*boil))
     data[k+4]=.78+.12*sat(rel*.63);data[k+5]=1
     if(probe){
       // Downwash under the jet, rising bubbles downstream. Velocities
@@ -578,6 +612,7 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
   function track(source,t,out){
     let l=lips[source.x]
     if(source.fall){
+      if(freeze>0&&cold.sheet[headRows*columns+source.x]<freeze)return null
       release(l,t,probe)
       if(probe.head<.014)return null
       out.x=probe.x;out.y=probe.start;out.z=probe.z
@@ -589,6 +624,7 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     if(lull>.3)return null
     const spot=(spouts[side]+.05*(source.x/columns-.5)+.5)*(columns-1)
     l=lips[Math.round(spot)]
+    if(freeze>0&&alive(Math.round(spot))<.5)return null
     const h=impact(l,t,probe)
     // Drops leave the pool in bursts, where and when a strand strikes. A
     // thin stream only flicks a few low ones.
@@ -602,6 +638,15 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
   // Only analytic flow has immutable launch times. A host-supplied head
   // or tail can change when a hydraulic network is edited or rewound.
   track.cacheLaunch=!!spill.analyticFlow
+  track.epoch=0
+  // What still runs within a tenth of the width on either side of a station.
+  function share(x){
+    if(!(freeze>0))return 1
+    const at=((x-centre)/width+.5)*(columns-1),half=Math.max(1,Math.round(.1*columns))
+    let sum=0,n=0
+    for(let i=Math.max(0,Math.round(at)-half);i<=Math.min(columns-1,Math.round(at)+half);i++){sum+=alive(i);n++}
+    return n?sum/n:0
+  }
   const parcel={},slice={}
   const plume=createEntrainment(centre,width,tail,(t,x,out)=>{
     const lip=lips[Math.round(((x-centre)/width+.5)*(columns-1))]
@@ -609,7 +654,7 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     impact(lip,t-.32,slice)
     const power=(.73*parcel.energy+.27*slice.energy)*(1+.55*parcel.churn)
     const speed=Math.max(0,-parcel.vy)
-    const stock=1-Math.exp(-.63*power)
+    const stock=share(x)*(1-Math.exp(-.63*power))
     out.z=.72*parcel.z+.28*slice.z+.064*parcel.vz
     out.depth=Math.min(Math.max(0,tail(t)-bed(x,out.z)),(.13+.22*speed)*Math.sqrt(stock))
     out.radius=.13+.072*speed+.09*stock
@@ -622,7 +667,7 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
   },(t,out)=>{
     for(let n=0;n<3;n++){
       const l=lips[Math.round((boils[n].place+.5)*(columns-1))]
-      out[n]=.42*(spill.stage-level)*swelling(n,t)*Math.sqrt(sat(impact(l,t,parcel).energy/2.2))
+      out[n]=.42*(spill.stage-level)*swelling(n,t)*Math.sqrt(sat(impact(l,t,parcel).energy/2.2))*share(l.x)
     }
     out[3]=width
   })
@@ -643,8 +688,25 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     }
     return stats
   }
-  return {scene:fall.scene,geometry:fall.geometry,chart:1,spill,local,lips,land,emitters,track,plume,...queries,
+  /**
+   * 0 liquid to 1 frozen. The water retreats along the threshold field. The
+   * solid itself comes from createCascadeIce(). A pure function of the value,
+   * so a falling one melts.
+   */
+  function setFreeze(value){
+    if(!(value>=0&&value<=1))throw RangeError('Expected a freeze level from 0 to 1')
+    if(value===freeze)return
+    freeze=value
+    if(value>0)cold??=chill()
+    last=undefined;track.epoch++
+    fall.refresh();basin.refresh();plume.refresh();queries.reset()
+  }
+  return {scene:fall.scene,geometry:fall.geometry,chart:1,spill,local,lips,land,emitters,track,plume,...queries,bed,center,setFreeze,
+    get freeze(){return freeze},
+    /** Threshold of a column on its way down, f = 0 at the lip to 1 at the pool. */
+    frostAt(i,f){return (cold??=chill()).field.fall(lips[i].x,f)},
+    get frost(){return (cold??=chill()).field},
     get strength(){return strength},get stats(){return diagnostics()},
     update(t,native,renderer,camera){fall.update(t,native,renderer,camera);basin.update(t,native,renderer,camera)},
-    dispose(){fall.dispose();basin.dispose()}}
+    dispose(){fall.dispose();basin.dispose();for(const m of cold?.maps??[])m?.dispose()}}
 }

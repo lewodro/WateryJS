@@ -11,7 +11,7 @@ export const poolMemory={step:.08,ages:40,life:1.7,speed:.62}
 const OFFSET={low:-.196,normal:0,high:.122}
 
 // Upstream head, specialised per flow state. The cycle repeats every 16 s.
-function headSource(stage,flow){
+export function headSource(stage,flow){
   if(flow!=='cycle')return `
 fn plungeHead(time:f32)->f32{return ${lit(stage+OFFSET[flow])};}`
   return `
@@ -22,7 +22,7 @@ fn plungeHead(time:f32)->f32{
 }
 
 // Hydraulic jump surface over the pool rest matrix.
-function poolBody(local,start,lanes,width){
+function poolBody(local,start,lanes,width,frost){
   const {step,ages,life,speed}=poolMemory
   return `
   let o:vec4f=LOAD(control,i,0);
@@ -77,18 +77,23 @@ function poolBody(local,start,lanes,width){
   }
   let rise:f32=crest*(.1+.9*heap)*(.014+.078*fresh+.042*boil+.048*lowWave)-(.012+.045*fresh)*sheet+.075*collar+
     trail*(.04*lowWave+.019*boil+.05*(stock-.5))+.7*lift;
-  let h:f32=r.y*(.011*lowWave+.008*boil+.008*r.w+rise/(1.+5.*max(.0,rise)));
+${frost?`
+  // Under its lid the water is still and lies a little lower.
+  let open:f32=smoothstep(-.035,.05,LOAD(runout,i,id.y).x-LOAD(control,0,${ages/4+1}).z);`:''}
+  let h:f32=${frost?'open*':''}r.y*(.011*lowWave+.008*boil+.008*r.w+rise/(1.+5.*max(.0,rise)));
   let weight:f32=${local?'1.-smoothstep(.34,.5,max(abs(v-.5),abs(f32(i)/(clock.y*.5-1.)-.5)))':'1.'};
   let hold:f32=.05+.24*tau;
   let raft:f32=smoothstep(hold,hold+.34,.82*stock+.27*tear+.24*shred)*
     smoothstep(-.07,.1,d)*exp(-.5*tau)*(1.-smoothstep(2.1,3.,tau))*(.6+.16*boil);
   let body:f32=max(sheet*(.34+.6*fresh),crest*(.22+.74*fresh)*(.45+.55*heap));
   let froth:f32=smoothstep(.13,.74,body+(.32*shred+.16*boil)*smoothstep(.02,.2,body))*sqrt(o.y);
-  return vec4f(x,clock.w+h*weight,z,weight*clamp(max(collar,max(froth,raft))+.22*min(froth,raft)+.4*spume*(1.+.5*boil),.0,1.));`
+  return vec4f(x,clock.w+h*weight${frost?'-.03*(1.-open)':''},z,${frost?'open*':''}weight*clamp(max(collar,max(froth,raft))+.22*min(froth,raft)+.4*spume*(1.+.5*boil),.0,1.));`
 }
 
 // Approach rows then the ballistic curtain, released at t-age.
-function fallBody(local,headRows,level,width){
+function fallBody(local,headRows,level,width,frost){
+  // clock.w carries the freeze level. Frozen water leaves the sheet.
+  const cut=s=>frost?`min(${s},.06*(LOAD(runout,i,id.y).x-clock.w))`:s
   const H=headRows,L=lit(level)
   return `
   let a:vec4f=LOAD(control,i,0);
@@ -98,7 +103,7 @@ function fallBody(local,headRows,level,width){
     let d:f32=r.z;
     let n:f32=plungeNoise(vec2f(r.x*3.9,(r.y-t*1.27)*3.3),grain);
     let surface:f32=plungeHead(t)+${local?'(1.-smoothstep(.39,1.34,d))*':''}(.022*n+.016*plungeNoise(vec2f(r.x*1.6,r.y*1.55-t*2.15),grain));
-    if(id.x!=2*i){return vec4f(.15*max(.0,1.-d/.45),mix(b.w,.12,smoothstep(.0,.65,d)),.0,.0);}
+    if(id.x!=2*i){return vec4f(.15*max(.0,1.-d/.45),${cut('mix(b.w,.12,smoothstep(.0,.65,d))')},.0,.0);}
     return vec4f(r.x,mix(b.z,surface,smoothstep(.0,.62,d)),r.y,.37+.63*clamp((.075+.13*n)*(1.-smoothstep(.08,.84,d)),.0,1.));
   }
   let f:f32=f32(id.y-${H})/(clock.z-${lit(H+1)});
@@ -133,12 +138,24 @@ function fallBody(local,headRows,level,width){
   // Signed wet margin: negative where the fragmenting jet has torn open.
   if(id.x!=2*i){
     let chord:f32=max(depth*u/vz,.004*drip);
-    return vec4f(.15+.62*age,max(min(min(headroom-.003,thick-.0019*f*f),.05*(cover-.22)),.05*(drip-.22)),chord,min(py,up+.032)-chord-(${L}));
+    return vec4f(.15+.62*age,${cut('max(min(min(headroom-.003,thick-.0019*f*f),.05*(cover-.22)),.05*(drip-.22))')},chord,min(py,up+.032)-chord-(${L}));
   }
   let air:f32=clamp((.14+.26*f+.34*f*f+.39*churn+.18*fine+.13*(1.-smoothstep(.01,.048,thick)))*smoothstep(.02,.36,f),.0,1.);
   return vec4f(x+age*vx+f*.007*fine,min(py,up+.032),a.y+age*vz+.013*f*fine,.37*cover+.63*air*smoothstep(.68,1.,cover));`
 }
 
+// Hardware bilinear filtering quantises sub-texel coordinates enough
+// to change coverage at very thin tips. Match the CPU interpolation.
+export const plungeNoise=`
+fn plungeNoise(p:vec2f,tex: texture_2d<f32>)->f32{
+  let f:vec2f=fract(p);
+  let v:vec2f=f*f*(vec2f(3.)-2.*f);
+  let a:vec2i=vec2i(floor(p))&vec2i(255);
+  let b:vec2i=(a+vec2i(1))&vec2i(255);
+  let lo:f32=mix(LOAD(tex,a.x,a.y).r,LOAD(tex,b.x,a.y).r,v.x);
+  let hi:f32=mix(LOAD(tex,a.x,b.y).r,LOAD(tex,b.x,b.y).r,v.x);
+  return mix(lo,hi,v.y);
+}`
 const recall=`
 fn plungeKept(i:i32,n:i32,top:i32,tex: texture_2d<f32>)->f32{
   if(i<0||i>top){return .0;}
@@ -156,28 +173,17 @@ fn plungeRecall(lane:f32,age:f32,span:f32,tex: texture_2d<f32>)->f32{
     mix(plungeKept(i,n+1,top,tex),plungeKept(i+1,n+1,top,tex),u),age-floor(age));
 }`
 
-export function plungeKernel({pool=false,local=false,headRows,start=-1.62,level=0,stage=.89,flow='normal',lanes=9,width=4.1}={}){
+export function plungeKernel({pool=false,local=false,headRows,start=-1.62,level=0,stage=.89,flow='normal',lanes=9,width=4.1,frost=false}={}){
   if(typeof pool!=='boolean'||typeof local!=='boolean'||![start,level,stage].every(Number.isFinite)||
     !['low','normal','high','cycle'].includes(flow)||(!pool&&!(Number.isInteger(headRows)&&headRows>=1)))
     throw new RangeError('Invalid plunge kernel')
   const fn=`
-fn sheetVertex(uv0:vec2f,clock:vec4f,control: texture_2d<f32>,rail: texture_2d<f32>,grain: texture_2d<f32>)->vec4f{
+fn sheetVertex(uv0:vec2f,clock:vec4f,control: texture_2d<f32>,rail: texture_2d<f32>,grain: texture_2d<f32>${frost?',runout: texture_2d<f32>':''})->vec4f{
   let id:vec2i=vec2i(uv0*clock.yz);
   let i:i32=id.x/2;
-  let t:f32=clock.x;${pool?poolBody(local,start,lanes,width):fallBody(local,headRows,level,width)}
+  let t:f32=clock.x;${pool?poolBody(local,start,lanes,width,frost):fallBody(local,headRows,level,width,frost)}
 }`
-  // Hardware bilinear filtering quantises sub-texel coordinates enough
-  // to change coverage at very thin tips. Match the CPU interpolation.
   const library=`
-fn plungeBell(x:f32)->f32{return exp(-x*x);}
-fn plungeNoise(p:vec2f,tex: texture_2d<f32>)->f32{
-  let f:vec2f=fract(p);
-  let v:vec2f=f*f*(vec2f(3.)-2.*f);
-  let a:vec2i=vec2i(floor(p))&vec2i(255);
-  let b:vec2i=(a+vec2i(1))&vec2i(255);
-  let lo:f32=mix(LOAD(tex,a.x,a.y).r,LOAD(tex,b.x,a.y).r,v.x);
-  let hi:f32=mix(LOAD(tex,a.x,b.y).r,LOAD(tex,b.x,b.y).r,v.x);
-  return mix(lo,hi,v.y);
-}${pool?recall:headSource(stage,flow)}`
+fn plungeBell(x:f32)->f32{return exp(-x*x);}${plungeNoise}${pool?recall:headSource(stage,flow)}`
   return gridProgram(fn,library)
 }

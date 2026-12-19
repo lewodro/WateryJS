@@ -28,7 +28,8 @@ if (Object.hasOwn(scenes,request)) {
 } else {
   const scene=inland.includes(params.get('scene'))?params.get('scene'):'creek'
   const view=params.get('view')
-  dock(scene==='lake' && view==='snell'?'snell':scene==='shore' && view==='ride'?'ride':scene,{primary:true})
+  const frozen=scene==='falls' && (request==='frost' || params.has('freeze'))
+  dock(frozen?'frost':scene==='lake' && view==='snell'?'snell':scene==='shore' && view==='ride'?'ride':scene,{primary:true})
   const { open } = await import('./main.js')
   await open()
 }
