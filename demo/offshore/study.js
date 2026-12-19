@@ -10,6 +10,7 @@ import { buildBoat } from './boat.js'
 import { createCameraRig } from './camera.js'
 import { buildScenery } from './scenery.js'
 import { createOffshoreSim, SPEED, TICK } from './sim.js'
+import { displayed } from '../grade.js'
 
 export async function build({ r, scene, camera, params, seed, inputs }) {
   const scale=Math.min(1.4,Math.max(.5,Number(params.get('sea'))||1.115))
@@ -108,7 +109,8 @@ export async function build({ r, scene, camera, params, seed, inputs }) {
     sun.target.position.set(centre[0], 0, centre[2])
     sun.position.set(centre[0] + sunDir.x * 90, sunDir.y * 90, centre[2] + sunDir.z * 90)
     forward.set(0, 0, -1).transformDirection(camera.matrixWorld)
-    scene.fog.color.setRGB(...ocean.horizonColour(forward.x, forward.z))
+    const haze = ocean.horizonColour(forward.x, forward.z)
+    scene.fog.color.setRGB(...r.isWebGPURenderer ? haze : displayed(haze, r.toneMappingExposure))
     r.render(scene, camera)
   }
 

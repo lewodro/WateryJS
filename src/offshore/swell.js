@@ -124,7 +124,7 @@ export async function createOpenSea({renderer,seed=6138,n,backend='auto',spectru
   const u={gauge:v(0,0,level,s.n),eye:v(),span:v(...span.map(v=>1/v),1/Math.max(.14,s.stats.significantHeight*.4)),
     anchor:v(),fine:v(),sun:v(sun.x,sun.y,sun.z,o.intensity),light:v(...o.sunlight,windGain),
     horizon:v(...o.horizon),zenith:v(...o.zenith),volume:v(...o.volume,o.density),
-    time:v(0,displays.indexOf(debug),0,o.fog),lens:v(),cell:v(step,0,0,0),grain}
+    time:v(0,displays.indexOf(debug),0,o.fog),lens:v(),cell:v(step,0,0,0),look:v(o.calm,0,0,0),grain}
   try{
     ;({tiles,sim}=await createOceanFields(renderer,s,compute,signal))
     u.tiles=tiles

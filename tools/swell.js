@@ -5,7 +5,7 @@ export async function build({r,scene,camera,params,seed,inputs}){
   const water=await createOpenSea({renderer:r,n,seed,debug:params.get('debug')||'final',
     backend:params.get('fft')||'auto',
     // Clear trade-wind day: deep blue overhead, warm light on the crests.
-    optics:{horizon:[.50,.73,.90,5.2],zenith:[.07,.25,.58,.34],sunlight:[1,.89,.70]},
+    optics:{calm:1,horizon:[.50,.73,.90,5.2],zenith:[.07,.25,.58,.34],sunlight:[1,.89,.70]},
     windGain:params.has('flat')?0:1,swellGain:params.has('flat')?0:1})
   scene.add(water.object)
   camera.far=8500;camera.near=.042;camera.fov=52;camera.updateProjectionMatrix()
