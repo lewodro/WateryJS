@@ -187,9 +187,9 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
   // Matt, dry stone. The water pass adds the dark wet band at the waterline.
   const material = new MeshStandardMaterial({ ...stoneSkin({moss:!neutral}), vertexColors: true,
     normalScale: new Vector2(0.8,0.8), roughness: rain ? 0.5 : falls ? 0.64 : 0.78 })
-  const stone = new Object3D(), pigment = new Color(), obstacles = [], cuts = []
+  const stone = new Object3D(), pigment = new Color(), obstacles = [], cuts = [], piles = [], boulders = []
   let batches
-  const accents = falls ? [[-.92,-.22,.92],[1.68,-1.47,1.04],[-.27,-1.82,.73],[.51,.91,.67]] : fast ? [[-0.64,-0.23,1.08],[0.84,-1.34,1.35],[-0.22,-2.43,1.22],[0.42,0.62,0.91],
+  const accents = falls ? [[-.92,-.22,.92],[2.02,-1.3,0.8],[-.27,-1.82,.73],[.51,.91,.67]] : fast ? [[-0.64,-0.23,1.08],[0.84,-1.34,1.35],[-0.22,-2.43,1.22],[0.42,0.62,0.91],
     [0.26,-3.49,1.27],[-0.92,-3.1,1.39]] : [[-0.85,-0.49,0.88],[0.86,-1.65,1.12],[-0.27,-3.05,1.33]]
   for (let i = 0; i < 13; i++) {
     const large = i < 7, count = large ? 17 : 316
@@ -197,8 +197,8 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
       kind: large ? (i % 3 ? 'boulder' : 'pebble') : 'pebble', lod: large ? 'mid' : 'far',
       weathering: 0.46, age: 0.74, transport: large ? 0.69 : 0.81, worn: large ? 1 : 0.55,
       // Some crowns carry moss, some only a flank. Pebbles roll too often.
-      mossy: large ? [0.9,0.84,1,0.74,0.88,0.6,0.82][i] : 0 })
-    const { positions, indices } = form.section, tiers = large ? [[0.8,14],[0,8]] : [[0.11,4],[0,2]]
+      mossy: large ? [0.9,0.84,1,0.74,0.88,0.6,0.82][i] : 0, broken: i === 1 ? 1 : 0 })
+    const { positions, indices } = form.section, tiers = large ? [[0.85,12],[0,8]] : [[0.14,3],[0,2]]
     // Three groups of pebbles share a form and a draw call. The water never
     // reads them.
     const shared = !large && i !== 7 && i !== 10
@@ -233,21 +233,38 @@ export function creek(scene, mode = 'creek', seed = 6138, shedding = true, { bar
       batch.matrices.push(...stone.matrix.elements)
       batch.colours.push(tone.r,tone.g,tone.b)
       ao.add(x,z,size*0.77)
+      const block = { x, y: h, z, size, wet: false }
+      if (large) boulders.push(block)
       if (large && size > 0.28) cuts.push({ positions, indices, matrix: stone.matrix.elements.slice(), h, size, z })
       if (large && size > 0.28 && Math.abs(h-shelf(z)) < size*0.5) {
         const obstacle = plainContour(hydrology.stoneSection(positions, indices, stone.matrix.elements,shelf(z)))
-        if (obstacle?.radius > 0.058) obstacles.push(obstacle)
+        if (obstacle?.radius > 0.058) { obstacles.push(obstacle); block.wet = true }
       }
     }
-    // Fine meshes only where a silhouette can fill the view.
-    if (large || i === 9 || i === 12) batches.forEach(({ matrices, colours }, k) => {
-      if (!colours.length) return
-      const mesh = new InstancedMesh(form.geometry(tiers[k][1]), material, colours.length/3)
-      mesh.instanceMatrix.array.set(matrices)
-      mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(colours),3)
-      mesh.receiveShadow = mesh.castShadow = true
-      scene.add(mesh)
-    })
+    if (large || i === 9 || i === 12) batches.forEach((batch, k) => piles.push({ ...batch, form, pebble: !large, n: tiers[k][1], floor: k && !large ? -0.1 : -1 }))
+  }
+  // Two boulders cannot share a place. Where the draw put one halfway into
+  // another, the base of the one behind came out below as a pale patch. The
+  // lower one goes. Stones that part the water all stay.
+  const doubled = (a, pebble) => !a.wet && boulders.some(b => (pebble || b.y > a.y) && Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z) < 0.31*b.size + 0.14*a.size)
+  const crowded = new Set(boulders.filter(a => doubled(a)).map(a => a.x))
+  for (let i = cuts.length; i--;) if (crowded.has(cuts[i].matrix[12])) cuts.splice(i, 1)
+  for (const { matrices: m, colours: c, form, n, floor, pebble } of piles) {
+    const kept = [], tint = []
+    for (let i = 0; i < c.length/3; i++) {
+      const [x,y,z] = m.slice(16*i + 12,16*i + 15), size = Math.hypot(m[16*i],m[16*i + 1],m[16*i + 2])
+      if (pebble ? doubled({ x, y, z, size }, true) : crowded.has(x)) continue
+      kept.push(...m.slice(16*i,16*i + 16))
+      tint.push(...c.slice(3*i,3*i + 3))
+    }
+    if (!tint.length) continue
+    // Fine meshes only where a silhouette can fill the view. Only the smallest
+    // lose their buried base: on the steep bank that of a larger one can show.
+    const mesh = new InstancedMesh(form.geometry(n, floor), material, tint.length/3)
+    mesh.instanceMatrix.array.set(kept)
+    mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(tint),3)
+    mesh.receiveShadow = mesh.castShadow = true
+    scene.add(mesh)
   }
   // The study keeps the bar itself open; the cut bank behind keeps its plants.
   // An optics study keeps its test basin free of plants (per scene rectangle).

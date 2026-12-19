@@ -30,11 +30,11 @@ function chart(face, u, v) {
   return face < 2 ? unit(s, b, -s * a) : face < 4 ? unit(a, s, -s * b) : unit(s * a, b, s)
 }
 
-const side = 320, gutter = 8, tileSize = side + 2 * gutter
-const width = 3 * tileSize, height = 2 * tileSize
-const atlasUV = (face, u, v) => [((face % 3) * tileSize + gutter + u * side) / width, ((face / 3 | 0) * tileSize + gutter + v * side) / height]
+// Every skin keeps a gutter of 1/40 of a side, so one set of UVs fits all sizes.
+const edge = 1 / 42
+const atlasUV = (face, u, v) => [(face % 3 + edge + u * (1 - 2 * edge)) / 3, ((face / 3 | 0) + edge + v * (1 - 2 * edge)) / 2]
 
-function texture(data) {
+function texture(data, width, height) {
   const map = new DataTexture(data, width, height)
   map.generateMipmaps = true
   map.minFilter = LinearMipmapLinearFilter
@@ -45,7 +45,10 @@ function texture(data) {
 }
 
 /** Colour and relief of worn stone by direction. Moss grows on +Y only. */
-export function stoneSkin({ moss = false } = {}) {
+export function stoneSkin({ moss = false, side = moss ? 400 : 320 } = {}) {
+  // Moss needs the finer grid for its torn fringe. `side` is a multiple of 80.
+  const gutter = side / 40, tileSize = side + 2 * gutter
+  const width = 3 * tileSize, height = 2 * tileSize
   const colour = new Uint8Array(4 * width * height), normal = new Uint8Array(4 * width * height)
   const warm = moss ? 1.03 : 1.015, cool = moss ? 0.9 : 0.965
   const relief = new Float32Array(tileSize * tileSize)
@@ -90,22 +93,30 @@ export function stoneSkin({ moss = false } = {}) {
         const across = Math.abs(1.3 * x - 0.5 * y + 0.9 * z + 0.2 * body + 0.012 * m - 0.3)
         if (across < 0.022) l += 0.1 * (1 - smooth(0.005, 0.022, across)) * smooth(0.38, 0.56, spread)
         const crust = spread + 0.2 * torn
+        let rust = 0
         if (crust > 0.57 && y > -0.35) {
           const lichen = smooth(0.57, 0.62, crust) * smooth(-0.35, 0.3, y)
           l += (0.6 - l) * 0.5 * lichen
           h += 0.002 * lichen
+          rust = lichen * smooth(0.62, 0.7, crust)
         }
-        let r = l * (warm + 0.06 * (spread - 0.5)), gr = l, b = l * cool
+        // Iron warms some beds; the heart of an old lichen turns ochre.
+        const iron = 0.1 * (part - 0.5) + 0.1 * band * part + 0.09 * rust
+        let r = l * (warm + 0.06 * (spread - 0.5) + iron), gr = l * (1 + 0.15 * iron), b = l * (cool - 1.1 * iron)
         if (moss) {
           // Thick cushions on the crown, a torn fringe below them, and a thin
           // olive bloom that ties the fringe to the stone.
-          const bloom = smooth(0.2, 0.72, crown + 0.2 * torn), grow = crown + 0.8 * torn
+          // Its noise is turned against the chart axes and stays well above
+          // the texel size: aligned to both, the fringe broke into squares.
+          const a = 0.8 * x + 0.36 * y - 0.48 * z, c = 0.6 * z + 0.8 * y, e = 0.6 * x - 0.48 * y + 0.64 * z
+          const lobe = value(15 * a, 15 * c, 15 * e) - 0.5, tuft = value(38 * a, 38 * c, 38 * e)
+          const bloom = smooth(0.2, 0.72, crown + 0.12 * lobe), grow = crown + 0.5 * lobe + 0.24 * (tuft - 0.5)
           r *= 1 - 0.24 * bloom; gr *= 1 - 0.1 * bloom; b *= 1 - 0.36 * bloom
-          if (grow > 0.6) {
-            const cover = smooth(0.6, 0.7, grow), g = value(104 * x, 104 * y, 104 * z)
-            const deep = 0.56 + 0.4 * f + 0.2 * (g - 0.5) + 0.5 * (body - 0.5)
+          if (grow > 0.57) {
+            const cover = smooth(0.57, 0.69, grow), g = value(70 * a, 70 * c, 70 * e)
+            const deep = 0.56 + 0.34 * tuft + 0.16 * (g - 0.5) + 0.5 * (body - 0.5)
             r += (0.2 * deep - r) * cover; gr += (0.3 * deep - gr) * cover; b += (0.085 * deep - b) * cover
-            h += (0.006 + 0.005 * f + 0.0007 * g) * cover + 0.006 * smooth(0.5, 0.9, grow)
+            h += (0.006 + 0.006 * tuft + 0.001 * g) * cover + 0.006 * smooth(0.5, 0.9, grow)
           }
         }
         const k = 4 * ((py + j) * width + px + i)
@@ -123,13 +134,13 @@ export function stoneSkin({ moss = false } = {}) {
       }
     }
   }
-  return { map: texture(colour), normalMap: texture(normal) }
+  return { map: texture(colour, width, height), normalMap: texture(normal, width, height) }
 }
 
 const grids = new Map()
 // Six n × n charts over welded corners. `vertex` maps a chart point to its
 // welded direction, so normals and sections see one closed surface.
-function grid(n) {
+export function grid(n) {
   if (grids.has(n)) return grids.get(n)
   const ids = new Map(), dirs = [], vertex = [], uv = [], indices = [], welded = []
   for (let face = 0; face < 6; face++) for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
@@ -175,8 +186,10 @@ const coarseGrid = 8
 /**
  * One tumbled form. `form(n)` returns a mesh with n cells per cube edge; every
  * n samples the same surface. `section` is the n = 8 mesh for the water.
+ * `broken` cuts the planes and the ledge deeper, for a block that has split
+ * and not yet rolled far.
  */
-export function boulder({ index = 0, worn = 1, mossy = 0, ...spec }) {
+export function boulder({ index = 0, worn = 1, mossy = 0, broken = 0, ...spec }) {
   const { positions, indices } = piece(spec), rand = random(7919 * index + 211)
   // Ratio of the block to its ellipsoid, blurred until no facet is left.
   const g = grid(12), raw = g.dirs.map(d => {
@@ -204,7 +217,7 @@ export function boulder({ index = 0, worn = 1, mossy = 0, ...spec }) {
   // Worn planes: one slants across the crown, the others flatten the flanks.
   const planes = []
   for (let k = 0, a = rand() * turn; k < 5; k++, a += turn * (0.2 + 0.12 * rand()))
-    planes.push([...unit(Math.cos(a), k ? 0.1 + 0.6 * rand() : 1.1 + 0.6 * rand(), Math.sin(a)), (k ? 0.79 : 0.78) + 0.1 * rand()])
+    planes.push([...unit(Math.cos(a), k ? 0.1 + 0.6 * rand() : 1.1 + 0.6 * rand(), Math.sin(a)), (k ? 0.79 : 0.78) + 0.1 * rand() - 0.15 * broken * (k < 2)])
   const tilt = rand() * turn, dip = 0.16 + 0.2 * rand(), level = 0.28 + 0.24 * rand(), facing = rand() * turn
   const shift = 40 * rand()
   const shape = d => {
@@ -221,7 +234,7 @@ export function boulder({ index = 0, worn = 1, mossy = 0, ...spec }) {
     const bed = r * (q[1] + dip * (Math.cos(tilt) * q[0] + Math.sin(tilt) * q[2])) + 0.07 * (value(3 * d[0], 3 * d[1], 3 * d[2] + shift) - 0.5)
     const flank = smooth(0.05, 0.6, Math.cos(facing) * q[0] + Math.sin(facing) * q[2])
     const step = smooth(level - 0.04, level + 0.05, bed) * flank
-    r *= 1 - worn * 0.055 * step
+    r *= 1 - worn * (0.055 + 0.06 * broken) * step
     return { radius: r * e, step }
   }
   // Tumbling wears stone away; give the waterline its former girth back.
@@ -261,7 +274,7 @@ export function boulder({ index = 0, worn = 1, mossy = 0, ...spec }) {
     for (let i = 0; i < count; i++) shade[i] *= 0.14 + 0.86 * smooth(-0.8, 0.02, normal[3 * i + 1])
     return { positions: p, indices: g.welded, normal, shade, grid: g }
   }
-  return { section: form(coarseGrid), geometry(n) {
+  return { section: form(coarseGrid), geometry(n, floor = -1) {
     const { positions: p, normal, shade, grid: g } = form(n), out = new BufferGeometry()
     const spread = (data, size) => { const a = new Float32Array(size * g.vertex.length); g.vertex.forEach((v, i) => { for (let k = 0; k < size; k++) a[size * i + k] = data[size * v + k] }); return a }
     const tint = new Float32Array(3 * g.vertex.length)
@@ -270,7 +283,9 @@ export function boulder({ index = 0, worn = 1, mossy = 0, ...spec }) {
     out.setAttribute('normal', new Float32BufferAttribute(spread(normal, 3), 3))
     out.setAttribute('color', new Float32BufferAttribute(tint, 3))
     out.setAttribute('uv', new Float32BufferAttribute(g.uv, 2))
-    out.setIndex(g.indices)
+    // What lies below `floor` is buried and needs no triangles.
+    const hidden = t => [0, 1, 2].every(k => p[3 * g.welded[t + k] + 1] < floor)
+    out.setIndex(g.indices.filter((_, i) => !hidden(i - i % 3)))
     return out
   } }
 }

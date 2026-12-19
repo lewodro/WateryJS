@@ -1,5 +1,7 @@
 import * as T from 'three'
 import { fbm, lattice, noise, stoneRadius } from '../../src/swash/beach.js'
+import { grid, stoneSkin } from '../boulder.js'
+import { sat, smooth } from '../seed.js'
 
 // Restrained cove scenery: one graded terrain mesh (sand, headland rock and
 // far coast), independent pebbles that never intersect, a few moored boats
@@ -103,8 +105,12 @@ function terrain(beach, seed) {
     // Headland and far coast rock: cool grey, banded.
     const rock = Math.max(sample.rock, Math.min(1, Math.max(0, (y - beach.level - 2.5) / 4)))
     if (rock > 0) {
-      const band = .78 + .32 * fbm(seed + 19, x * .6 + y * 1.7, z * .6, 3)
-      const cool = [.27 * band, .262 * band, .25 * band]
+      // Dipping beds of unequal width, some of them warm with iron.
+      const wave = fbm(seed + 19, x * .6 + y * 1.7, z * .6, 3), dip = y * 5.2 + x * 1.1 - z * .7 + 1.6 * wave
+      const bedding = near ? fbm(seed + 23, dip, 3.5 + x * .12, 3) : .5, iron = near ? smooth(.44, .66, noise(seed + 29, dip * .6, 8.5)) : .4
+      const mark = near ? shoreMarks(x, y, z, beach.level) : { algae: 0, salt: 0 }
+      const band = (.5 + .34 * wave + .5 * bedding) * (1 - .5 * mark.algae) + .22 * mark.salt
+      const cool = [(.285 + .05 * iron) * band, (.265 + .012 * iron) * band, (.248 - .03 * iron) * band * (1 - .15 * mark.algae)]
       r += (cool[0] - r) * rock; g += (cool[1] - g) * rock; b += (cool[2] - b) * rock
     }
     if (y < beach.level - .3) { const s = Math.min(1, (beach.level - .3 - y) / 2); r *= 1 - .25 * s; g *= 1 - .2 * s; b *= 1 - .15 * s }
@@ -128,54 +134,60 @@ function terrain(beach, seed) {
   return geometry
 }
 
+// The sea stands at one height, so its marks do too: dark algae up to the
+// reach of the common swash, above it a pale broken crust of salt.
+function shoreMarks(x, y, z, level) {
+  const ragged = .1 * (noise(71, x * 3.1 + 40, z * 3.1 + 40) - .5) + .07 * (noise(72, x * 11 + 40, (z + y) * 11 + 40) - .5)
+  const h = y - level + ragged
+  return { algae: 1 - smooth(.05, .15, h), salt: smooth(.1, .17, h) * (1 - smooth(.17, .3, h)) * smooth(.36, .62, noise(73, x * 7 + 40, (z - y) * 7 + 40)) }
+}
+
+// The same radius function shapes the solver's bed, so water and stone agree.
+// The skin is shared with the river boulders.
 function pebbles(beach) {
-  const parts = []
+  const position = [], normal = [], color = [], uv = [], index = []
   for (const s of beach.stones) {
-    const big = s.r > .12
-    const g = new T.SphereGeometry(1, big ? 56 : 26, big ? 40 : 18)
-    const p = g.attributes.position, count = p.count
-    const colors = new Float32Array(count * 3)
+    const g = grid(s.r > .23 ? 20 : s.r > .1 ? 14 : s.r > .045 ? 8 : 4), count = g.dirs.length
+    const p = new Float32Array(3 * count), n = new Float32Array(3 * count), up = new Float32Array(count)
     const c = Math.cos(s.yaw), sn = Math.sin(s.yaw)
-    for (let i = 0; i < count; i++) {
-      const dx = p.getX(i), dy = p.getY(i), dz = p.getZ(i)
-      const r = stoneRadius(s, dx, dy, dz) * (1 + .012 * (noise(s.shape, dx * 6 + 3, dz * 6 + dy * 4) - .5))
-      const lx = dx * s.rx * r, ly = dy * s.ry * r, lz = dz * s.rz * r
-      p.setXYZ(i, s.x + lx * c - lz * sn, s.y + ly, s.z + lx * sn + lz * c)
-      const speck = (.74 + .36 * noise(s.shape + 5, dx * 9 + 1, dz * 9 + dy * 7)) *
-        (.79 + .26*fbm(s.shape+4,dx*5+dz*4,dy*14-dx*6+dz*2,3)) *
-        (.64 + .5 * Math.min(1, Math.max(0, dy)))
-      colors[3 * i] = s.tone[0] * speck; colors[3 * i + 1] = s.tone[1] * speck; colors[3 * i + 2] = s.tone[2] * speck
+    // Turn the skin under each stone, or all would carry the same patches.
+    const spin = 6.283 * lattice(s.shape, 3, 1), lean = .5 * (lattice(s.shape, 5, 1) - .5)
+    const cs = Math.cos(spin), ss = Math.sin(spin), cl = Math.cos(lean), sl = Math.sin(lean)
+    g.dirs.forEach(([x, y, z], i) => {
+      const dy = y * cl - z * sl, e = y * sl + z * cl, dx = x * cs + e * ss, dz = e * cs - x * ss
+      const r = stoneRadius(s, dx, dy, dz), lx = dx * s.rx * r, lz = dz * s.rz * r
+      p[3 * i] = s.x + lx * c - lz * sn; p[3 * i + 1] = s.y + dy * s.ry * r; p[3 * i + 2] = s.z + lx * sn + lz * c
+      up[i] = dy
+    })
+    for (let t = 0; t < g.welded.length; t += 3) {
+      const [a, b, d] = [3 * g.welded[t], 3 * g.welded[t + 1], 3 * g.welded[t + 2]]
+      const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[d] - p[a], vy = p[d + 1] - p[a + 1], vz = p[d + 2] - p[a + 2]
+      const q = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx]
+      for (const v of [a, b, d]) for (let k = 0; k < 3; k++) n[v + k] += q[k]
     }
-    g.setAttribute('color', new T.BufferAttribute(colors, 3))
-    g.deleteAttribute('uv')
-    g.computeVertexNormals()
-    parts.push(g)
-  }
-  // Merge into one draw. Project fine grains diagonally across exposed facets.
-  let vertices = 0, indices = 0
-  for (const g of parts) { vertices += g.attributes.position.count; indices += g.index.count }
-  const position = new Float32Array(vertices * 3), normal = new Float32Array(vertices * 3), color = new Float32Array(vertices * 3)
-  const index = new Uint32Array(indices)
-  let v = 0, n = 0
-  for (const g of parts) {
-    position.set(g.attributes.position.array, v * 3)
-    normal.set(g.attributes.normal.array, v * 3)
-    color.set(g.attributes.color.array, v * 3)
-    for (let i = 0; i < g.index.count; i++) index[n++] = g.index.array[i] + v
-    v += g.attributes.position.count
-    g.dispose()
+    const first = position.length / 3, warm = lattice(s.shape, 7, 1)
+    // Basalt stays cool, the paler stones lean to ochre.
+    const tint = [s.tone[0] * (1 + .07 * warm), s.tone[1], s.tone[2] * (1.07 - .12 * warm)]
+    g.vertex.forEach((v, k) => {
+      const l = 1 / (Math.hypot(n[3 * v], n[3 * v + 1], n[3 * v + 2]) || 1), ny = n[3 * v + 1] * l
+      const x = p[3 * v], y = p[3 * v + 1], z = p[3 * v + 2], mark = shoreMarks(x, y, z, beach.level)
+      const shade = (1.15 + .45 * smooth(-.1, .7, up[v])) * (.3 + .7 * smooth(-.6, .1, ny)), dark = 1 - .62 * mark.algae
+      position.push(x, y, z)
+      normal.push(n[3 * v] * l, ny, n[3 * v + 2] * l)
+      for (let i = 0; i < 3; i++) {
+        const base = (.02 + 1.04 * tint[i]) * shade * dark * [1, 1 + .06 * mark.algae, 1 - .22 * mark.algae][i]
+        color.push(base + ([.92, .9, .84][i] * shade * .5 - base) * .55 * mark.salt)
+      }
+      uv.push(g.uv[2 * k], g.uv[2 * k + 1])
+    })
+    for (const k of g.indices) index.push(first + k)
   }
   const geometry = new T.BufferGeometry()
-  geometry.setAttribute('position', new T.BufferAttribute(position, 3))
-  geometry.setAttribute('normal', new T.BufferAttribute(normal, 3))
-  const uv = new Float32Array(2*vertices)
-  for (let i=0; i<vertices; i++) {
-    uv[2*i]=(position[i*3]+.69*position[i*3+1])/.68
-    uv[2*i+1]=(position[i*3+2]-.87*position[i*3+1])/.68
-  }
-  geometry.setAttribute('uv',new T.BufferAttribute(uv,2))
-  geometry.setAttribute('color', new T.BufferAttribute(color, 3))
-  geometry.setIndex(new T.BufferAttribute(index, 1))
+  geometry.setAttribute('position', new T.Float32BufferAttribute(position, 3))
+  geometry.setAttribute('normal', new T.Float32BufferAttribute(normal, 3))
+  geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  geometry.setAttribute('color', new T.Float32BufferAttribute(color, 3))
+  geometry.setIndex(index)
   geometry.computeBoundingSphere()
   return geometry
 }
@@ -219,7 +231,8 @@ export function scenery(scene, beach, { seed, sun, sunlight, intensity, hemiSky,
   ground.castShadow = true
   ground.name = 'Cove terrain'
   group.add(ground)
-  const stoneMaterial = new T.MeshStandardMaterial({ vertexColors: true, map: grain.map, normalMap: grain.normalMap, normalScale: new T.Vector2(.56,.56), roughness: .72, metalness: 0 })
+  const skin = stoneSkin({ side: 240 })
+  const stoneMaterial = new T.MeshStandardMaterial({ vertexColors: true, ...skin, normalScale: new T.Vector2(.8, .8), roughness: .76, metalness: 0 })
   const stones = new T.Mesh(pebbles(beach), stoneMaterial)
   stones.castShadow = stones.receiveShadow = true
   stones.name = 'Pebbles'
@@ -285,6 +298,8 @@ export function scenery(scene, beach, { seed, sun, sunlight, intensity, hemiSky,
       o.geometry?.dispose()
       if (o.material) o.material.dispose()
     })
+    skin.map.dispose()
+    skin.normalMap.dispose()
     grain.map.dispose()
     grain.normalMap.dispose()
     light.shadow.map?.dispose?.()

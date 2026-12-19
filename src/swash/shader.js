@@ -337,13 +337,17 @@ vec3 swGround(vec3 base,vec3 G,vec3 V,vec3 Ng,float fp,float vis){
   vec4 hydraulics=swSmoothFlow(q);
   float above=G.y-hydraulics.x+hydraulics.y;
   float lift=smoothstep(.024,.043,above)*inside;
-  float wetStone=1.-smoothstep(mem.w-.004,mem.w+.01,G.y);
+  // Rock dries in runs and patches, never along one clean contour.
+  // Seen from the side: a ground projection would smear down the flanks.
+  vec2 flank=vec2(G.x+.7*G.z,1.2*G.y+.35*(G.x-G.z));
+  float runs=swDetail(flank*1.3,fp*1.3).b-.5;
+  float wetStone=1.-smoothstep(mem.w-.045,mem.w+.04,G.y+.11*runs);
   float wetIn=mix(mem.y,max(wetStone*.85,mem.y*.4),lift);
   float splash=(1.-smoothstep(swGrid.w+.02,swGrid.w+.5,G.y))*.85;
   float W=mix(splash,wetIn,inside);
   float gloss=mem.z*(1.-.6*lift);
   vec2 groundXZ=vec2(G.x,G.z);
-  vec4 wetDetail=swDetail(groundXZ*1.22,fp*1.22);
+  vec4 wetDetail=swDetail(mix(groundXZ,flank,step(.5,lift))*1.22,fp*1.22);
   W=swSat(W+.16*(wetDetail.b-.5)*W);
   vec3 c=base*mix(vec3(1.),vec3(.42,.415,.41),W);
   // Raised foam edge self-shadows the thin sheet beyond the moving front.
