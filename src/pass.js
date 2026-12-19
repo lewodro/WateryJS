@@ -870,6 +870,8 @@ vec3 waComposite(vec2 uv,float wetSide,float crossing,float mode){
     // a breaker it is the unrolled station along the folded face.
     if(waChart.x<1.5){
       travel=(materialUV-.15)/.62;
+      float late=max(.0,travel-.5);
+      travel=min(travel,.5)+late/max(.01,1.-late/.3);
       if(materialUV<.65){
         curtainCover=min(1.,aeration/.37);
         aeration=max(.0,(aeration-.37)/.63);

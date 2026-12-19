@@ -20,6 +20,13 @@ export const boils=[{place:-.3,reach:.17,power:1},{place:.07,reach:.1,power:.62}
 
 // Aperiodic compact interpolation. Each directed band has its own metre
 // and time scale. There is no common sine comb along the lip.
+// Time since launch in the material channel of a fall. Half a second is kept as
+// it is, which is a drop of 1.2 m. Longer flights close in on .646: the pass
+// reads .65 and above as the pool.
+export const flightTag=age=>{
+  const late=Math.max(0,age-.5)
+  return .15+.62*(Math.min(age,.5)+late/(1+late/.3))
+}
 export function streamNoise(seed){
   const n=256, a=new Float32Array(n*n)
   let r=(seed|0)||1
@@ -275,7 +282,7 @@ export function createCascade({spill,bed,center=()=>spill.centre,columns=164,row
     const cover=Math.max(ramp(.0,.028,src.head)*ramp(-.008,.021,remaining)*ramp(.0,.07,hem),drip)
     const air=sat((.14+.26*f+.34*f*f+.39*src.churn+.18*fine+.13*(1-ramp(.01,.048,p.thickness)))*ramp(.02,.36,f))
     data[k+3]=.37*cover+.63*air*ramp(.68,1,cover)
-    data[k+4]=.15+.62*age
+    data[k+4]=flightTag(age)
     // Open the film where its cover is spent. Left in place it would hide the
     // pool behind it and show the dry ground.
     data[k+5]=Math.max(Math.min(src.head-.003,p.thickness-.0019*f*f,.05*(cover-.22)),.05*(drip-.22))
