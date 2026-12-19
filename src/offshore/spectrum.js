@@ -216,6 +216,14 @@ function fetch(history,n,layer,x,z){
     (history[layer+b+l]*(1-fx)+history[layer+b+r]*fx)*fz
 }
 
+/** Moments to pass on the way from one clock value to another for whole foam. */
+export function foamRunup(from,to,step=.1){
+  const gap=to-from
+  if(gap>=0&&gap<=.26)return []
+  // A short stall is bridged with few steps, or it would cause the next one.
+  const span=gap>0&&gap<3.2?gap:3.2,n=Math.ceil(span/(gap>0&&gap<=1?.25:step)-1e-6)
+  return Array.from({length:gap>0&&gap<3.2?n-1:n},(_,i)=>to-span+span/n*(gap>0&&gap<3.2?i+1:i))
+}
 export function createOceanReference(spectrum){
   const {n,flow,bands=spectrum.stats.bands,modes}=spectrum
   const size=n*n,fft=createFFT(n),grid=new Float32Array(size*36)

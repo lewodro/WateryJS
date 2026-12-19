@@ -4,7 +4,7 @@ import {
 } from 'three'
 import {createWaterGrain} from '../microstructure.js'
 import {oceanGrid,oceanOptics} from './ocean.js'
-import {createOceanSpectrum} from './spectrum.js'
+import {createOceanSpectrum,foamRunup} from './spectrum.js'
 import {createOceanFields} from './fields.js'
 import {createOceanProbes} from './probes.js'
 import {createWaterMirror} from '../mirror.js'
@@ -173,6 +173,9 @@ export async function createOpenSea({renderer,seed=6138,n,backend='auto',spectru
   function advance(t){
     alive()
     if(!Number.isFinite(t))throw RangeError('Expected finite elapsed seconds')
+    // Foam outlives its crest by a few seconds. After a jump those seconds are
+    // run through once, so a sought picture shows the same white water.
+    for(const s of foamRunup(sim.time,t,sim.step))sim.update(s,windGain,swellGain)
     sim.update(t,windGain,swellGain)
     bursts?.update(t,ox,oz)
     time=t

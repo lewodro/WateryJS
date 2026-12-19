@@ -180,6 +180,6 @@ export async function createOceanTransform(device,spectrum,texture,{signal}={}){
       device.queue.submit([encoder.finish()])
       index=1-index;last=t;version++
     }
-    return {update,dispose,bytes,get version(){return version},get time(){return last}}
+    return {update,dispose,bytes,get version(){return version},get time(){return last},step:.1}
   }catch(error){dispose();throw error}
 }

@@ -47,5 +47,5 @@ export async function createOceanFields(renderer,s,compute,signal){
     if(ref.version===version)return
     encodeHalf(grid,data)
     tiles.needsUpdate=true;version=ref.version
-  },get version(){return version},bytes:ref.grid.byteLength,dispose(){}}}
+  },get version(){return version},get time(){return ref.time},step:.2,bytes:ref.grid.byteLength,dispose(){}}}
 }
