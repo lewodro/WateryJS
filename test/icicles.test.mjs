@@ -23,6 +23,13 @@ test('a row of icicles is seeded, stays on the lip and completes at full freeze'
   const x=Array.from({length:40},(_,i)=>a.root[4*i]).sort((p,q)=>p-q),gaps=x.slice(1).map((v,i)=>v-x[i])
   assert.ok(Math.max(...gaps)>4*3/40)
 })
+test('seeds mix in broken tips, blades and stumps within the asked length',()=>{
+  const a=planIcicles({anchors:line,count:200,seed:3,length:[.05,.8]}),of=(k,f)=>Array.from({length:200},(_,i)=>a.cut[4*i+k]).filter(f).length
+  const broken=of(0,v=>v>0),blades=of(2,v=>v===1)
+  assert.ok(broken>15&&broken<60&&blades>2&&blades<40)
+  assert.notDeepEqual(a.cut,planIcicles({anchors:line,count:200,seed:4,length:[.05,.8]}).cut)
+  assert.throws(()=>planIcicles({anchors:line,blunt:2}),RangeError)
+})
 test('icicle state is bounded, repeatable and hidden without ice',async()=>{
   const row=await createIcicles({anchors:line,count:12,seed:3,length:.6,fall:1})
   const state=row.material.userData.uniforms.icState.value
