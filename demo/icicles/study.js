@@ -31,7 +31,7 @@ export async function build({r,scene,camera,params,seed,inputs}){
   scene.fog=new T.Fog(0xd9aec8,9,95)
   const line=pts=>({line:pts.map(position=>({position,normal:[0,0,1]}))})
   const front=await createIcicles({renderer:r,seed,anchors:line(rock.lip),count:132,length:[.07,1.25],radius:[.005,.055],fall:1.6})
-  const back=await createIcicles({renderer:r,seed:seed+7,anchors:line(rock.ceiling),count:60,length:[.05,.7],radius:[.004,.032],fall:1.8,rows:28})
+  const back=await createIcicles({renderer:r,seed:seed+7,anchors:line(rock.ceiling.map(([x,y,z])=>[x,y+.075,z])),count:46,length:[.05,.7],radius:[.004,.032],fall:1.8,rows:28})
   // A clear film where the lip stays wet, running down its face in tongues and
   // pooling round the roots. Behind the lip only a collar for each icicle.
   const roots=[front,back].flatMap(({plan,count})=>Array.from({length:count},(_,i)=>[...plan.root.subarray(4*i,4*i+3),plan.form[4*i]]))
