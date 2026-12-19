@@ -23,19 +23,19 @@ test('a launch between two helm ticks stays attached to its original moving sour
   assert.equal(sim.pose(t),null)
 })
 
-test('dialect emits matching WGSL and GLSL for the real water pass', () => {
+for (const calm of [false, true]) test('dialect emits matching WGSL and GLSL for the real water pass, calm ' + calm, () => {
   const waves = createWaves({ seed: 6138, wind: [-0.26, 0.966] }), hull = createHullForm(), wake = createWake({ cells: 64 })
   const spec = { uniforms: waterUniforms, textures: waterTextures, entry: 'shadeWater',
-    source: waterSource({ waves, hull, trail: wake.trail, interval: wake.interval, life: wake.life }) }
+    source: waterSource({ waves, hull, calm, trail: wake.trail, interval: wake.interval, life: wake.life }) }
   const wgsl = toWGSL(spec), glsl = toGLSL(spec)
-  const shape = skiffShape({waves,hull,trail:wake.trail,interval:wake.interval,life:wake.life})
+  const shape = skiffShape({waves,hull,calm,trail:wake.trail,interval:wake.interval,life:wake.life})
   assert.ok(wgsl.startsWith('fn shadeWater(world: vec3f, wakeData: vec3f, p_uCamPos: vec4f'))
   assert.match(wgsl, /tDepth: texture_depth_2d/)
   assert.match(toWGSL(shape), /tTrail: texture_2d<f32>/)
   assert.doesNotMatch(wgsl, /tTrail/)
   assert.match(wgsl, /tColour_s: sampler/)
   assert.match(wgsl, /var<private> uBoat: vec4f;/)
-  for (const leftover of [/\bfloat\s+\w+\s*=/, /\bvec[234]\(/, /texelFetch|texRT\(|texMap\(|texDepth\(|texFetch\(/, /\buniform\b/])
+  for (const leftover of [/\bfloat\s+\w+\s*=/, /\bvec[234]\(/, /texelFetch|texLod\(|texRT\(|texMap\(|texDepth\(|texFetch\(/, /\buniform\b/])
     assert.doesNotMatch(wgsl, leftover)
   assert.equal(wgsl.split('{').length, wgsl.split('}').length)
   assert.equal((wgsl.match(/^fn /gm) || []).length, (spec.source.match(/^(float|vec2|vec3|vec4|void) \w+\(/gm) || []).length)

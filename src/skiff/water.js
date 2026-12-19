@@ -61,7 +61,7 @@ function landTexture(land) {
  * @param {THREE.WebGLRenderer|import('three/webgpu').WebGPURenderer} o.renderer
  * @param {object} o.waves createWaves()
  * @param {object} o.hull createHullForm()
- * @param {object} o.wake createWake()
+ * @param {object} o.wake createWake(); its `calm` flag also selects the quieter foam and sun path
  * @param {object} o.land terrain height samples (see landTexture)
  * @param {object} o.optics {absorb:[r,g,b] 1/m, scatter:[r,g,b], caustics, refraction}
  * @param {object} o.sky {sun:[x,y,z], sunColour, intensity, glow, zenith, horizon, ambient, fog:[r,g,b], density}
@@ -99,8 +99,8 @@ export async function createSkiffWater({ renderer, waves, hull, wake, land, opti
   const grain = createWaterGrain()
   const images = { tColour: opaque.texture, tDepth: opaque.depthTexture, tMirror: opaque.texture, tFoam: foam, tTrail: trail, tLand: ground, tGrain: grain }
   const spec = { uniforms: waterUniforms, textures: waterTextures, entry: 'shadeWater',
-    source: waterSource({waves,hull}) }
-  const shape = skiffShape({waves,hull,trail:wake.trail,interval:wake.interval,life:wake.life})
+    source: waterSource({waves,hull,calm:wake.calm}) }
+  const shape = skiffShape({waves,hull,trail:wake.trail,interval:wake.interval,life:wake.life,calm:wake.calm})
   const step = .105
 
   let material, nodes = null
@@ -202,8 +202,12 @@ void main(){
     const i=lights.length
     lights.push(shadow);previousAuto[i]=shadow.autoUpdate;previousNeeds[i]=shadow.needsUpdate
   }
-  /** Mirror, opaque and final passes for one camera. */
-  function render(scene, cam, seconds) {
+  /**
+   * Mirror, opaque and final passes for one camera. `overlay` is an object
+   * without depth, like soft spray: the water would refract it as if it lay on
+   * the bed, so it joins the final pass only.
+   */
+  function render(scene, cam, seconds, overlay = null) {
     if (disposed) throw new Error('Water disposed')
     if (!Number.isFinite(seconds)) throw new RangeError('Expected finite seconds')
     lights.length=0
@@ -225,11 +229,13 @@ void main(){
     const win = wake.window
     u.uFoam.set(win.minX, win.minZ, win.size, 1 / win.size)
     if (!mesh.parent) scene.add(mesh)
+    const overlaid = overlay?.visible
     const previous = renderer.getRenderTarget(), autoClear = renderer.autoClear
     const face=renderer.getActiveCubeFace?.()??0,mip=renderer.getActiveMipmapLevel?.()??0
     try {
       renderer.autoClear = true
       mesh.visible = false
+      if (overlay) overlay.visible = false
       for(const s of lights){s.autoUpdate=false;s.needsUpdate=true}
       let tex = null
       if (reflection && cam.position.y > 0.05) tex = reflection.capture(scene, cam, 0, Math.max(1, Math.round(w * mirror)), Math.max(1, Math.round(h * mirror)))
@@ -239,10 +245,12 @@ void main(){
       renderer.setRenderTarget(opaque)
       renderer.render(scene, cam)
       mesh.visible = true
+      if (overlay) overlay.visible = overlaid
       renderer.setRenderTarget(previous,face,mip)
       renderer.render(scene, cam)
     } finally {
       mesh.visible = false
+      if (overlay) overlay.visible = overlaid
       renderer.autoClear = autoClear
       for(let i=0;i<lights.length;i++){
         lights[i].autoUpdate=previousAuto[i];lights[i].needsUpdate=previousNeeds[i]

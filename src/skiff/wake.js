@@ -9,6 +9,8 @@
 //    (surface cover) and aeration (sub-surface bubbles) are deposited by
 //    bounded particle emitters whose rate depends on the speed through
 //    the water, then spread, rise, thin and decay in place.
+// `calm` lays the foam in two broad shoulders, keeps the water between them
+// dark and dissolves the bands within seconds. The water pass reads the flag.
 // Memory is fixed at construction; every update is deterministic.
 import { mulberry, smoothstep, valueNoise } from './waves.js'
 
@@ -32,7 +34,7 @@ export const ringPhase = 0.32
 /** Strength of the ring emitted at time te (s): 0.4…1, smooth over ~1.2 s. */
 export function ringSegment(te) { return 0.4 + 0.6 * valueNoise(te * 0.8, 4.7) }
 
-export function createWake({ cells = 320, cell = 0.42, trail = 96, interval = 0.1, particles = 1400, seed = 1 } = {}) {
+export function createWake({ cells = 320, cell = 0.42, trail = 96, interval = 0.1, particles = 1400, seed = 1, calm = false } = {}) {
   if (!Number.isInteger(cells) || cells < 32 || cells > 1024 || !(Number.isFinite(cell) && cell > 0)) throw new RangeError('Invalid foam grid')
   const N = cells, size = N * N, area = cell * cell
   const life = trail * interval - 0.2
@@ -182,8 +184,11 @@ export function createWake({ cells = 320, cell = 0.42, trail = 96, interval = 0.
     const reverse = s.thrust < 0
     const [px, pz] = at(sternS - (reverse ? -0.9 : 0.32), Math.sin(s.motor) * 0.25)
     const patch = valueNoise(t * 2.7, 3.1)
-    deposit(px, pz, 0.30 + 0.031 * U, dt * 1.05 * load * (0.26 + patch), dt * (0.018 + 3.2 * load), heading)
-    if (!reverse) {
+    // Calm: the pale tongue behind the motor belongs to the water pass. Leave
+    // only a faint bubble track here.
+    if (calm) deposit(px, pz, 0.5, 0, dt * (0.02 + 0.8 * load), heading)
+    else deposit(px, pz, 0.30 + 0.031 * U, dt * 1.05 * load * (0.26 + patch), dt * (0.018 + 3.2 * load), heading)
+    if (!reverse && !calm) {
       const [qx, qz] = at(sternS - 1.6, Math.sin(s.motor) * 0.7)
       deposit(qx, qz, 0.43 + 0.05 * U, dt * 1.62 * load * patch, dt * 2.45 * load, heading)
     }
@@ -192,15 +197,15 @@ export function createWake({ cells = 320, cell = 0.42, trail = 96, interval = 0.
     for (const side of [-1, 1]) {
       const gate = smoothstep(0.28, 0.72, valueNoise(t * 1.9 + side * 17.3, side * 4.1 + 2))
       const skid = smoothstep(0.12, 0.5, -side * s.r) * smoothstep(1.8, 4.5, U)
-      let n = (150 * white * (0.25 + 0.75 * gate) + 140 * skid) * dt
+      let n = (calm ? 0.45 : 1) * (150 * white * (calm ? 0.5 + 0.5 * gate : 0.25 + 0.75 * gate) + 140 * skid) * dt
       while (n > 0) {
         if (n < 1 && random() > n) break
         n -= 1
-        const lat = side * (0.44 + random() * 0.48) * hull.beam * 0.5
+        const lat = side * (calm ? 0.8 + random() * 0.16 : 0.44 + random() * 0.48) * hull.beam * 0.5
         const [x, z] = at(sternS + 0.15 - random() * 0.5, lat)
-        const out = side * (0.14 + 0.29 * random()) * U * 0.76 + side * skid * 0.6
+        const out = side * (calm ? 0.3 + 0.16 * random() : 0.14 + 0.29 * random()) * U * 0.76 + side * skid * 0.6
         const fwd = U * (0.06 + 0.12 * random())
-        spawn(x, z, rx * out + fx * fwd, rz * out + fz * fwd, 1.6 + random() * 1.4, 0.5 + 0.7 * random(), heading, 1.5)
+        spawn(x, z, rx * out + fx * fwd, rz * out + fz * fwd, 1.6 + random() * 1.4, (calm ? 2 : 1) * (0.5 + 0.7 * random()), heading, 1.5)
       }
     }
     // Bow shoulders: thin foam riding the diverging crests.
@@ -208,7 +213,7 @@ export function createWake({ cells = 320, cell = 0.42, trail = 96, interval = 0.
     if (shoulder > 0) {
       for (const side of [-1, 1]) {
         const gate = smoothstep(0.5, 0.85, valueNoise(t * 2.1 + side * 9.1, 11 + side))
-        let n = 34 * shoulder * gate * dt
+        let n = (calm ? 12 : 34) * shoulder * gate * dt
         while (n > 0) {
           if (n < 1 && random() > n) break
           n -= 1
@@ -247,7 +252,7 @@ export function createWake({ cells = 320, cell = 0.42, trail = 96, interval = 0.
       parts[o + 2] *= decay; parts[o + 3] *= decay
       parts[o + 4] += dt
       const fade = 1 - smoothstep(0.6, 1, parts[o + 4] / parts[o + 5])
-      deposit(parts[o], parts[o + 1], 0.26 + 0.12 * parts[o + 4], parts[o + 6] * dt * 0.06 * fade,
+      deposit(parts[o], parts[o + 1], calm ? 0.34 + 0.2 * parts[o + 4] : 0.26 + 0.12 * parts[o + 4], parts[o + 6] * dt * 0.06 * fade,
         parts[o + 6] * dt * 0.03 * fade * (1 - smoothstep(0, 1.2, parts[o + 4])), angle)
     }
     elapsed += dt
@@ -264,7 +269,7 @@ export function createWake({ cells = 320, cell = 0.42, trail = 96, interval = 0.
   function relax(h) {
     if (!activeCount) return
     const kf = Math.min(0.24, 0.035 * h / area), kb = Math.min(0.24, 0.09 * h / area)
-    const fd = Math.exp(-h / 24), bd = Math.exp(-h / 3.2), od = fd,thin=1-Math.exp(-h/2.2)
+    const fd = Math.exp(-h / (calm ? 4.5 : 24)), bd = Math.exp(-h / 3.2), od = fd,thin=1-Math.exp(-h/2.2)
     // Expand active blocks by their 4 wrapped cardinal neighbours for F/B diffusion.
     let workCount = 0
     for (let idx = 0; idx < activeCount; idx++) {
@@ -418,7 +423,7 @@ export function createWake({ cells = 320, cell = 0.42, trail = 96, interval = 0.
     return packed
   }
   return {
-    cells: N, cell, trail, interval, life, rings, packed,
+    cells: N, cell, trail, interval, life, calm, rings, packed,
     reset, recenter, deposit, emit, step, heightAt, sample, measure, pack,
     get window() { return { minX: I0 * cell, minZ: J0 * cell, size: N * cell } },
     get version() { return version },

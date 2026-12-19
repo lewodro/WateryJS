@@ -48,7 +48,7 @@ float selfAt(vec2 p) {
 
 // Carry the height and slope from a single evaluation of the wake on
 // each grid vertex. No full-screen walk along the 96 historical samples.
-export function skiffShape({waves,hull,trail,interval,life}) {
+export function skiffShape({waves,hull,trail,interval,life,calm=false}) {
   const source = noiseCode + waves.geometryShader() + localFunctions(hull) + `
 const int TRAIL = ${trail};
 const float TRAIL_DT = ${interval.toFixed(4)};
@@ -90,7 +90,7 @@ vec4 liftGrid(vec3 vertex) {
     float H = 0.062 * smoothstep(0.6, 2.8, U) * (1.0 - 0.35 * smoothstep(4.5, 8.0, U));
     float seg = 0.4 + 0.6 * valueNoise(vec2(smp.z * 0.8, 4.7));
     float amp = H * U * TRAIL_DT * exp(-age / 5.5) / (1.0 + 0.2 * R) * (1.0 - smoothstep(0.75 * TRAIL_LIFE, TRAIL_LIFE, age)) * pow(side, 1.5) * seg;
-    float vis = 1.0 - smoothstep(0.16, 0.42, fp / lam);
+    float vis = 1.0 - smoothstep(${calm?'0.06, 0.17':'0.16, 0.42'}, fp / lam);
     float k = 6.2831853 / lam;
     float e = exp(-(rho * rho) / (wdt * wdt));
     float ph = k * rho + RING_PHASE * smp.z * U;
@@ -104,13 +104,13 @@ vec4 liftGrid(vec3 vertex) {
 
   float attached = selfAt(P);
   float heel = smoothstep(1.3,2.4,q.z) * (1.0 - smoothstep(3.0,7.0,q.z));
-  float xoff = abs(q.x) - .73 - .32 * (q.z - 1.9);
-  float shoulder = exp(-7.3*xoff*xoff);
+  float xoff = abs(q.x) - ${calm?'.80 - .37':'.73 - .32'} * (q.z - 1.9);
+  float shoulder = exp(-${calm?'4.3':'7.3'}*xoff*xoff);
   float centre = exp(-1.4*q.x*q.x);
   float motor = smoothstep(1.3,5.4,uBoat.x) * heel;
   float rumble = valueNoise(P*3.4+vec2(.21,-1.23)*t);
-  lift = lift + motor*(.081*shoulder-.034*centre+.052*(rumble-.5)*(centre+shoulder));
-  float dhdx = -.081*14.6*xoff*shoulder*sign(q.x)+.034*2.8*q.x*centre;
+  lift = lift + motor*(.081*shoulder-.034*centre+${calm?'.026':'.052'}*(rumble-.5)*(centre+shoulder));
+  float dhdx = -.081*${calm?'8.6':'14.6'}*xoff*shoulder*sign(q.x)+.034*2.8*q.x*centre;
   ringG = ringG + motor*dhdx*vec2(uBoatA.x,uBoatA.z);
   return vec4(level+lift+attached,ringG.x,ringG.y,broken);
 }
@@ -118,7 +118,31 @@ vec4 liftGrid(vec3 vertex) {
   return { uniforms: ['uCamPos','uGrid','uBoatA','uBoatB','uBoatC','uBoat'], textures: {tTrail:'fetch'}, entry:'liftGrid', source }
 }
 
-export function waterSource({waves,hull}) {
+// Broad connected foam. Smooth noise gives the shapes and the grain, drawn
+// out along the wake, only tears their edges. The threshold rises as the mass
+// drains, so a band opens, thins and goes instead of crumbling into specks.
+const calmFoam = `
+    vec2 od = vec2(fm.z,fm.w) * 2.0 - 1.0;
+    float ang = .5 * atan2(od.y,od.x);
+    vec2 dir = vec2(cos(ang),sin(ang)) * .085;
+    float tearMip = max(1.0, log2(max(.01,150.0*fp)));
+    vec2 uv1 = (P + .12*ripple) * .62 + vec2(t*.014, t*.018);
+    vec4 b = texLod(tGrain,uv1,tearMip);
+    vec2 uvA = uv1+dir;
+    vec2 uvB = uv1-dir;
+    float tear = .4*b.z+.3*(texLod(tGrain,uvA,tearMip).z+texLod(tGrain,uvB,tearMip).z);
+    vec2 fold = P + .4*drift;
+    float shape = .42*valueNoise(fold*1.25+vec2(t*.11,-t*.07))+.2*valueNoise(fold*3.1-vec2(t*.13,t*.1))+.38*tear+.12*(b.z-.5);
+    float mixture = .52*mass;
+    float body = mixture + (shape-.5)*1.8 - .23;
+    float border = .15+min(.3,fp*2.7);
+    cover = smoothstep(.05,.4,mixture)*smoothstep(-border,border,body)*.84;
+    tone = .44+.36*smoothstep(-.05,.55,body)+.42*(b.z-.5);
+    bub = clamp(air*.8*(.5+.8*shape)+mass*.16,.0,.9);
+    grad = grad + (vec2(b.x,b.y)-.5)*(.16*air+.09*mass);
+    variance = variance + .013*air+.005*cover;
+`
+export function waterSource({waves,hull,calm=false}) {
   return noiseCode + waves.shader() + localFunctions(hull) + `
 vec3 skyColour(vec3 d) {
   float h = max(d.y, 0.0);
@@ -161,7 +185,9 @@ vec4 shadeWater(vec3 world, vec3 wakeData) {
 
   // Wind waves (filtered by footprint) and their unresolved variance.
   float gain = waveGain(P, t);
-  vec4 wv = waveField(P, t, fp, gain);
+${calm?`  // Waves below a hand's breadth cross into a plaid on the sun path. Filter
+  // them early; their slope still widens the lobe as unresolved variance.
+  vec4 wv = waveField(P, t, fp*1.3+.08, gain);`:'  vec4 wv = waveField(P, t, fp, gain);'}
   float variance = wv.w;
   vec2 grad = vec2(wv.x, wv.y);
 
@@ -208,17 +234,24 @@ vec4 shadeWater(vec3 world, vec3 wakeData) {
   float beside = abs(q.x) - nearEdge;
   float rail = (1.0-smoothstep(.0,.24 + .33*speed,abs(beside))) * smoothstep(-1.68,-.58,q.z)*(1.0-smoothstep(1.8,2.25,q.z));
   float sternDist = max(0.0,q.z-1.6);
-  float jet = 1.0-smoothstep(.02,.24+.083*sternDist,abs(abs(q.x)-.65-.271*sternDist));
+  float jet = 1.0-smoothstep(.02,${calm?'.31+.11':'.24+.083'}*sternDist,abs(abs(q.x)-.65-${calm?'.31':'.271'}*sternDist));
   float young = jet*smoothstep(1.38,2.5,q.z)*(1.0-smoothstep(2.6,6.6,q.z));
   float attached = (rail * .68 + young*1.07) * speed * uBoat.w;
   float crush = smoothstep(.19,.74,wakeData.z)*smoothstep(.043,.212,length(ringG));
   mass = mass + attached * (.35+.47*swellTex.z)+.18*crush;
   air = clamp(air + attached * .36, 0.0,1.0);
-  float cover = 0.0;
+${calm?`  // One short pale tongue of motor water, breathing in length.
+  float reach = 1.9 + 1.1*valueNoise(vec2(t*1.4,6.3));
+  float along = (q.z-1.75)/reach;
+  float lick = (1.0-smoothstep(.1,.24+.22*along,abs(q.x+.16*(eddyTex.z-.5))))*smoothstep(-.02,.1,along)*(1.0-smoothstep(.3,1.0,along));
+  lick = lick*speed*uBoat.w;
+  air = clamp(air+.95*lick,0.0,1.0);
+  mass = mass+.75*lick*lick;
+`:''}  float cover = 0.0;
   float bub = 0.0;
   float tone = 1.0;
   if (mass > .001 || air > .001) {
-    vec2 od = vec2(fm.z,fm.w) * 2.0 - 1.0;
+${calm?calmFoam:`    vec2 od = vec2(fm.z,fm.w) * 2.0 - 1.0;
     float ang = .5 * atan2(od.y,od.x);
     vec2 dir = vec2(cos(ang),sin(ang));
     vec2 uv0 = (P + .095*ripple) * .427 + vec2(t*.012, t*.019);
@@ -244,7 +277,7 @@ vec4 shadeWater(vec3 world, vec3 wakeData) {
     bub = clamp((air*.79+mass*.144)*(.35+fibre*.91+.30*eddyTex.z),.0,.97);
     grad = grad + (vec2(b.x,c.y)-.5)*(.37*air+.125*mass);
     variance = variance + .013*air+.005*cover;
-  }
+`}  }
   vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
 
   // Reflection and the sun.
@@ -262,13 +295,19 @@ vec4 shadeWater(vec3 world, vec3 wakeData) {
   vec3 Hh = normalize(L + V);
   float NdH = max(dot(N, Hh), 0.0);
   float NdL = max(dot(N, L), 0.0);
-  float a2 = .00062 + .68 * variance;
+${calm?`  // A wider, quieter sun path: the finest ripples spread the lobe instead of
+  // sparkling one by one.
+  vec2 broad = grad - .65 * capillary * (.54 + .47 * gain);
+  N = normalize(vec3(-broad.x,1.0,-broad.y));
+  NdH = max(dot(N,Hh),0.0);
+  NdL = max(dot(N,L),0.0);
+`:''}  float a2 = ${calm?'.0018 + .46':'.00062 + .68'} * variance;
   float dd = NdH * NdH * (a2 - 1.0) + 1.0;
   float D = a2 / (3.14159 * dd * dd);
   float fs = 0.02 + 0.98 * pow(1.0 - max(dot(Hh, V), 0.0), 5.0);
   float kk = 0.5 * sqrt(a2);
   float G = NdL / (NdL * (1.0 - kk) + kk) * (NdV / (NdV * (1.0 - kk) + kk));
-  float spec = min(D * fs * G / (4.0 * NdV), 14.0);
+  float spec = ${calm?'D * fs * G / (4.0 * NdV)':'min(D * fs * G / (4.0 * NdV), 14.0)'};${calm?'\n  spec = .42 * spec / (1.0 + .5 * spec);':''}
 
   // Refraction: bed colour, its depth and the path inside the water.
   float d0 = texDepth(tDepth, coord);

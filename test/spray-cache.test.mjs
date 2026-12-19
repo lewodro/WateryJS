@@ -72,3 +72,30 @@ test('tracks without opt-in are called every update',()=>{
   run(spray,1)
   assert.equal(s.calls,2*one)
 })
+
+test('families share launches, pause between bursts and survive a seek, cached or not',()=>{
+  const a={calls:0},b={calls:0},o={emitters,budget:64,families:true,seed:7}
+  const cached=createWaterSpray({...o,track:makeTrack(true,a)})
+  const plain=createWaterSpray({...o,track:makeTrack(false,b)})
+  const counts=[]
+  for(let i=0;i<90;i++){
+    const frame=run(cached,2+i/30)
+    close(frame,run(plain,2+i/30))
+    counts.push(frame.n)
+  }
+  assert.ok(Math.min(...counts)<.4*Math.max(...counts)&&Math.max(...counts)<=64,'bursts and rests '+counts)
+  const there=run(cached,2.4)
+  run(cached,9.1)
+  close(run(cached,2.4),there)
+  // One launch query per family and burst, at least six drops each.
+  assert.ok(a.calls<b.calls&&a.calls<64)
+  cached.impact(0,0,0,20,1)
+  const hit=run(cached,20.1)
+  assert.ok(hit.n>0&&hit.m.every(Number.isFinite))
+  const soft=createWaterSpray({...o,blend:true})
+  assert.ok(run(soft,2.4).n>0&&soft.object.material.transparent)
+  const alpha=soft.object.geometry.getAttribute('color').array.filter((v,i)=>i%4===3)
+  assert.ok(alpha.every(v=>v>=0&&v<=1))
+  assert.throws(()=>createWaterSpray({pause:-1}),RangeError)
+  for(const s of [cached,plain,soft])s.dispose()
+})
