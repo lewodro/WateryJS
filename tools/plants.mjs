@@ -1,5 +1,5 @@
 // Optional asset rebuild with Node 24 and a local checkout of WeedsJS
-// 402008b3 for the banks, or one with getLagoonPlan for --lagoon / --reef.
+// 402008b3 for the banks, getLagoonPlan for --lagoon and the reef forms below for --reef.
 // No renderer or npm dependency on the vegetation system at runtime.
 import { registerHooks } from 'node:module'
 import { pathToFileURL } from 'node:url'
@@ -7,6 +7,7 @@ import { resolve } from 'node:path'
 import { writeFile, copyFile } from 'node:fs/promises'
 import { species } from '../demo/plants.js'
 import { createSite } from '../demo/lagoon/site.js'
+import { reefForms } from '../demo/lagoon/bed.js'
 const root=resolve(process.argv[2])
 const three=import.meta.resolve('three')
 registerHooks({resolve(id,ctx,next) {
@@ -28,6 +29,7 @@ function pack(name,lod,options) {
   console.log(name,count,index.length/3)
   for(const a of [new Uint32Array([count,index.length]),p,n,c,new Uint16Array(index)])
     chunks.push(Buffer.from(a.buffer))
+  return a.uv
 }
 const reef=process.argv.includes('--reef')
 if(reef||process.argv.includes('--lagoon')){
@@ -45,14 +47,27 @@ if(reef||process.argv.includes('--lagoon')){
     flowAt:(x,z)=>.4+.22*Math.sin(x*1.21+z*.63),
     densityAt:(x,z)=>Math.min(1,7-Math.max(Math.abs(x),Math.abs(z+4)))
   })
+  if(reef&&(!plantCatalog.antlerAlga||!plantCatalog.cushionSponge)){
+    throw Error('The reef requires a WeedsJS checkout with antlerAlga and cushionSponge')
+  }
   const beds=Object.entries(plan.roots)
-  chunks.push(Buffer.from([1,beds.length]))
-  for(const [name,roots] of beds){
+  chunks.push(Buffer.from([reef?2:1,beds.length]))
+  for(const [kind,roots] of beds){
+    // Retain the colony positions while changing the low red silhouette.
+    const name=reef?({reefRose:'antlerAlga',scrollAlga:'cushionSponge'}[kind]??kind):kind
     const header=Buffer.alloc(10)
     const {height,flex}=plantCatalog[name].profile
     header.writeUInt16LE(roots.length);header.writeFloatLE(height,2);header.writeFloatLE(flex,6)
     chunks.push(header)
-    for(const lod of ['near','mid','stand'])pack(name,lod,{seed:0,maturity:reef?.36:.48})
+    const options={seed:0,maturity:reef?.36:.48}
+    pack(name,'near',options)
+    pack(name,'mid',options)
+    const uv=pack(name,'stand',options)
+    if(reef){
+      const form=Math.max(0,reefForms.indexOf(name))
+      chunks.push(Buffer.from([form,0]))
+      if(form)chunks.push(Buffer.from(Uint8Array.from(uv,v=>Math.round(v*255))))
+    }
     const data=Buffer.alloc(8*roots.length)
     let offset=0
     for(const {x,z,scale,yaw,vigor,exposure} of roots){

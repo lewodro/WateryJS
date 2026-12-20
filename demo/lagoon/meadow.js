@@ -94,7 +94,8 @@ export function createMeadow(packed,site,floor,material,sand,{bare=floor.materia
   // Additional footprints are CPU-only until the user changes beds.
   const floorColor=floor.geometry.attributes.color??new BufferAttribute(new Uint8Array(rgb.length),3,true)
   let count=0
-  for(const {capacity,height,flex,levels,roots} of readBeds(packed,InstancedBufferGeometry)){
+  const depthAt=(x,z)=>-site.height(x,z)
+  for(const {capacity,height,flex,levels,roots} of readBeds(packed,InstancedBufferGeometry,{depthAt})){
     const pages=levels.map(geometry=>{
       const batch=page(geometry,material,capacity,height)
       batch.mesh.name=geometry.name
@@ -103,8 +104,8 @@ export function createMeadow(packed,site,floor,material,sand,{bare=floor.materia
     })
     const rows=new Float32Array(capacity*8)
     let size=0
-    roots((x,z,base,angle,vigor,exposure)=>{
-      const y=site.height(x,z)
+    roots((x,z,base,angle,vigor,exposure,depth)=>{
+      const y=-depth
       // The seaward lip of the shoal is scoured bare. Take one extra
       // depth sample here, at planting time, to taper the reef into it.
       const shelter=reef?Math.max(0,Math.min(1,(site.height(x+.53,z-.24)-y+.23)/.33)):1

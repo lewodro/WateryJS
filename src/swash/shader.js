@@ -451,6 +451,11 @@ vec3 swShade(vec2 uv){
     float drop=max(.0004,waterDepth);
     vec3 B=P+T*(drop/max(.22,-T.y));
     vec2 ub=swProject(B);
+    // Fade the shift at the screen boundary so refraction cannot cut
+    // foreground silhouettes in two as the projected bed leaves the view.
+    vec2 shift=ub-uv;
+    vec2 margin=min(uv,vec2(1.)-uv);
+    ub=uv+shift*smoothstep(vec2(0.),abs(shift)*2.+vec2(.002),margin);
     float db=read_swDepth(ub);
     float ok=step(swViewZ(P)-.005,swLinear(db))*step(.001,ub.x)*step(ub.x,.999)*step(.001,ub.y)*step(ub.y,.999);
     vec2 us=mix(uv,ub,ok);

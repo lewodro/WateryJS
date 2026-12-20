@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { BufferAttribute, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry } from 'three'
+import { BufferAttribute, BufferGeometry, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry } from 'three'
 import { createShallows } from '../demo/swash/reef.js'
+import { readBeds } from '../demo/lagoon/bed.js'
 import { createBeach, stoneTop } from '../src/swash/beach.js'
 import { createWaveTrain, createOffshore, boreShape } from '../src/swash/waves.js'
 import { createSwash, createSwashSimulation, connectedFilm } from '../src/swash/solver.js'
@@ -18,6 +19,33 @@ const frames = [0, 1.1, 2.4, 3.4, 4.6, 6.1]
 const beach = createBeach({ seed })
 const train = () => createWaveTrain({ seed, anchor: 6.0, depth: .4 })
 
+test('the reef trades cushions for taller algae without duplicating sites as water deepens', async () => {
+  const bytes = await readFile(new URL('../demo/land/reef.bin', import.meta.url))
+  const packed = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length)
+  function census(depth, standsOnly) {
+    let calls = 0, cushions = 0
+    const sites = new Set()
+    const beds = readBeds(packed, BufferGeometry, { standsOnly, depthAt: () => { calls++; return depth } })
+    for (const { form, levels, capacity, roots } of beds) {
+      assert.equal(levels.length, standsOnly ? 1 : 3)
+      if (!standsOnly) for (const g of levels) assert.ok(!g.hasAttribute('uv'))
+      if (form === 'cushionSponge') cushions += capacity
+      const start = sites.size
+      roots((x, z) => sites.add(x + '/' + z))
+      assert.equal(sites.size - start, capacity)
+      for (const g of levels) g.dispose()
+    }
+    assert.equal(calls, sites.size)
+    return { sites, cushions }
+  }
+  const shelf = census(.32, true), slope = census(.69, false), deep = census(2.1, false)
+  assert.deepEqual(shelf.sites, slope.sites)
+  assert.deepEqual(deep.sites, slope.sites)
+  assert.ok(shelf.cushions > .75 * shelf.sites.size)
+  assert.ok(shelf.cushions > slope.cushions && slope.cushions > deep.cushions)
+  assert.ok(deep.cushions < .15 * deep.sites.size)
+})
+
 test('the shallow reef keeps a submerged silhouette and restores the original cove', async () => {
   const bytes = await readFile(new URL('../demo/land/reef.bin', import.meta.url))
   const packed = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length)
@@ -32,8 +60,25 @@ test('the shallow reef keeps a submerged silhouette and restores the original co
   assert.equal(reef.group.visible, false)
   assert.equal(floor.material, bare)
   assert.equal(colors.array, sand)
-  assert.equal(reef.stats.draws, 6)
-  assert.ok(reef.stats.count > 950 && reef.stats.triangles < 65000)
+  assert.equal(reef.stats.draws, 3)
+  assert.ok(reef.stats.count > 950 && reef.stats.triangles < 40000)
+  const cushions = reef.group.children.find(mesh => mesh.material.map && !mesh.material.alphaTest)
+  assert.ok(cushions.count > .75 * reef.stats.count)
+  const skin = cushions.material.map
+  assert.ok(skin.generateMipmaps && skin.image.data.byteLength <= 96 * 96 * 4)
+  const forked = reef.group.children.filter(mesh => mesh.material.alphaTest)
+  assert.equal(forked.length, 2)
+  const tips = forked[0].material.map
+  assert.ok(tips.generateMipmaps)
+  assert.ok(tips.image.data.byteLength <= 64 * 64 * 4)
+  for (const { material, geometry } of forked) {
+    assert.equal(material.map, tips)
+    assert.ok(material.alphaTest > 0 && !material.transparent)
+    const { uv, position } = geometry.attributes
+    assert.equal(uv.count, position.count)
+    assert.ok(uv.array.every(v => v >= 0 && v <= 1))
+    assert.ok(uv.array.includes(1))
+  }
   const matrix = new Matrix4()
   for (const mesh of reef.group.children) {
     assert.ok(mesh.name.endsWith('Stand'))
@@ -60,9 +105,14 @@ test('the shallow reef keeps a submerged silhouette and restores the original co
   reef.show(true)
   let disposed = 0
   map.addEventListener('dispose', () => disposed++)
+  let tipsDisposed = 0, skinDisposed = 0
+  skin.addEventListener('dispose', () => skinDisposed++)
+  tips.addEventListener('dispose', () => tipsDisposed++)
   reef.dispose()
   reef.dispose()
   assert.equal(disposed, 1)
+  assert.equal(tipsDisposed, 1)
+  assert.equal(skinDisposed, 1)
   assert.equal(reef.group.children.length, 0)
   assert.equal(colors.array, sand)
   assert.equal(floor.material, bare)

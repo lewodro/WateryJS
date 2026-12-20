@@ -108,7 +108,8 @@ try {
   await page.waitForFunction(() => !!study.lab.reef, null, { timeout: 60000 })
   const low = await page.evaluate(() => {
     renderAt(0)
-    return study.lab.reef.group.visible && study.lab.reef.stats.draws === 6
+    return study.lab.reef.group.visible && study.lab.reef.stats.draws === 3 &&
+      study.lab.reef.stats.triangles < 40000
   })
   assert.ok(low)
   const coast = await snapshot()
