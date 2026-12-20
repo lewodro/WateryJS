@@ -21,6 +21,31 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
   const rig = createRig({ height: site.height, stones: site.shadows })
   let last = -Infinity, clock = null
 
+  // The other views have no vegetation payload. Reuse the same sand and
+  // stone receivers when switching cameras, including the meter sample.
+  const abort = new AbortController()
+  const beds=new Map()
+  let foliage, shaded, active=null, disposed=false
+  const layout=view=>view==='meadow'?'meadow':view==='coral'||view==='glide'?'reef':null
+  function loadBed(name) {
+    const entry={}
+    beds.set(name,entry)
+    entry.ready=import('./meadow.js').then(async ({meadowPack,createMeadow})=>{
+      const packed=await meadowPack(abort.signal,name==='reef')
+      if(disposed)return
+      foliage??=water.groundMaterial('foliage')
+      shaded??=water.groundMaterial('sand',{vertexColors:true})
+      entry.bed=createMeadow(packed,site,meshes[0],foliage,shaded,{bare:sand,reef:name==='reef'})
+      scene.add(entry.bed.group)
+    }).catch(error=>{entry.error=error}).finally(()=>{if(!disposed)invalidate()})
+    return entry
+  }
+  const startup=layout(params.get('view'))
+  if(startup){
+    const entry=loadBed(startup)
+    await entry.ready
+    if(entry.error){dispose();throw entry.error}
+  }
   function draw(t, dt, view) {
     if (!Number.isFinite(t)) throw new RangeError('Expected finite seconds')
     if (!Object.hasOwn(lagoonViews, view)) view = 'reef'
@@ -29,6 +54,16 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
     const now = performance.now(), wall = clock === null ? 0 : (now - clock) / 1000
     clock = now
     const moving = rig.apply(camera, view, t, dt, inputs, wall)
+    const name=layout(view)
+    const selection=name?(beds.get(name)??loadBed(name)):null
+    if(selection?.error)throw selection.error
+    const next=selection?.bed??null
+    if(next!==active){
+      active?.update(camera,false)
+      active=next
+      water.setCanopy(active?.cover??null)
+    }
+    active?.update(camera,true)
     water.render(scene, camera, t)
     last = t
     if (moving && !fixed) invalidate()
@@ -43,6 +78,11 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
     last = -Infinity
   }
   function dispose() {
+    if (disposed) return
+    disposed = true
+    abort.abort()
+    for(const entry of beds.values())entry.bed?.dispose()
+    beds.clear()
     for (const mesh of meshes) {
       scene.remove(mesh)
       mesh.geometry.dispose()
@@ -53,6 +93,8 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
     water, draw, proof, reset, dispose,
     resize() { invalidate() },
     hint: 'WASD to swim · E / Q to rise or dive · Drag to look',
-    receiver, site, rig
+    receiver, site, rig,
+    get meadow() { return beds.get('meadow')?.bed },
+    get reef() { return beds.get('reef')?.bed }
   }
 }

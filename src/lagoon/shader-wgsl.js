@@ -11,8 +11,8 @@ const globals = [...lagoonInputs.map(k => 'var<private> ' + k + ':vec4f;'), 'var
 const tex = k => k + ':texture_2d<f32>,' + k + 'S:sampler'
 const FT = ['lgCaustic', 'lgSwell'].map(tex).join(',')
 const FA = 'lgCaustic,lgCausticS,lgSwell,lgSwellS'
-const CT = FT + ',' + ['lgOpaque', 'lgRipple', 'lgBedMap'].map(tex).join(',')
-const CA = FA + ',lgOpaque,lgOpaqueS,lgRipple,lgRippleS,lgBedMap,lgBedMapS'
+const CT = FT + ',' + ['lgOpaque', 'lgRipple', 'lgBedMap', 'lgCover'].map(tex).join(',')
+const CA = FA + ',lgOpaque,lgOpaqueS,lgRipple,lgRippleS,lgBedMap,lgBedMapS,lgCover,lgCoverS'
 
 const library = /* wgsl */`
 const LG_PI:f32=3.14159265;
@@ -135,18 +135,22 @@ fn lgAirLit(n:vec3f,shade:f32,ao:f32)->vec3f{
 `
 
 const ground = /* wgsl */`
-fn lgGround(${FT},p:vec3f,geo:vec3f,dpx:vec3f,dpy:vec3f)->vec4f{
+fn lgGround(${FT},p:vec3f,geo:vec3f,tint:vec3f,dpx:vec3f,dpy:vec3f)->vec4f{
   var n=normalize(geo);
   let fp=max(length(dpx),length(dpy));
   let depth=lgLevel.x-p.y;
-  let stone=lgKind.x>0.5;
+  let leaf=lgKind.x>1.5;
+  let stone=lgKind.x>0.5&&!leaf;
   var albedo:vec3f;
-  if(stone){
+  if(leaf){
+    n=normalize(n*sign(dot(n,lgSunW.xyz))+0.29*lgSunW.xyz);
+    albedo=tint;
+  }else if(stone){
     albedo=lgStoneColour(p,fp);
     let b=lgNoiseD(p.xz*23.0+p.y*11.0);
     n=normalize(n+vec3f(b.y,0.0,b.z)*0.05*(1.0-smoothstep(0.003,0.012,fp)));
   }else{
-    albedo=lgSandColour(p,fp);
+    albedo=lgSandColour(p,fp)*tint;
     let g=lgSandSlope(p.xz,fp)*clamp(n.y*2.0-1.0,0.0,1.0);
     n=normalize(n-vec3f(g.x,0.0,g.y));
     let above=p.y-lgLevel.x;
@@ -157,12 +161,21 @@ fn lgGround(${FT},p:vec3f,geo:vec3f,dpx:vec3f,dpy:vec3f)->vec4f{
   var shade=1.0;var ao=1.0;
   if(!stone){
     shade=lgShadow(p,l);
-    for(var i=0;i<${stoneSlots};i=i+1){ao=ao*lgSphereOcclusion(p,n,lgStones[i]);}
+    if(!leaf){for(var i=0;i<${stoneSlots};i=i+1){ao=ao*lgSphereOcclusion(p,n,lgStones[i]);}}
   }
   var radiance:vec3f;
   if(depth>0.0){
     let focus=lgFocus(${FA},p,depth,dpx.xz/lgTiles.x,dpy.xz/lgTiles.x);
     radiance=albedo*lgUnder(n,depth,focus,shade,ao);
+    if(leaf){
+      let v=normalize(lgEye.xyz-p);
+      let rim=1.0-abs(dot(normalize(geo),v));
+      let sheen=rim*rim*(0.17+0.13*min(1.7,focus));
+      var lobe=clamp(dot(n,normalize(v+lgSunW.xyz)),0.0,1.0);
+      lobe*=lobe;lobe*=lobe;lobe*=lobe;
+      let gleam=(sheen+0.31*lobe*lobe)*shade;
+      radiance=radiance*vec3f(1.23,1.04,1.12)+sqrt(max(albedo,vec3f(0.0)))*vec3f(0.39,0.55,0.57)*gleam;
+    }
   }else{radiance=albedo*lgAirLit(n,shade,ao);}
   return vec4f(radiance,1.0/(1.0+length(p-lgEye.xyz)*0.125));
 }
@@ -283,7 +296,14 @@ fn lgBedLight(${CT},b:vec3f,fp:f32)->vec3f{
   let objectHit=abs(solid.x-b.y)<0.012;
   let n=select(lgBedNormal(${CA},b.xz),normalize(vec3f(solid.y,sqrt(max(0.002,1.0-dot(solid.yz,solid.yz))),solid.z)),objectHit);
   let depth=lgLevel.x-b.y;
-  let albedo=select(lgSandColour(b,fp),lgStoneColour(b,fp),objectHit);
+  var albedo=select(lgSandColour(b,fp),lgStoneColour(b,fp),objectHit);
+  if(!objectHit&&lgBedInfo.z>0.0){
+    let uv=(b.xz-lgCoverBox.xy)*lgCoverBox.zw;
+    if(min(min(uv.x,uv.y),min(1.0-uv.x,1.0-uv.y))>0.0){
+      let c=textureSampleLevel(lgCover,lgCoverS,uv,0.0);
+      albedo=albedo*(1.0-c.w)+c.xyz;
+    }
+  }
   let shade=select(lgShadow(b,select(lgSun.xyz,lgSunW.xyz,depth>0.0)),1.0,objectHit);
   if(depth<=0.0){return mix(albedo,lgLandColour(b),smoothstep(0.8,3.5,-depth))*lgAirLit(n,shade,1.0);}
   let g=max(fp,0.002)/lgTiles.x;
@@ -291,13 +311,19 @@ fn lgBedLight(${CT},b:vec3f,fp:f32)->vec3f{
 }
 fn lgBedRadiance(${CT},b:vec3f,fp:f32)->vec3f{
   let s=lgProject(b);
-  let edge=smoothstep(0.0,0.02,min(min(s.x,s.y),min(1.0-s.x,1.0-s.y)));
+  let edge=smoothstep(0.0,select(0.02,0.135,lgBedInfo.z>0.0),min(min(s.x,s.y),min(1.0-s.x,1.0-s.y)));
   var trust=0.0;
   var seen=vec3f(0.0);
   if(s.z>lgEye.w&&edge>0.0){
     let o=lgOpaqueAt(${CA},s.xy);
     let want=length(b-lgEye.xyz);
     trust=edge*(1.0-smoothstep(0.005,0.021,abs(lgDistance(o.w)-want)/(want+0.3)));
+    if(lgBedInfo.z>0.0 && b.y<lgLevel.x){
+      let gap=want-lgDistance(o.w);
+      let lift=gap*max(0.22,abs(b.y-lgEye.y)/max(want,0.001));
+      let keep=1.0-smoothstep(lgBedInfo.z*0.83,lgBedInfo.z,lift);
+      if(gap>0.0){trust=max(trust,edge*keep);}
+    }
     seen=o.xyz;
   }
   if(trust>0.995){return seen;}
@@ -384,6 +410,23 @@ fn lgShade(${CT},uv:vec2f)->vec3f{
   }else if(wet){col=lgWater(o.xyz*has,p0,d,max(dist-port,0.0));}
   else if(has>0.5){col=lgAir(o.xyz,dist);}
   else{col=lgSky(d);}
+  if(wet && lgBedInfo.w>0.0){
+    let extent=min(5.0,max(0.0,select(dist,ts,ts>0.0)-port));
+    let l=lgSunW.xz/lgSunW.y;
+    let start=(p0.xz+l*(lgLevel.x-p0.y))/lgTiles.x;
+    let stepRay=(d.xz-l*d.y)*extent/lgTiles.x;
+    let mean=max(textureSampleLevel(lgCaustic,lgCausticS,vec2f(0.5),16.0).xyz,vec3f(0.01));
+    var glow=0.0;
+    for(var k=0;k<3;k=k+1){
+      let t=(f32(k)+0.5)/3.0;
+      let uv0=start+stepRay*t;
+      let beam=textureSampleLevel(lgCaustic,lgCausticS,vec2f(uv0.x,-uv0.y),4.0+t).xyz/mean;
+      let focus=lgLayerMix(beam,lgLevel.x-p0.y-d.y*t*extent);
+      glow+=min(1.75,max(0.0,focus-0.77));
+    }
+    let scatter=lgAbsorb.w*lgSun.w*lgSunW.w*lgBedInfo.w;
+    col+=vec3f(0.071,0.22,0.262)*scatter*glow*smoothstep(0.35,3.8,extent)*(1.0+d.y);
+  }
   let px=port*pxa;
   let line=1.0-smoothstep(0.4*px,1.9*px,abs(gap));
   let lip=1.0-smoothstep(0.0,1.1*px,abs(gap-2.2*px));
@@ -392,10 +435,10 @@ fn lgShade(${CT},uv:vec2f)->vec3f{
 `
 
 export const groundWGSL = [
-  'fn lagoonGround(world:vec3f,normal:vec3f,' + params + ',' + FT + ')->vec4f{',
+  'fn lagoonGround(world:vec3f,normal:vec3f,tint:vec3f,' + params + ',' + FT + ')->vec4f{',
   'let dpx=dpdx(world);let dpy=dpdy(world);',
   assign,
-  'return lgGround(' + FA + ',world,normal,dpx,dpy);',
+  'return lgGround(' + FA + ',world,normal,tint,dpx,dpy);',
   '}', globals, library, ground
 ].join('\n')
 

@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { BoxGeometry, DataUtils, Mesh, Vector4 } from 'three'
+import { readFile } from 'node:fs/promises'
+import { BoxGeometry, DataUtils, Mesh, Vector4, PerspectiveCamera, MeshBasicMaterial } from 'three'
+import { createMeadow } from '../demo/lagoon/meadow.js'
 import { surveySolids } from '../src/lagoon/receivers.js'
 import { createFFT } from '../src/lagoon/fft.js'
 import { createSea, sampleGrid } from '../src/lagoon/sea.js'
@@ -19,6 +21,92 @@ const sun = sunBelow([-.3, .85, .42])
 const sea = createSea({ seed: 6138 })
 const focus = createCaustics(sea, sun)
 const site = createSite(6138)
+
+test('the meadow follows the live bed and keeps its draws off the idle path',async()=>{
+  const bytes=await readFile(new URL('../demo/land/lagoon.bin',import.meta.url))
+  const packed=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length)
+  assert.ok(packed.byteLength<150*1024)
+  const camera=new PerspectiveCamera(55,16/9,.035,500)
+  const bare=new MeshBasicMaterial(),shade=new MeshBasicMaterial()
+  const [floor,...stones]=site.meshes(bare,bare)
+  const plant=new MeshBasicMaterial()
+  const meadow=createMeadow(packed,site,floor,plant,shade)
+  assert.equal(meadow.group.visible,false)
+  assert.equal(meadow.group.children.length,6*3)
+  assert.ok(meadow.stats.count>1900)
+  assert.ok(meadow.cover.map.image.data.some(x=>x>90))
+  assert.ok(floor.geometry.attributes.color.array.some(x=>x<180))
+  const rig=createRig({height:site.height,stones:site.shadows})
+  rig.apply(camera,'meadow',0,0,{})
+  meadow.update(camera,true)
+  const {draws,triangles}=meadow.stats
+  assert.ok(draws<=18&&draws>=6&&triangles>30000&&triangles<240000)
+  const versions=()=>meadow.group.children.map(o=>o.geometry.attributes.lagoonRoot.data.version)
+  const before=versions()
+  const keys=new Map()
+  for(const mesh of meadow.group.children){
+    const g=mesh.geometry, r=g.attributes.lagoonRoot, h=g.attributes.lagoonHabit
+    assert.ok(g.attributes.position.array.every(Number.isFinite))
+    assert.ok(g.index.array.every(i=>i<g.attributes.position.count))
+    for(let i=0;i<g.instanceCount;i++){
+      const x=r.getX(i),z=r.getZ(i),scale=r.getW(i)
+      assert.ok(Math.abs(site.height(x,z)-.013*scale-r.getY(i))<1e-5)
+      assert.ok(Math.abs(Math.hypot(h.getX(i),h.getY(i))-1)<1e-5)
+      assert.ok(!site.stones.some(s=>Math.hypot(s.x-x,s.z-z)<Math.max(s.size[0],s.size[2])))
+      const key=x+'/'+z, span=g.attributes.lagoonRange
+      const previous=keys.get(key)
+      // A boundary draws two adjoining tiers at the same planted root.
+      if(previous){
+        assert.equal(previous[0],span.getX(i))
+        assert.equal(previous[1],span.getY(i))
+        assert.equal(previous.length,2)
+      }
+      keys.set(key,previous?[0]:[span.getZ(i),span.getW(i)])
+    }
+  }
+  assert.equal(floor.material,shade)
+  meadow.update(camera,true)
+  assert.deepEqual(versions(),before)
+  meadow.update(camera,false)
+  assert.equal(floor.material,bare)
+  assert.equal(meadow.group.visible,false)
+  camera.position.z-=1.5
+  meadow.update(camera,true)
+  assert.notDeepEqual(versions(),before)
+  // A second bed can finish loading while the first one is visible.
+  const footprints=floor.geometry.attributes.color
+  const old=footprints.array.slice()
+  const pack=await readFile(new URL('../demo/land/reef.bin',import.meta.url))
+  const garden=createMeadow(pack.buffer.slice(pack.byteOffset,pack.byteOffset+pack.length),
+    site,floor,plant,shade,{bare,reef:true})
+  assert.equal(floor.geometry.attributes.color,footprints)
+  assert.deepEqual(footprints.array,old)
+  assert.ok(garden.stats.count>1900)
+  meadow.update(camera,false)
+  for(const [view,t] of [['coral',0],['glide',0],['glide',6.5],['glide',13]]){
+    rig.apply(camera,view,t,0,{})
+    garden.update(camera,true)
+    assert.ok(garden.stats.draws>0&&garden.stats.draws<=18)
+    assert.ok(garden.stats.triangles>40000&&garden.stats.triangles<280000)
+    assert.equal(floor.material,shade)
+  }
+  assert.notDeepEqual(footprints.array,old)
+  garden.update(camera,false)
+  assert.equal(floor.material,bare)
+  meadow.update(camera,true)
+  garden.dispose()
+  assert.equal(floor.material,shade)
+  assert.deepEqual(footprints.array,old)
+  let released=0
+  for(const m of meadow.group.children)m.geometry.addEventListener('dispose',()=>released++)
+  meadow.cover.map.addEventListener('dispose',()=>released++)
+  meadow.dispose()
+  assert.equal(released,19)
+  assert.equal(floor.material,bare)
+  assert.equal(meadow.group.children.length,0)
+  for(const stone of stones)stone.geometry.dispose()
+  floor.geometry.dispose();bare.dispose();shade.dispose();plant.dispose()
+})
 
 test('the FFT synthesises single modes exactly', () => {
   const n = 16, fft = createFFT(n), re = new Float64Array(n * n), im = new Float64Array(n * n)
@@ -216,7 +304,14 @@ test('cross view dives air → water → air without jumps; up view looks into t
   // Portrait keeps a usable horizontal field of view.
   const portrait = basePose('reef', 0, 9 / 16), h = 2 * Math.atan(Math.tan(portrait.fov * Math.PI / 360) * 9 / 16) * 180 / Math.PI
   assert.ok(portrait.fov > 60 && h >= 55, 'portrait fov ' + portrait.fov)
-  assert.deepEqual(Object.keys(lagoonViews), ['reef', 'cross', 'up'])
+  assert.deepEqual(basePose('glide', 26), basePose('glide', 0))
+  assert.ok(basePose('glide', 0).y > 2 && basePose('glide', 13).y < -1)
+  for (let t = 0; t < 26; t += 1/30) {
+    const p = basePose('glide', t)
+    assert.ok(p.y > site.height(p.x, p.z) + .4)
+    if (Math.abs(p.y) < .02) assert.ok(Math.abs(basePose('glide',t+1/30).y-p.y) < .01)
+  }
+  assert.deepEqual(Object.keys(lagoonViews), ['reef', 'cross', 'up', 'meadow', 'coral', 'glide'])
 })
 
 test('inputs: absolute height, E/Q with decaying velocity, pointer angles and zoom', () => {

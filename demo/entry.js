@@ -1,4 +1,5 @@
 import { dock, inland } from './dock.js'
+import { lagoonViews } from './lagoon/rig.js'
 
 const params = new URLSearchParams(location.search)
 const request = params.get('study')
@@ -11,8 +12,8 @@ const scenes = {
   pack: {label:'Pack ice',views:{edge:'Ice edge',leads:'Leads',below:'Under the pack'},load:()=>import('./pack/study.js')},
   skiff: {label:'Skiff',views:{chase:'Chase',high:'Bank',top:'Overhead',stern:'Stern'},load:()=>import('./skiff/study.js')},
   offshore: {label:'Workboat',views:{beam:'Broadside',bow:'Bow wave',ahead:'Head-on',water:'Waterline'},load:()=>import('./offshore/study.js')},
-  swash: {label:'Beach',views:{cove:'Cove',macro:'Foam edge',profile:'Shallows'},load:()=>import('./swash/study.js')},
-  lagoon: {label:'Lagoon',views:{reef:'Sandbar',cross:'Dive',up:'Look up'},load:()=>import('./lagoon/study.js')},
+  swash: {label:'Beach',views:{cove:'Cove',macro:'Foam edge',profile:'Shallows',reef:'Reef lagoon'},load:()=>import('./swash/study.js')},
+  lagoon: {label:'Lagoon',views:lagoonViews,load:()=>import('./lagoon/study.js')},
   mangrove: {label:'Mangroves',views:{edge:'Root belt',roots:'Between roots',above:'From above'},load:()=>import('./mangrove/study.js')}
 }
 if (Object.hasOwn(scenes,request)) {

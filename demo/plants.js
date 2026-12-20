@@ -1,5 +1,6 @@
-import { BufferAttribute,BufferGeometry,Color,DoubleSide,InstancedMesh,MeshStandardMaterial,Object3D } from 'three'
+import { BufferGeometry,Color,DoubleSide,InstancedMesh,MeshStandardMaterial,Object3D } from 'three'
 import { random,turn } from './seed.js'
+import { readPlant } from './plant-data.js'
 export const species = {whiteWaterLily:2,waterCrowfoot:1,yellowIris:1,woodFern:1,butterbur:1,sedge:1}
 
 // Six instancing prototypes baked from WeedsJS. The scene owns all GPU
@@ -12,20 +13,16 @@ export async function preparePlants() {
   packed = await response.arrayBuffer()
 }
 function unpack(dusk) {
-  const data = new DataView(packed)
   const result = {}
   let offset = 0
   for(const name of Object.keys(species)) {
-    const n=data.getUint32(offset,true), count=data.getUint32(offset+4,true)
-    offset+=8
     const g=new BufferGeometry()
-    const position=Float32Array.from(new Int16Array(packed,offset,n*3),v=>v/16000)
-    const normal=Float32Array.from(new Int8Array(packed,offset+6*n,3*n),v=>v/127)
-    const color=Float32Array.from(new Uint8Array(packed,offset+9*n,3*n),v=>(v/255)**2)
+    offset=readPlant(packed,offset,g)
+    const {position:{array:position,count:n},color:{array:color}}=g.attributes
     if(dusk&&(name==='whiteWaterLily'||name==='waterCrowfoot')){
       // The evening key is orange already: keep the leaf green, blush the
       // petals, and let only the free edge of a leaf catch the warm light.
-      const faces=new Uint16Array(packed,offset+12*n,count),edges=new Map()
+      const faces=g.index.array,count=faces.length,edges=new Map()
       const spot=i=>position[3*i]+','+position[3*i+1]+','+position[3*i+2]
       for(let k=0;k<count;k++){
         const a=spot(faces[k]),b=spot(faces[k%3===2?k-2:k+1]),id=a<b?a+'/'+b:b+'/'+a
@@ -44,12 +41,6 @@ function unpack(dusk) {
         if(v>r&&v>b)color.set([r+.4*(v-r),v*.9,b*.7],k)
       }
     }
-    g.setAttribute('position',new BufferAttribute(position,3))
-    g.setAttribute('normal',new BufferAttribute(normal,3))
-    g.setAttribute('color',new BufferAttribute(color,3))
-    offset+=12*n
-    g.setIndex(new BufferAttribute(new Uint16Array(packed,offset,count),1))
-    offset+=count*2
     result[name]=g
   }
   return result

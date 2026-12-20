@@ -15,9 +15,11 @@ const light = {
   hemiSky: [.46, .66, .9], hemiGround: [.46, .39, .29], ambient: .73, turbidity: .42, horizon: [.44, .66, .80], zenith: [.07, .27, .54]
 }
 // Orbit shots: eye and target in metres.
+const noon = { sun: [-.714, .41, .57], intensity: 4.25, turbidity: .25, ripples: 1.05, caustics: 1.36, causticScale: 1.39 }
 const shots = {
   cove: { eye: [-1.97, 1.72, 2.99], target: [.26, .035, .66], drift: .04 },
   macro: { eye: [-.32, 1.65, 2.45], target: [.05, .09, 1.52], drift: .025 },
+  reef: { eye: [1.32, 4.65, -7.08], target: [.17, -.12, -3.48], drift: .055 },
   profile: { eye: [-2.64, .48, 1.73], target: [.25, .085, .9], drift: .02 }
 }
 
@@ -84,8 +86,34 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
     }
   }
 
+  const abort=new AbortController()
+  let reef, loading, failure, disposed=false
+  async function loadReef(){
+    const {meadowPack,createShallows}=await import('./reef.js')
+    const packed=await meadowPack(abort.signal,true)
+    if(disposed)return
+    reef=createShallows(packed,beach,world.ground)
+    scene.add(reef.group)
+  }
+  if(params.get('view')==='reef'){
+    try{await loadReef()}catch(error){dispose();throw error}
+  }
   function draw(t, dt, view) {
     if (!Number.isFinite(t)) throw new RangeError('Expected finite time')
+    if(view==='reef'&&!reef){
+      if(failure)throw failure
+      loading??=loadReef().catch(error=>{failure=error}).finally(()=>{if(!disposed)invalidate()})
+    }
+    const show=view==='reef'
+    if(reef&&reef.group.visible!==show){
+      reef.show(show)
+      const key=show?noon:{...light,ripples:1,caustics:1,causticScale:0}
+      const {sun,intensity,turbidity,ripples,caustics,causticScale}=key
+      world.light.position.fromArray(sun).normalize().multiplyScalar(30).add(world.light.target.position)
+      world.light.intensity=intensity
+      world.light.shadow.needsUpdate=true
+      water.set({sun,intensity,turbidity,ripples,caustics,causticScale})
+    }
     // The solver restarts from its warm state on any backward jump.
     swash.advance(Math.max(0, t))
     last = t
@@ -110,6 +138,10 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
   }
 
   function dispose() {
+    if(disposed)return
+    disposed=true
+    abort.abort()
+    reef?.dispose()
     water.dispose()
     splash?.dispose()
     swash.dispose?.()
@@ -120,6 +152,7 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
     water, draw, proof, dispose, reset,
     resize() { invalidate?.() },
     hint: 'Drag or use arrows to look · Scroll to zoom',
+    get reef() { return reef },
     get time() { return last }
   }
 }

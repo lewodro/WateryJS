@@ -1,5 +1,5 @@
 import {
-  ClampToEdgeWrapping, DataTexture, DataUtils, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, NoBlending,
+  ClampToEdgeWrapping, DataTexture, DataUtils, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, NoBlending, DoubleSide,
   OrthographicCamera, PlaneGeometry, RGBAFormat, RenderTarget, RepeatWrapping, Scene, ShaderMaterial, Color,
   Vector2, Vector4
 } from 'three'
@@ -148,7 +148,7 @@ export async function createLagoon({
   })
   opaque.texture.name = 'Lagoon opaque radiance'
   const maps = { caustic: causticTarget.texture, swell: swellMap, ripple: rippleMap, opaque: opaque.texture, bed: bedMap }
-  const glMaps = { lgCaustic: { value: maps.caustic }, lgSwell: { value: maps.swell }, lgRipple: { value: maps.ripple }, lgOpaque: { value: maps.opaque }, lgBedMap: { value: maps.bed } }
+  const glMaps = { lgCaustic: { value: maps.caustic }, lgSwell: { value: maps.swell }, lgRipple: { value: maps.ripple }, lgOpaque: { value: maps.opaque }, lgBedMap: { value: maps.bed }, lgCover: { value: maps.bed } }
   const materials = []
   const composite = gpu ? native.compositeMaterial(u, maps) : new ShaderMaterial({
     name: 'Lagoon water', uniforms: { ...u, ...glMaps }, vertexShader: compositeVertexGLSL, fragmentShader: compositeFragmentGLSL,
@@ -159,13 +159,34 @@ export async function createLagoon({
   quad.frustumCulled = false
   screen.add(quad)
 
-  function groundMaterial(kind = 'sand') {
-    if (kind !== 'sand' && kind !== 'stone') throw new RangeError('Ground kind is sand or stone')
-    const k = new Vector4(kind === 'stone' ? 1 : 0, 0, 0, 0)
-    const material = gpu ? native.groundMaterial(u, k, maps) : new ShaderMaterial({
+  // Optional premultiplied linear colour of the canopy seen from above.
+  // Only off-screen reflected/refracted receivers need this fallback.
+  // The host owns the texture and may disable it without a shader rebuild.
+  function setCanopy(cover) {
+    alive()
+    if (cover) {
+      const { map, minX, minZ, maxX, maxZ, height } = cover
+      if (!map?.isTexture || ![minX,minZ,maxX,maxZ,height].every(Number.isFinite) ||
+          !(Number.isFinite(cover.shafts ?? 0) && (cover.shafts ?? 0)>=0) ||
+          !(maxX>minX && maxZ>minZ && height>0)) throw new TypeError('Expected a canopy texture, bounds and height')
+      u.lgCoverBox.value.set(minX,minZ,1/(maxX-minX),1/(maxZ-minZ))
+    }
+    u.lgBedInfo.value.z = cover?.height ?? 0
+    u.lgBedInfo.value.w = cover?.shafts ?? 0
+    glMaps.lgCover.value = cover?.map ?? bedMap
+    if (gpu) maps.coverNode.value = glMaps.lgCover.value
+  }
+
+  function groundMaterial(kind = 'sand', { vertexColors = false } = {}) {
+    const leaf = kind === 'foliage'
+    if (kind !== 'sand' && kind !== 'stone' && !leaf) throw new RangeError('Ground kind is sand, stone or foliage')
+    const k = new Vector4(leaf ? 2 : kind === 'stone' ? 1 : 0, 0, 0, 0)
+    const material = gpu ? native.groundMaterial(u, k, maps, leaf || vertexColors) : new ShaderMaterial({
+      vertexColors: leaf || vertexColors, defines: leaf ? { LG_FOLIAGE: 1 } : {},
       name: 'Lagoon ground', uniforms: { ...u, lgKind: { value: k }, lgCaustic: glMaps.lgCaustic, lgSwell: glMaps.lgSwell },
       vertexShader: groundVertexGLSL, fragmentShader: groundFragmentGLSL, blending: NoBlending
     })
+    if (leaf) { material.side = DoubleSide; material.name = 'Lagoon foliage' }
     materials.push(material)
     return material
   }
@@ -273,7 +294,7 @@ export async function createLagoon({
     swellMap.dispose(); rippleMap.dispose(); bedMap.dispose()
   }
   return {
-    groundMaterial, render, update, heightAt, irradiance, setStones, setReceivers, dispose,
+    groundMaterial, render, update, heightAt, irradiance, setStones, setReceivers, setCanopy, dispose,
     sea, caustics: focus, sun: light, level, port, uniforms: u,
     get time() { return time },
     get stats() {

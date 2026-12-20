@@ -1,6 +1,6 @@
 // Camera paths of the R04 study, in metres, seconds and radians. Pure
 // functions of time; pointer, wheel and keys are applied on top.
-export const lagoonViews = Object.freeze({ reef: 'Sandbar', cross: 'Dive', up: 'Look up' })
+export const lagoonViews = Object.freeze({ reef: 'Sandbar', cross: 'Dive', up: 'Look up', meadow: 'Seagrass', coral: 'Reef garden', glide: 'Reef dive' })
 export const crossPeriod = 16
 const TAU = 2 * Math.PI
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
@@ -17,7 +17,25 @@ export function crossHeight(t) {
 
 export function basePose(view, t, aspect = 16 / 9) {
   let pose
-  if (view === 'cross') {
+  if (view === 'meadow') {
+    pose = {
+      x: -.158 + .177 * Math.sin(.154*t), y: -.892 + .042 * Math.sin(.215*t), z: 1.778 + .12 * Math.cos(.167*t),
+      yaw: -.163 + .063 * Math.sin(.127*t), pitch: -.283 + .04 * Math.sin(.22*t), fov: 57, wide: 61
+    }
+  } else if (view === 'coral') {
+    pose = {
+      x: .52+.096*Math.sin(.163*t), y: -1.023+.045*Math.sin(.215*t), z: 1.68+.1*Math.cos(.157*t),
+      yaw: -.239+.062*Math.sin(.143*t), pitch: -.139+.047*Math.sin(.19*t), fov: 55, wide: 64
+    }
+  } else if (view === 'glide') {
+    // Slow to a zero vertical speed at the moving waterline.
+    const a=TAU*wrap(t,26)/26, f=.5-.5*Math.cos(a)
+    const y=3.03*(1-ease(.03,.54,f))-1.08*ease(.54,.91,f)
+    pose = {
+      x: 1.04-.62*f-.13*Math.sin(a), y, z: 1.79-.70*f+.092*Math.sin(a),
+      yaw: -.2-.07*Math.sin(a), pitch: -.91+.74*ease(.03,.94,f), fov: 56, wide: 63
+    }
+  } else if (view === 'cross') {
     const w = TAU * wrap(t, crossPeriod) / crossPeriod, y = crossHeight(t)
     const pitch = y > 0 ? -.072 - .455 * Math.min(1, y / .42) : -.072 - .112 * Math.min(1, -y / .95)
     pose = { x: -.3 + .4 * Math.sin(w), y, z: 1.72 - .62 * (1 - Math.cos(w)), yaw: -.1 + .1 * Math.sin(w), pitch, fov: 54, wide: 64 }

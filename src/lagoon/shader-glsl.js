@@ -144,18 +144,23 @@ vec3 lgAirLit(vec3 n,float shade,float ao){
 `
 
 const ground = /* glsl */`
-vec4 lgGround(vec3 p,vec3 geo,vec3 dpx,vec3 dpy){
+vec4 lgGround(vec3 p,vec3 geo,vec3 tint,vec3 dpx,vec3 dpy){
   vec3 n=normalize(geo);
   float fp=max(length(dpx),length(dpy));
   float depth=lgLevel.x-p.y;
-  bool stone=lgKind.x>.5;
+  bool leaf=lgKind.x>1.5,stone=lgKind.x>.5&&!leaf;
   vec3 albedo;
-  if(stone){
+  if(leaf){
+    // Double-sided tissue transmits part of the backlight. Diffuse
+    // wrap softens thin edges without a transparent pass or sorting.
+    n=normalize(n*sign(dot(n,lgSunW.xyz))+.29*lgSunW.xyz);
+    albedo=tint;
+  }else if(stone){
     albedo=lgStoneColour(p,fp);
     vec3 b=lgNoiseD(p.xz*23.+p.y*11.);
     n=normalize(n+vec3(b.y,0.,b.z)*.05*(1.-smoothstep(.003,.012,fp)));
   }else{
-    albedo=lgSandColour(p,fp);
+    albedo=lgSandColour(p,fp)*tint;
     vec2 g=lgSandSlope(p.xz,fp)*clamp(n.y*2.-1.,0.,1.);
     n=normalize(n-vec3(g.x,0.,g.y));
     float above=p.y-lgLevel.x;
@@ -164,11 +169,21 @@ vec4 lgGround(vec3 p,vec3 geo,vec3 dpx,vec3 dpy){
   }
   vec3 l=depth>0.?lgSunW.xyz:lgSun.xyz;
   float shade=stone?1.:lgShadow(p,l),ao=1.;
-  if(!stone)for(int i=0;i<${stoneSlots};i++)ao*=lgSphereOcclusion(p,n,lgStones[i]);
+  if(!stone&&!leaf)for(int i=0;i<${stoneSlots};i++)ao*=lgSphereOcclusion(p,n,lgStones[i]);
   vec3 radiance;
   if(depth>0.){
     float focus=lgFocus(p,depth,dpx.xz/lgTiles.x,dpy.xz/lgTiles.x);
     radiance=albedo*lgUnder(n,depth,focus,shade,ao);
+    if(leaf){
+      // A waxy edge catches the light on both sides of a ribbon.
+      vec3 v=normalize(lgEye.xyz-p);
+      float rim=1.-abs(dot(normalize(geo),v));
+      float sheen=rim*rim*(.17+.13*min(1.7,focus));
+      float lobe=clamp(dot(n,normalize(v+lgSunW.xyz)),0.,1.);
+      lobe*=lobe;lobe*=lobe;lobe*=lobe;
+      float gleam=(sheen+.31*lobe*lobe)*shade;
+      radiance=radiance*vec3(1.23,1.04,1.12)+sqrt(max(albedo,vec3(0.)))*vec3(.39,.55,.57)*gleam;
+    }
   }else radiance=albedo*lgAirLit(n,shade,ao);
   // Distance code: 1/(1+d/8). Averaging under MSAA stays monotone.
   return vec4(radiance,1./(1.+length(p-lgEye.xyz)*.125));
@@ -291,22 +306,41 @@ vec3 lgBedLight(vec3 b,float fp){
   vec3 n=objectHit?normalize(vec3(solid.y,sqrt(max(.002,1.-dot(solid.yz,solid.yz))),solid.z)):lgBedNormal(b.xz);
   float depth=lgLevel.x-b.y;
   vec3 albedo=objectHit?lgStoneColour(b,fp):lgSandColour(b,fp);
+  if(!objectHit&&lgBedInfo.z>0.){
+    vec2 uv=(b.xz-lgCoverBox.xy)*lgCoverBox.zw;
+    if(min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y))>0.){
+      vec4 c=textureLod(lgCover,uv,0.);
+      albedo=albedo*(1.-c.a)+c.rgb;
+    }
+  }
   float shade=objectHit?1.:lgShadow(b,depth>0.?lgSunW.xyz:lgSun.xyz);
-  if(depth<=0.)return mix(albedo,lgLandColour(b),smoothstep(.8,3.5,-depth))*lgAirLit(n,shade,1.);
-  float g=max(fp,.002)/lgTiles.x;
-  return albedo*lgUnder(n,depth,lgFocus(b,depth,vec2(g,0.),vec2(0.,g)),shade,1.);
+  vec3 radiance=vec3(0.);
+  if(depth<=0.)radiance=mix(albedo,lgLandColour(b),smoothstep(.8,3.5,-depth))*lgAirLit(n,shade,1.);
+  else{
+    float g=max(fp,.002)/lgTiles.x;
+    radiance=albedo*lgUnder(n,depth,lgFocus(b,depth,vec2(g,0.),vec2(0.,g)),shade,1.);
+  }
+  return radiance;
 }
 // Radiance leaving a bed point. Reuse the opaque pass where it saw that
 // very point (screen position and distance agree), else shade it here.
 vec3 lgBedRadiance(vec3 b,float fp){
   vec3 s=lgProject(b);
-  float edge=smoothstep(0.,.02,min(min(s.x,s.y),min(1.-s.x,1.-s.y)));
+  float edge=smoothstep(0.,lgBedInfo.z>0.?.135:.02,min(min(s.x,s.y),min(1.-s.x,1.-s.y)));
   float trust=0.;
   vec3 seen=vec3(0.);
   if(s.z>lgEye.w&&edge>0.){
     vec4 o=lgOpaqueAt(s.xy);
     float want=length(b-lgEye.xyz);
     trust=edge*(1.-smoothstep(.005,.021,abs(lgDistance(o.a)-want)/(want+.3)));
+    // A refracted ray can meet the crown before the surveyed sand.
+    // Accept that nearer opaque hit only inside the submerged canopy.
+    if(lgBedInfo.z>0. && b.y<lgLevel.x){
+      float gap=want-lgDistance(o.a);
+      float lift=gap*max(.22,abs(b.y-lgEye.y)/max(want,.001));
+      float keep=1.-smoothstep(lgBedInfo.z*.83,lgBedInfo.z,lift);
+      if(gap>0.)trust=max(trust,edge*keep);
+    }
     seen=o.rgb;
   }
   if(trust>.995)return seen;
@@ -396,6 +430,24 @@ vec3 lgShade(vec2 uv){
     else col=lgAir(lgAbove(s,d,n,fp),ts);
   }else if(wet)col=lgWater(o.rgb*has,p0,d,max(dist-port,0.));
   else col=has>.5?lgAir(o.rgb,dist):lgSky(d);
+  if(wet && lgBedInfo.w>0.){
+    // Integrate low-frequency caustics over three short sections of
+    // the camera ray, reusing the existing photon field and its mips.
+    float extent=min(5.,max(0.,(ts>0.?ts:dist)-port));
+    vec2 l=lgSunW.xz/lgSunW.y;
+    vec2 start=(p0.xz+l*(lgLevel.x-p0.y))/lgTiles.x;
+    vec2 stepRay=(d.xz-l*d.y)*extent/lgTiles.x;
+    vec3 mean=max(textureLod(lgCaustic,vec2(.5),16.).rgb,vec3(.01));
+    float glow=0.;
+    for(int k=0;k<3;k++){
+      float t=(float(k)+.5)/3.;
+      vec3 beam=textureLod(lgCaustic,start+stepRay*t,4.+t).rgb/mean;
+      float focus=lgLayerMix(beam,lgLevel.x-p0.y-d.y*t*extent);
+      glow+=min(1.75,max(0.,focus-.77));
+    }
+    float scatter=lgAbsorb.w*lgSun.w*lgSunW.w*lgBedInfo.w;
+    col+=vec3(.071,.22,.262)*scatter*glow*smoothstep(.35,3.8,extent)*(1.+d.y);
+  }
   float px=port*pxa;
   float line=1.-smoothstep(.4*px,1.9*px,abs(gap));
   float lip=1.-smoothstep(0.,1.1*px,abs(gap-2.2*px));
@@ -406,22 +458,54 @@ vec3 lgShade(vec2 uv){
 export const groundVertexGLSL = /* glsl */`
 varying vec3 lgWorld;
 varying vec3 lgNormalW;
+varying vec3 lgTint;
+#ifdef LG_FOLIAGE
+attribute vec4 lagoonRoot;
+attribute vec4 lagoonHabit;
+attribute vec4 lagoonRange;
+uniform vec4 lgLevel;
+uniform vec4 lgEye;
+#endif
 void main(){
-  vec4 w=modelMatrix*vec4(position,1.);
+  vec3 q=position,n=normal;
+  #ifdef USE_COLOR
+    lgTint=color;
+  #else
+    lgTint=vec3(1.);
+  #endif
+  #ifdef LG_FOLIAGE
+    vec4 r=lagoonRoot,h=lagoonHabit;
+    float t=lgLevel.w,f=uv.x;
+    float wave=sin(dot(r.xz,vec2(1.42,.75))-t*1.21265476+f*.86);
+    float eddy=sin(dot(r.xz,vec2(-.82,2.4))-t*.74141587+f*.61);
+    float load=(.34+.72*wave+.29*eddy)*h.w;
+    vec2 bend=vec2(.93,.36)*(load/(1.+.55*load*load));
+    mat2 rot=mat2(h.x,h.y,-h.y,h.x);
+    vec4 window=lagoonRange;
+    float d=distance(lgEye.xyz,(modelMatrix*vec4(r.xyz,1.)).xyz);
+    float cover=smoothstep(window.x,window.y,d)*(1.-smoothstep(window.z,window.w,d));
+    float size=cover*(1.71-.71*cover);
+    vec2 planar=(rot*q.xz+bend*(q.y*f))*size;
+    q=r.xyz+vec3(planar.x,q.y*(1.-dot(bend,bend)*f*f*.59)*min(1.,2.*size),planar.y)*r.w;
+    vec2 lateral=rot*n.xz;
+    n=vec3(lateral.x,n.y-dot(lateral,bend)*f*1.45,lateral.y);
+    lgTint*=h.z*mix(.22,1.29,smoothstep(.06,.91,f));
+  #endif
+  vec4 w=modelMatrix*vec4(q,1.);
   lgWorld=w.xyz;
-  lgNormalW=normalize(transpose(inverse(mat3(modelMatrix)))*normal);
+  lgNormalW=normalize(transpose(inverse(mat3(modelMatrix)))*n);
   gl_Position=projectionMatrix*viewMatrix*w;
 }
 `
 export const groundFragmentGLSL = [
   header(['lgCaustic', 'lgSwell']), library, ground,
-  'varying vec3 lgWorld;', 'varying vec3 lgNormalW;',
-  'void main(){gl_FragColor=lgGround(lgWorld,lgNormalW,dFdx(lgWorld),dFdy(lgWorld));}'
+  'varying vec3 lgWorld;', 'varying vec3 lgNormalW;', 'varying vec3 lgTint;',
+  'void main(){gl_FragColor=lgGround(lgWorld,lgNormalW,lgTint,dFdx(lgWorld),dFdy(lgWorld));}'
 ].join('\n')
 
 export const compositeVertexGLSL = 'varying vec2 lgCoord; void main(){lgCoord=uv;gl_Position=vec4(position.xy,0.,1.);}'
 export const compositeFragmentGLSL = [
-  header(['lgCaustic', 'lgSwell', 'lgOpaque', 'lgRipple', 'lgBedMap']), library, composite,
+  header(['lgCaustic', 'lgSwell', 'lgOpaque', 'lgRipple', 'lgBedMap', 'lgCover']), library, composite,
   'varying vec2 lgCoord;',
   'void main(){gl_FragColor=vec4(lgShade(lgCoord),1.);',
   '#include <tonemapping_fragment>',

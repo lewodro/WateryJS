@@ -467,11 +467,26 @@ vec3 swShade(vec2 uv){
     float shade=swSat(read_swMem(qe,0.).x*swInside(entry)*(.55+.6*swValue(entry*30.)));
     // A broad caustic caul in the clear shallows. Its footprint grows
     // with distance, and suspended foam attenuates the focused sunlight.
-    vec4 fold=swDetail(entry*.57+vec2(-.011,.019)*swEye.w,fp*.57);
-    vec4 fold2=swDetail(entry*.48+vec2(.017,-.008)*swEye.w+vec2(fold.x,fold.y)*.055,fp*.48);
-    float caul=abs(fold.b+fold2.b-.995);
-    float lines=(1.-smoothstep(.009,.058,caul))*.47-.075;
-    caustic+=lines*smoothstep(.09,.4,drop)*(1.-smoothstep(1.,2.,drop))*(1.-smoothstep(.005,.025,fp));
+    // In clear shoals two filtered folds of the existing wave texture
+    // form broad, moving light bands. The alternate path uses the same
+    // two texture reads as the fine caul on the swash tongue.
+    if(swSkyB.w>0.){
+      float span=max(.125,swSkyB.w);
+      vec2 pool=entry/span;
+      vec2 drift=vec2(-.031,.066)*swEye.w/span;
+      vec4 fold=swDetail(pool*.57+drift,max(.036,fp*.57/span));
+      vec4 fold2=swDetail(pool*.43+vec2(.047,-.034)*swEye.w/span+vec2(fold.x,fold.y)*.105,max(.029,fp*.43/span));
+      float bowGlow=1.-smoothstep(.0,.078,abs(fold.b-.49));
+      float seam=1.-smoothstep(.0,.063,abs(fold2.b-.49));
+      float lines=(bowGlow+seam)*.35+bowGlow*seam*.54-.185;
+      caustic+=lines*min(1.,swWater.w)*smoothstep(.04,.21,drop)*(1.-smoothstep(1.,2.,drop))*(1.-smoothstep(.008,.04,fp/span));
+    }else{
+      vec4 fold=swDetail(entry*.57+vec2(-.011,.019)*swEye.w,fp*.57);
+      vec4 fold2=swDetail(entry*.48+vec2(.017,-.008)*swEye.w+vec2(fold.x,fold.y)*.055,fp*.48);
+      float caul=abs(fold.b+fold2.b-.995);
+      float lines=(1.-smoothstep(.009,.058,caul))*.47-.075;
+      caustic+=lines*smoothstep(.09,.4,drop)*(1.-smoothstep(1.,2.,drop))*(1.-smoothstep(.005,.025,fp));
+    }
     bed*=(1.+caustic*vis)*(1.-.5*shade);
     float path=length(B-P);
     float incoming=drop/max(.3,-Ls.y);

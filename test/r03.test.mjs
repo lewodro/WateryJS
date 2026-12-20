@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { BufferAttribute, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry } from 'three'
+import { createShallows } from '../demo/swash/reef.js'
 import { createBeach, stoneTop } from '../src/swash/beach.js'
 import { createWaveTrain, createOffshore, boreShape } from '../src/swash/waves.js'
 import { createSwash, createSwashSimulation, connectedFilm } from '../src/swash/solver.js'
@@ -14,6 +17,59 @@ const seed = 6138
 const frames = [0, 1.1, 2.4, 3.4, 4.6, 6.1]
 const beach = createBeach({ seed })
 const train = () => createWaveTrain({ seed, anchor: 6.0, depth: .4 })
+
+test('the shallow reef keeps a submerged silhouette and restores the original cove', async () => {
+  const bytes = await readFile(new URL('../demo/land/reef.bin', import.meta.url))
+  const packed = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length)
+  assert.ok(packed.byteLength < 150 * 1024)
+  const grid = new PlaneGeometry(10, 8, 8, 8)
+  grid.rotateX(-Math.PI / 2).translate(0, -.34, -4)
+  const colors = new BufferAttribute(new Float32Array(3 * grid.attributes.position.count).fill(.52), 3)
+  grid.setAttribute('color', colors)
+  const bare = new MeshBasicMaterial({ vertexColors: true })
+  const floor = new Mesh(grid, bare), sand = colors.array, before = sand.slice()
+  const reef = createShallows(packed, beach, floor)
+  assert.equal(reef.group.visible, false)
+  assert.equal(floor.material, bare)
+  assert.equal(colors.array, sand)
+  assert.equal(reef.stats.draws, 6)
+  assert.ok(reef.stats.count > 950 && reef.stats.triangles < 65000)
+  const matrix = new Matrix4()
+  for (const mesh of reef.group.children) {
+    assert.ok(mesh.name.endsWith('Stand'))
+    const p = mesh.geometry.attributes.position
+    let high = 0
+    for (let i = 0; i < p.count; i++) high = Math.max(high, p.getY(i))
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix)
+      const m = matrix.elements
+      assert.ok(m[13] + high * m[5] < beach.level - .14)
+      assert.ok(Math.abs(beach.bed(m[12],m[14]) - m[13] - .009*m[5]) < 1e-5)
+    }
+  }
+  reef.show(true)
+  const map = floor.material.map, version = colors.version
+  assert.ok(map.generateMipmaps)
+  assert.notDeepEqual(colors.array, before)
+  reef.show(true)
+  assert.equal(colors.version, version)
+  reef.show(false)
+  assert.equal(colors.array, sand)
+  assert.deepEqual(sand, before)
+  assert.equal(floor.material, bare)
+  reef.show(true)
+  let disposed = 0
+  map.addEventListener('dispose', () => disposed++)
+  reef.dispose()
+  reef.dispose()
+  assert.equal(disposed, 1)
+  assert.equal(reef.group.children.length, 0)
+  assert.equal(colors.array, sand)
+  assert.equal(floor.material, bare)
+  grid.dispose()
+  bare.dispose()
+})
+
 test('swash rejects runaway replays before touching state and can prime a long host clock', async () => {
   const options={beach,waves:train(),cell:.25,warm:.2}
   const s=await createSwashSimulation(options)

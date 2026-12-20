@@ -3,7 +3,7 @@
 export const lagoonInputs = Object.freeze([
   'lgSun', 'lgSunW', 'lgSunColor', 'lgSkyE', 'lgZenith', 'lgHorizon', 'lgAbsorb', 'lgDown',
   'lgLevel', 'lgTiles', 'lgLayers', 'lgSwellM', 'lgEye', 'lgFwd', 'lgRight', 'lgUp', 'lgScreen',
-  'lgBedBox', 'lgSolidBox', 'lgBedInfo', 'lgLandA', 'lgLandP', 'lgKind'
+  'lgBedBox', 'lgCoverBox', 'lgSolidBox', 'lgBedInfo', 'lgLandA', 'lgLandP', 'lgKind'
 ])
 export const stoneSlots = 6
 export const landHarmonics = Object.freeze([2, 3, 5, 7])

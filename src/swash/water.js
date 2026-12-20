@@ -13,7 +13,8 @@ const half = (n) => new Uint16Array(n)
 
 export async function createSwashWater({ renderer, swash, offshore, stones = [], sun = [-.38, .62, -.69], sunlight = [1, .955, .9],
   intensity = 2.7, horizon = [.63, .68, .73], zenith = [.29, .42, .6], haze = .0042, hemiSky = [.62, .68, .76],
-  hemiGround = [.42, .39, .35], ambient = 1.05, turbidity = 1, foam = 1.05, ripples = 1, caustics = 1 } = {}) {
+  hemiGround = [.42, .39, .35], ambient = 1.05, turbidity = 1, foam = 1.05, ripples = 1, caustics = 1, causticScale = 0 } = {}) {
+  if (!Number.isFinite(causticScale) || causticScale < 0) throw new RangeError('Expected a nonnegative causticScale')
   if (!renderer?.isWebGPURenderer && !renderer?.isWebGLRenderer) throw new TypeError('Expected a Three.js renderer')
   const compute = swash?.backend === 'webgpu'
   if (compute && swash.renderer !== renderer) throw new TypeError('Swash and renderer must share a device')
@@ -66,18 +67,19 @@ export async function createSwashWater({ renderer, swash, offshore, stones = [],
   for (const k of Object.keys(inputs)) u[k] = { value: new Vector4() }
   const tex = { swColor: target.texture, swDepth: target.depthTexture, swFlow: flowMap, swMem: memMap, swCoord: coordMap, swFarWave: farMap, swNoise: noise, swGrain: grain, swCaps: caps }
   for (const [k, v] of Object.entries(tex)) u[k] = { value: v }
-  const cfg = { sun, sunlight, intensity, horizon, zenith, haze, hemiSky, hemiGround, ambient, turbidity, foam, ripples, caustics }
+  const cfg = { sun, sunlight, intensity, horizon, zenith, haze, hemiSky, hemiGround, ambient, turbidity, foam, ripples, caustics, causticScale }
   function set(changes = {}) {
     for (const [k, v] of Object.entries(changes)) {
       if (!Object.hasOwn(cfg, k)) throw new TypeError('Unknown swash water setting: ' + k)
       if (Array.isArray(cfg[k]) ? !(Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)) : !Number.isFinite(v))
         throw new RangeError('Invalid ' + k)
+      if (k === 'causticScale' && v < 0) throw new RangeError('Expected a nonnegative causticScale')
       cfg[k] = Array.isArray(v) ? [...v] : v
     }
     u.swSun.value.set(...cfg.sun, 0).normalize().w = cfg.intensity
     u.swSunColor.value.set(...cfg.sunlight, u.swSunColor.value.w)
     u.swSkyA.value.set(...cfg.horizon, cfg.haze)
-    u.swSkyB.value.set(...cfg.zenith, 0)
+    u.swSkyB.value.set(...cfg.zenith, cfg.causticScale)
     u.swHemiSky.value.set(...cfg.hemiSky, cfg.ambient)
     u.swHemiGround.value.set(...cfg.hemiGround, 0)
     u.swWater.value.set(cfg.turbidity, cfg.foam, cfg.ripples, cfg.caustics)

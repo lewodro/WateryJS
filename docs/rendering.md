@@ -16,6 +16,32 @@ Choose one surface owner per view. The optional sheets and ice plug into `create
 
 The simulation adapters take host data. The ship requires the plan, keel, deck, sheer, flare, rake and breadth functions for its hull. The skiff renderer expects a sampled land rectangle, optical coefficients and sky parameters. The package excludes the demo assets. In the source checkout, `tools/package-host.js` exercises the installed entry points. `demo/offshore/study.js` and `demo/skiff/study.js` show complete scene wiring.
 
+## Submerged vegetation
+
+[![Sunlight on the channel between red algae and green seagrass](media/seagrass.webp)](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=meadow)
+
+[Swim through the meadow](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=meadow) or select **Lagoon → Seagrass**. The first visit loads a compact WeedsJS layout. [The study](../demo/lagoon/study.js) samples the current bed, leaves the stone footprints empty and uses one instanced draw per visible form and detail level. The camera, pause and time controls belong to the same host as the sandbar.
+
+[Reef garden](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=coral) and [Reef dive](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=glide) share a second layout. It uses six forms, including the low red fans and upright violet sprays. Both beds use the same material instances. Changing beds updates one sand color buffer and switches the coverage texture. A sheltered patch supports taller growth. Plants thin out at the steep seaward edge.
+
+[Beach → Reef lagoon](https://maxliebscher.github.io/WateryJS/?study=swash&view=reef) fits that layout to the much shallower cove. [The coastal example](../demo/swash/reef.js) skips the two finer meshes, stamps the low turf into a 512 × 512 mipmapped sand texture once and adds the larger silhouettes in six instanced batches. The default beach seed uses 1,381 instances and 53,014 plant triangles. The swash pass refracts the sand and stationary plants together. The deeper lagoon animates the plants in the current.
+
+For wider bands of focused sunlight on a shallow bed, set `causticScale` on `createSwashWater` or call `water.set({ causticScale: 1.39 })`. Positive values scale the pattern in world space with a minimum of 0.125. Zero restores the default fine pattern. Both paths use the same wave texture and two filtered samples.
+
+Use `lagoon.groundMaterial('foliage')` for double-sided, opaque instances. It applies the lagoon's projected sunlight and encodes distance for the water pass. Supply local positions and normals, linear RGB vertex colors, and `uv.x` from zero at the root to one at the tip. Use these four-component instance attributes on an `InstancedBufferGeometry`.
+
+| Attribute | Components |
+| --- | --- |
+| `lagoonRoot` | Local X, Y, Z in meters and a uniform scale |
+| `lagoonHabit` | Cosine and sine of the yaw from +X towards +Z, brightness, and current response |
+| `lagoonRange` | Start and end of the fade in, then start and end of the fade out, all in camera distance in meters. Use increasing values such as `[-1, -0.5, 12, 13]`. |
+
+The host culls and batches the roots. Overlap the two adjacent detail levels across the same fade interval. Bending happens in the vertex shader. For soft contact shadows on a sand mesh, supply a linear color multiplier per vertex and use `lagoon.groundMaterial('sand', { vertexColors: true })`.
+
+For reflected and refracted views call `lagoon.setCanopy({ map, minX, minZ, maxX, maxZ, height, shafts })`. The top-down texture covers the given XZ rectangle, with premultiplied linear RGB and coverage in alpha. The first row is at `minZ`. The height in meters bounds the gap between a visible leaf and the bed. The shader uses the actual opaque pass where available and the overhead approximation outside the frame. Individual blades in this fallback stay static. The optional nonnegative `shafts` strength controls three filtered samples of the refracted sunlight along the underwater sight line. Zero disables them.
+
+Call `lagoon.setCanopy(null)` to return to the bare bed. The host owns the texture and instance buffers. `lagoon.dispose()` releases the materials it created. [The meadow example](../demo/lagoon/meadow.js) shows placement and cleanup.
+
 ## Owning a frame
 
 WateryJS uses metres, Y up, linear RGB and host elapsed seconds. Supply an updated perspective camera with finite near and far planes. The renderer and all host textures, scenes, camera matrices, timing and audio permissions belong to the caller. Three.js 0.185.1 is the tested revision. Use the native WebGPU backend or a WebGLRenderer for WebGL 2. Log depth, WebXR arrays, nested rendering and an orthographic viewing camera are unsupported.

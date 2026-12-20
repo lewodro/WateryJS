@@ -48,6 +48,15 @@ In the [rapids](https://maxliebscher.github.io/WateryJS/?scene=rapids), look at 
 
 Watch the [waterfall](https://maxliebscher.github.io/WateryJS/?scene=falls&study=plunge&view=long) thin as it leaves the shelf. In the [lake](https://maxliebscher.github.io/WateryJS/?scene=lake&env=original), press **X** to hold the camera at the waterline. Move the depth slider slowly through the surface and watch how refraction changes the apparent depth of the stones. **D** dives or rises.
 
+### A reef in the shallows
+
+<p align="center">
+  <a href="https://maxliebscher.github.io/WateryJS/?study=swash&amp;view=reef"><img src="docs/media/reef.webp" width="49%" alt="Raspberry fans and purple sprays flank a channel in the clear water of a sandy cove"></a>
+  <a href="https://maxliebscher.github.io/WateryJS/?study=lagoon&amp;view=glide"><img src="docs/media/coral.webp" width="49%" alt="Sunbeams fall across the red and violet algae below the lagoon surface"></a>
+</p>
+
+In [Beach](https://maxliebscher.github.io/WateryJS/?study=swash&view=reef), watch the foam sweep across the edge of the reef. Use the next scene arrow to [dive through the waterline](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=glide) in the deeper lagoon or [start among the fans](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=coral) and swim with **WASD**. The previous scene arrow takes you back to the shallows. The two scenes fit the same WeedsJS colonies to different seabeds.
+
 ### A wave folds, a plate gives way
 
 <p align="center">
@@ -64,7 +73,8 @@ Ride under a [breaking wave](https://maxliebscher.github.io/WateryJS/?scene=shor
 | [Skiff](https://maxliebscher.github.io/WateryJS/?study=skiff&view=stern) | Turn the boat and follow the old propeller track as it widens and fades. |
 | [Working hull](https://maxliebscher.github.io/WateryJS/?study=offshore&view=bow) | Watch the moving waterline and spray at the bow in a swell. |
 | [Open sea](https://maxliebscher.github.io/WateryJS/?study=swell&view=cross) | Cross a surface driven by several bands of waves. |
-| [Reef](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=reef) | Moving bands of sunlight trace the sandbar beneath the waves. |
+| [Seagrass](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=meadow) | Swim through six submerged WeedsJS forms. Light moves across a winding channel between turtle grass, fan algae and branching reds. |
+| [Sandbar](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=reef) | Moving bands of sunlight trace the sandbar beneath the waves. |
 | [Mangroves](https://maxliebscher.github.io/WateryJS/?study=mangrove) | Small waves lose their height between prop roots. The tide swirls behind them and leaves broken foam. |
 | [Frozen falls](https://maxliebscher.github.io/WateryJS/?scene=falls&study=frost) | Time stands still around a waterfall, then the fall freezes into columns and melts again. |
 | [Icicles](https://maxliebscher.github.io/WateryJS/?study=icicles) | Icicles grow along a rock lip, join at the root, drip and melt away. |
@@ -155,4 +165,4 @@ The browser checks use Playwright Chromium. Install it with `npx playwright inst
 
 WateryJS is released under the [MIT license](LICENSE). The wind spectrum, shoaling, run-up, sediment and water optics are implemented in WateryJS. [Three.js](https://threejs.org/) is the runtime peer dependency.
 
-The lab uses [GeoloJS](https://github.com/maxliebscher/GeoloJS/commit/b634f3b3ea13c9a62a46fed70a32103f01bc8370) stones and six [WeedsJS](https://github.com/maxliebscher/WeedsJS/commit/402008b3d6c0963514a0c50bf97635c78f50a1da) plant prototypes. Their [stone](demo/land/LICENSE) and [plant](demo/land/WeedsJS.txt) notices ship with the demo. To rebuild the plant geometry, run `node tools/plants.mjs /path/to/WeedsJS`. The demo and film stay outside the runtime package.
+The lab uses [GeoloJS](https://github.com/maxliebscher/GeoloJS/commit/b634f3b3ea13c9a62a46fed70a32103f01bc8370) stones and six bank and pond plants from [WeedsJS](https://github.com/maxliebscher/WeedsJS/commit/402008b3d6c0963514a0c50bf97635c78f50a1da). The [meadow and reef](docs/rendering.md#submerged-vegetation) draw from eight additional submerged forms in [WeedsJS](https://github.com/maxliebscher/WeedsJS). Their [stone](demo/land/LICENSE) and [plant](demo/land/WeedsJS.txt) notices ship with the demo. Rebuild the banks with `node tools/plants.mjs /path/to/WeedsJS`. Use a checkout that supports `getLagoonPlan({ biome: 'reef' })` and append `--lagoon` for the meadow or `--reef` for both reef views. The demo and film stay outside the runtime package.
