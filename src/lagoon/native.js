@@ -37,7 +37,7 @@ export function photonMaterial(u,layer,field) {
 
 // Rooted instances use the same height-dependent phase as the GL pass.
 // Frequencies complete an integer number of cycles at the 1000 s wrap.
-function vegetation(material,u,color){
+function vegetation(material,u,color,bedSlope){
   const r=attribute('lagoonRoot','vec4'), h=attribute('lagoonHabit','vec4')
   const t=uniform(u.lgLevel.value,'vec4').w, f=uv().x
   const wave=sin(dot(r.xz,vec2(1.42,.75)).sub(t.mul(1.21265476)).add(f.mul(.86)))
@@ -53,19 +53,25 @@ function vegetation(material,u,color){
   const size=cover.mul(cover.mul(-.71).add(1.71))
   const planar=turn(positionGeometry).add(bend.mul(y.mul(f))).mul(size)
   const rise=y.mul(float(1).sub(dot(bend,bend).mul(f).mul(f).mul(.59)))
-  material.positionNode=r.xyz.add(vec3(planar.x,rise.mul(size.mul(2).min(1)),planar.y).mul(r.w))
+  const vertical=rise.mul(size.mul(2).min(1))
   const n=turn(normalGeometry)
   const ny=normalGeometry.y.sub(dot(n,bend).mul(f).mul(1.45))
-  const normal=varying(modelNormalMatrix.mul(vec3(n.x,ny,n.y)).normalize())
+  // Optional per-root tangent plane. Carry the shear through the inverse
+  // transpose too, so both backends light a tilted shell consistently.
+  const slope=bedSlope?attribute('lagoonSlope','vec2').mul(uv().y):null
+  const lift=bedSlope?vertical.add(dot(planar,slope)):vertical
+  const lateral=bedSlope?n.sub(slope.mul(ny)):n
+  material.positionNode=r.xyz.add(vec3(planar.x,lift,planar.y).mul(r.w))
+  const normal=varying(modelNormalMatrix.mul(vec3(lateral.x,ny,lateral.y)).normalize())
   const tint=varying(color.mul(h.z).mul(mix(.22,1.29,smoothstep(.06,.91,f))))
   return {normal,tint}
 }
 
-export function groundMaterial(u, kind, maps, vertexColors) {
+export function groundMaterial(u, kind, maps, vertexColors, bedSlope) {
   const material = new NodeMaterial()
   material.name = 'Lagoon ground'
   const color=vertexColors?attribute('color','vec3'):vec3(1)
-  const {normal,tint}=kind.x===2?vegetation(material,u,color):{normal:normalWorld,tint:color}
+  const {normal,tint}=kind.x===2?vegetation(material,u,color,bedSlope):{normal:normalWorld,tint:color}
   material.fragmentNode = wgslFn(groundWGSL)(positionWorld, normal, tint, ...controls(u, kind), ...images([maps.caustic, maps.swell]))
   material.blending = NoBlending
   material.fog = false

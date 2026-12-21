@@ -1,8 +1,9 @@
 import { BufferAttribute } from 'three'
 import { readPlant } from '../plant-data.js'
 
-export async function meadowPack(signal, reef = false) {
-  const url = reef ? new URL('../land/reef.bin', import.meta.url) : new URL('../land/lagoon.bin', import.meta.url)
+export async function meadowPack(signal, layout = 'meadow') {
+  const url = layout === 'garden' ? new URL('../land/garden.bin', import.meta.url) :
+    layout === 'reef' ? new URL('../land/reef.bin', import.meta.url) : new URL('../land/lagoon.bin', import.meta.url)
   const response = await fetch(url, { signal })
   if (!response.ok) throw new Error('Could not load the lagoon plants')
   return response.arrayBuffer()

@@ -75,7 +75,7 @@ export function dock(current,{primary=false,cove=false}={}){
     // The shallow and deep views share one reef, across two water solvers.
     const view=$('view')?.value
     if(current==='swash'&&view==='reef'&&id==='lagoon')target.searchParams.set('view','glide')
-    if(current==='lagoon'&&(view==='glide'||view==='coral')&&id==='swash')target.searchParams.set('view','reef')
+    if(current==='lagoon'&&(view==='glide'||view==='coral'||view==='garden')&&id==='swash')target.searchParams.set('view','reef')
     for(const k of ['gpu','gl','dpr','seed','fps','bake','bench','env'])if(from.has(k))target.searchParams.set(k,from.get(k))
     location.assign(target)
   }

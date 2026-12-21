@@ -108,6 +108,61 @@ test('the meadow follows the live bed and keeps its draws off the idle path',asy
   floor.geometry.dispose();bare.dispose();shade.dispose();plant.dispose()
 })
 
+test('the coral garden follows the live site with no per-frame normal sampling',async()=>{
+  const bytes=await readFile(new URL('../demo/land/garden.bin',import.meta.url))
+  const pack=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length)
+  assert.ok(pack.byteLength<230*1024)
+  const camera=new PerspectiveCamera(50,16/9,.035,500)
+  const bare=new MeshBasicMaterial(),shade=new MeshBasicMaterial(),shell=new MeshBasicMaterial()
+  const [floor,...stones]=site.meshes(bare,bare)
+  let samples=0
+  const tracked={...site,normal(x,z,out){samples++;return site.normal(x,z,out)}}
+  const bed=createMeadow(pack,tracked,floor,shell,shade,{garden:true})
+  const first=samples
+  assert.ok(first>650&&bed.stats.count>650)
+  assert.equal(bed.group.children.length,9*3)
+  const rig=createRig({height:site.height,stones:site.shadows})
+  for(const time of [0,5,14,26]){
+    rig.apply(camera,'garden',time,0,{})
+    bed.update(camera,true)
+    assert.equal(bed.group.visible,true)
+    assert.equal(floor.material,shade)
+    assert.ok(bed.stats.draws>=9&&bed.stats.draws<=27)
+    assert.ok(bed.stats.triangles>40000&&bed.stats.triangles<190000)
+    assert.equal(samples,first)
+  }
+  const versions=()=>bed.group.children.map(o=>o.geometry.attributes.lagoonRoot.data.version)
+  const before=versions()
+  bed.update(camera,true)
+  assert.deepEqual(versions(),before)
+  let rigid=0,moving=0
+  for(const {geometry:g} of bed.group.children){
+    const {lagoonRoot:r,lagoonSlope:s,lagoonHabit:h,uv}=g.attributes
+    assert.ok(g.index.array.every(i=>i<g.attributes.position.count))
+    assert.ok(s.array.every(Number.isFinite))
+    assert.ok(uv.array.every(v=>v>=0&&v<=1))
+    for(let i=0;i<g.instanceCount;i++){
+      const x=r.getX(i),z=r.getZ(i),scale=r.getW(i)
+      const n=site.normal(x,z)
+      assert.ok(Math.abs(site.height(x,z)-.003*scale-r.getY(i))<1e-5)
+      assert.ok(Math.abs(s.getX(i)+n.x/n.y)<1e-5)
+      assert.ok(Math.abs(s.getY(i)+n.z/n.y)<1e-5)
+      if(h.getW(i))moving++
+      else if(i===0){
+        rigid++
+        for(let j=0;j<uv.count;j++)assert.equal(uv.getY(j),1)
+      }
+    }
+  }
+  assert.ok(rigid>=4&&moving>0)
+  bed.update(camera,false)
+  assert.equal(floor.material,bare)
+  bed.dispose()
+  assert.equal(bed.group.children.length,0)
+  for(const mesh of [floor,...stones])mesh.geometry.dispose()
+  bare.dispose();shade.dispose();shell.dispose()
+})
+
 test('the FFT synthesises single modes exactly', () => {
   const n = 16, fft = createFFT(n), re = new Float64Array(n * n), im = new Float64Array(n * n)
   re[3 + 2 * n] = 1
@@ -311,7 +366,7 @@ test('cross view dives air → water → air without jumps; up view looks into t
     assert.ok(p.y > site.height(p.x, p.z) + .4)
     if (Math.abs(p.y) < .02) assert.ok(Math.abs(basePose('glide',t+1/30).y-p.y) < .01)
   }
-  assert.deepEqual(Object.keys(lagoonViews), ['reef', 'cross', 'up', 'meadow', 'coral', 'glide'])
+  assert.deepEqual(Object.keys(lagoonViews), ['reef', 'cross', 'up', 'meadow', 'coral', 'glide', 'garden'])
 })
 
 test('inputs: absolute height, E/Q with decaying velocity, pointer angles and zoom', () => {

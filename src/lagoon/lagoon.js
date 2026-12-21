@@ -177,12 +177,12 @@ export async function createLagoon({
     if (gpu) maps.coverNode.value = glMaps.lgCover.value
   }
 
-  function groundMaterial(kind = 'sand', { vertexColors = false } = {}) {
+  function groundMaterial(kind = 'sand', { vertexColors = false, bedSlope = false } = {}) {
     const leaf = kind === 'foliage'
     if (kind !== 'sand' && kind !== 'stone' && !leaf) throw new RangeError('Ground kind is sand, stone or foliage')
     const k = new Vector4(leaf ? 2 : kind === 'stone' ? 1 : 0, 0, 0, 0)
-    const material = gpu ? native.groundMaterial(u, k, maps, leaf || vertexColors) : new ShaderMaterial({
-      vertexColors: leaf || vertexColors, defines: leaf ? { LG_FOLIAGE: 1 } : {},
+    const material = gpu ? native.groundMaterial(u, k, maps, leaf || vertexColors, bedSlope) : new ShaderMaterial({
+      vertexColors: leaf || vertexColors, defines: leaf ? { LG_FOLIAGE: 1, LG_BED_SLOPE: bedSlope ? 1 : 0 } : {},
       name: 'Lagoon ground', uniforms: { ...u, lgKind: { value: k }, lgCaustic: glMaps.lgCaustic, lgSwell: glMaps.lgSwell },
       vertexShader: groundVertexGLSL, fragmentShader: groundFragmentGLSL, blending: NoBlending
     })

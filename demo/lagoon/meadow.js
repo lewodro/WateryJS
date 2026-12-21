@@ -70,11 +70,19 @@ function survey(beds) {
   return {map, minX,minZ,maxX:minX+span,maxZ:minZ+span,height:.94,shafts:.88}
 }
 
-function page(geometry,material,count,height) {
-  const data = new InstancedInterleavedBuffer(new Float32Array(count*12),12)
+function page(geometry,material,count,height,garden,rigid) {
+  const stride = garden ? 14 : 12
+  const data = new InstancedInterleavedBuffer(new Float32Array(count*stride),stride)
   data.setUsage(DynamicDrawUsage)
   const p = geometry.attributes.position, uv = new Float32Array(p.count*2)
-  for (let i=0; i<p.count; i++) uv[2*i] = Math.min(1,Math.max(0,p.getY(i)/height))
+  for (let i=0; i<p.count; i++) {
+    const f=Math.min(1,Math.max(0,p.getY(i)/height))
+    uv[2*i]=garden&&rigid?.22+.78*f:f
+    // Carry a rigid body along the bed. The upper parts of a flexible
+    // colony release from the slope so their current still points up.
+    if(garden)uv[2*i+1]=rigid?1:Math.max(0,1-f*f*3)
+  }
+  if(garden)geometry.setAttribute('lagoonSlope',new InterleavedBufferAttribute(data,2,12))
   geometry.setAttribute('uv',new BufferAttribute(uv,2))
   geometry.setAttribute('lagoonRoot',new InterleavedBufferAttribute(data,4,0))
   geometry.setAttribute('lagoonHabit',new InterleavedBufferAttribute(data,4,4))
@@ -85,39 +93,54 @@ function page(geometry,material,count,height) {
   return {mesh,geometry,data}
 }
 
-export function createMeadow(packed,site,floor,material,sand,{bare=floor.material,reef=false}={}) {
+export function createMeadow(packed,site,floor,material,sand,{bare=floor.material,reef=false,garden=false}={}) {
   const beds=[], group=new Group()
-  group.name=reef?'Reef garden':'Lagoon meadow'
+  group.name=garden?'Coral garden':reef?'Reef garden':'Lagoon meadow'
   group.visible=false
   const { rgb,shade }=contactShade(floor.geometry)
   // One colour buffer stays bound to the receiver across all layouts.
   // Additional footprints are CPU-only until the user changes beds.
   const floorColor=floor.geometry.attributes.color??new BufferAttribute(new Uint8Array(rgb.length),3,true)
   let count=0
-  const depthAt=(x,z)=>-site.height(x,z)
+  const depthAt=(x,z)=>-site.height(x,z), normal=new Vector3()
   for(const {capacity,height,flex,levels,roots} of readBeds(packed,InstancedBufferGeometry,{depthAt})){
     const pages=levels.map(geometry=>{
-      const batch=page(geometry,material,capacity,height)
+      const batch=page(geometry,material,capacity,height,garden,flex===0)
       batch.mesh.name=geometry.name
       group.add(batch.mesh)
       return batch
     })
     const rows=new Float32Array(capacity*8)
+    const slopes=garden?new Float32Array(capacity*2):null
     let size=0
     roots((x,z,base,angle,vigor,exposure,depth)=>{
       const y=-depth
       // The seaward lip of the shoal is scoured bare. Take one extra
       // depth sample here, at planting time, to taper the reef into it.
       const shelter=reef?Math.max(0,Math.min(1,(site.height(x+.53,z-.24)-y+.23)/.33)):1
-      const scale=shelter*Math.min(base,(-y-.195)/(1.25*height))
-      if (scale<.24 || site.stones.some(s=>(s.x-x)**2+(s.z-z)**2<(Math.max(s.size[0],s.size[2])+.084*scale)**2)) return
-      rows.set([x,y-.013*scale,z,scale,Math.cos(angle),Math.sin(angle),(.55+.84*vigor)*(.927+.18*Math.cos(angle)),1.21*flex*exposure],size*8)
+      let room=1.25*height
+      if(garden){
+        site.normal(x,z,normal)
+        const sx=-normal.x/normal.y,sz=-normal.z/normal.y
+        slopes[2*size]=sx
+        slopes[2*size+1]=sz
+        room+=.235*Math.hypot(sx,sz)
+      }
+      const scale=shelter*Math.min(base,(-y-.195)/room)
+      if (scale<.24 || site.stones.some(s=>(s.x-x)**2+(s.z-z)**2<(Math.max(s.size[0],s.size[2])+(garden?.146:.084)*scale)**2)) return
+      rows.set([x,y-(garden?.003:.013)*scale,z,scale,Math.cos(angle),Math.sin(angle),(.55+.84*vigor)*(.927+.18*Math.cos(angle)),1.21*flex*exposure],size*8)
       shade(x+.066*scale,z-.037*scale,scale*(.125+.441*height))
-      shade(x,z,scale*.098)
+      shade(x,z,scale*(garden?.172:.098))
+      // Low shells touch the sand on both sides of their centre.
+      if(garden&&flex===0&&height<.11){
+        const dx=.108*scale*Math.cos(angle),dz=.108*scale*Math.sin(angle)
+        shade(x+dx,z+dz,scale*.124)
+        shade(x-dx,z-dz,scale*.124)
+      }
       size++
     })
     count+=size
-    beds.push({pages,rows,size,height})
+    beds.push({pages,rows,size,height,slopes})
   }
   if(!floor.geometry.attributes.color){
     floorColor.array.set(rgb)
@@ -128,7 +151,7 @@ export function createMeadow(packed,site,floor,material,sand,{bare=floor.materia
   const eye=new Vector3(Infinity,0,0), look=new Vector3(), last=new Vector3()
   const clip=new Matrix4(), frustum=new Frustum()
   const stats={count,draws:0,triangles:0}
-  const detail=reef?1.31:1.52, middle=reef?3.12:3.59
+  const detail=garden?2.16:reef?1.31:1.52, middle=garden?4.18:reef?3.12:3.59
   let lens=0,aspect=0
   function update(camera,visible) {
     if(visible&&!group.visible){
@@ -149,7 +172,7 @@ export function createMeadow(packed,site,floor,material,sand,{bare=floor.materia
     clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
     frustum.setFromProjectionMatrix(clip,camera.coordinateSystem,camera.reversedDepth)
     stats.draws=stats.triangles=0
-    for (const {pages,rows,size,height} of beds) {
+    for (const {pages,rows,size,height,slopes} of beds) {
       for (const p of pages) p.geometry.instanceCount=0
       plant: for (let k=0; k<size*8; k+=8) {
         const x=rows[k], z=rows[k+2], h=rows[k+3]*height, y=rows[k+1]+.5*h
@@ -166,10 +189,14 @@ export function createMeadow(packed,site,floor,material,sand,{bare=floor.materia
           const start=tier===0?-1:tier===1?near:mid
           const end=tier===0?near:tier===1?mid:11.42
           if(d<Math.max(0,start-.42)**2||d>(end+.42)**2)continue
-          const p=pages[tier], base=12*p.geometry.instanceCount++, dst=p.data.array
+          const p=pages[tier], base=p.data.stride*p.geometry.instanceCount++, dst=p.data.array
           for(let m=0;m<8;m++)dst[base+m]=rows[k+m]
           dst[base+8]=start-.28; dst[base+9]=start+.28
           dst[base+10]=end-.28; dst[base+11]=end+.28
+          if(slopes){
+            dst[base+12]=slopes[k/4]
+            dst[base+13]=slopes[k/4+1]
+          }
         }
       }
       for (const p of pages) {
@@ -177,7 +204,7 @@ export function createMeadow(packed,site,floor,material,sand,{bare=floor.materia
         p.mesh.visible=instances>0
         if (!instances) continue
         p.data.clearUpdateRanges()
-        p.data.addUpdateRange(0,instances*12)
+        p.data.addUpdateRange(0,instances*p.data.stride)
         p.data.needsUpdate=true
         stats.triangles+=p.geometry.index.count/3*instances
         stats.draws++

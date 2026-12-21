@@ -57,6 +57,12 @@ Watch the [waterfall](https://maxliebscher.github.io/WateryJS/?scene=falls&study
 
 In [Beach](https://maxliebscher.github.io/WateryJS/?study=swash&view=reef), watch the foam sweep over islands of cushion sponges. Use the next scene arrow to [dive through the waterline](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=glide) in the deeper lagoon or [start among the branching algae](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=coral) and swim with **WASD**. The previous scene arrow takes you back to the shallows. The two scenes fit the same WeedsJS colonies to different seabeds.
 
+### Coral garden
+
+[![Knobby sea star in a sunlit sand channel between sea fans and anemones](docs/media/coral-garden.webp)](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=garden)
+
+[Swim through the coral garden](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=garden) with **WASD**. Follow the sandy gap past a pineapple sea cucumber and look for the star between the anemones. The fans and tentacles bend in the current. [Inspect the individual forms in WeedsJS](https://maxliebscher.github.io/WeedsJS/plants.html?site=coralGarden).
+
 ### A wave folds, a plate gives way
 
 <p align="center">
@@ -165,4 +171,4 @@ The browser checks use Playwright Chromium. Install it with `npx playwright inst
 
 WateryJS is released under the [MIT license](LICENSE). The wind spectrum, shoaling, run-up, sediment and water optics are implemented in WateryJS. [Three.js](https://threejs.org/) is the runtime peer dependency.
 
-The lab uses [GeoloJS](https://github.com/maxliebscher/GeoloJS/commit/b634f3b3ea13c9a62a46fed70a32103f01bc8370) stones and six bank and pond plants from [WeedsJS](https://github.com/maxliebscher/WeedsJS/commit/402008b3d6c0963514a0c50bf97635c78f50a1da). The [meadow and reef](docs/rendering.md#submerged-vegetation) draw from nine additional submerged forms in [WeedsJS](https://github.com/maxliebscher/WeedsJS). Their [stone](demo/land/LICENSE) and [plant](demo/land/WeedsJS.txt) notices ship with the demo. Rebuild the banks with `node tools/plants.mjs /path/to/WeedsJS`. Append `--lagoon` for the meadow or `--reef` for both reef views. Rebuilding the reef needs a checkout with `getLagoonPlan`, `antlerAlga` and `cushionSponge`. The demo and film stay outside the runtime package.
+The lab uses [GeoloJS](https://github.com/maxliebscher/GeoloJS/commit/b634f3b3ea13c9a62a46fed70a32103f01bc8370) stones and six bank and pond plants from [WeedsJS](https://github.com/maxliebscher/WeedsJS/commit/402008b3d6c0963514a0c50bf97635c78f50a1da). The meadow, reef and coral garden use additional submerged forms from [WeedsJS](https://github.com/maxliebscher/WeedsJS). Their [stone](demo/land/LICENSE) and [plant](demo/land/WeedsJS.txt) notices ship with the demo. Rebuild the banks with `node tools/plants.mjs /path/to/WeedsJS`. Append `--lagoon` for seagrass, `--reef` for the shared algae or `--garden` for the coral garden. See the [submerged layouts](docs/rendering.md#submerged-vegetation) for the corresponding WeedsJS inputs. The demo and film stay outside the runtime package.

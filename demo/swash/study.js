@@ -90,7 +90,7 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
   let reef, loading, failure, disposed=false
   async function loadReef(){
     const {meadowPack,createShallows}=await import('./reef.js')
-    const packed=await meadowPack(abort.signal,true)
+    const packed=await meadowPack(abort.signal,'reef')
     if(disposed)return
     reef=createShallows(packed,beach,world.ground)
     scene.add(reef.group)

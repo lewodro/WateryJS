@@ -1,6 +1,6 @@
 // Camera paths of the R04 study, in metres, seconds and radians. Pure
 // functions of time; pointer, wheel and keys are applied on top.
-export const lagoonViews = Object.freeze({ reef: 'Sandbar', cross: 'Dive', up: 'Look up', meadow: 'Seagrass', coral: 'Reef garden', glide: 'Reef dive' })
+export const lagoonViews = Object.freeze({ reef: 'Sandbar', cross: 'Dive', up: 'Look up', meadow: 'Seagrass', coral: 'Reef garden', glide: 'Reef dive', garden: 'Coral garden' })
 export const crossPeriod = 16
 const TAU = 2 * Math.PI
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
@@ -26,6 +26,12 @@ export function basePose(view, t, aspect = 16 / 9) {
     pose = {
       x: .52+.096*Math.sin(.163*t), y: -1.023+.045*Math.sin(.215*t), z: 1.68+.1*Math.cos(.157*t),
       yaw: -.239+.062*Math.sin(.143*t), pitch: -.139+.047*Math.sin(.19*t), fov: 55, wide: 64
+    }
+  } else if (view === 'garden') {
+    // Stay low enough to read the branching crowns against open water.
+    pose = {
+      x: -1.07+.119*Math.sin(.172*t), y: -1.285+.035*Math.sin(.207*t), z: 1.405+.08*Math.cos(.166*t),
+      yaw: .085+.059*Math.sin(.161*t), pitch: -.301+.038*Math.sin(.197*t), fov: 51, wide: 66
     }
   } else if (view === 'glide') {
     // Slow to a zero vertical speed at the moving waterline.

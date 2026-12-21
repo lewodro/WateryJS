@@ -463,6 +463,9 @@ varying vec3 lgTint;
 attribute vec4 lagoonRoot;
 attribute vec4 lagoonHabit;
 attribute vec4 lagoonRange;
+#if LG_BED_SLOPE
+attribute vec2 lagoonSlope;
+#endif
 uniform vec4 lgLevel;
 uniform vec4 lgEye;
 #endif
@@ -489,6 +492,11 @@ void main(){
     q=r.xyz+vec3(planar.x,q.y*(1.-dot(bend,bend)*f*f*.59)*min(1.,2.*size),planar.y)*r.w;
     vec2 lateral=rot*n.xz;
     n=vec3(lateral.x,n.y-dot(lateral,bend)*f*1.45,lateral.y);
+    #if LG_BED_SLOPE
+      vec2 slope=lagoonSlope*uv.y;
+      q.y+=dot(planar,slope)*r.w;
+      n.xz-=slope*n.y;
+    #endif
     lgTint*=h.z*mix(.22,1.29,smoothstep(.06,.91,f));
   #endif
   vec4 w=modelMatrix*vec4(q,1.);

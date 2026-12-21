@@ -26,16 +26,17 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
   const abort = new AbortController()
   const beds=new Map()
   let foliage, shaded, active=null, disposed=false
-  const layout=view=>view==='meadow'?'meadow':view==='coral'||view==='glide'?'reef':null
+  const layout=view=>view==='meadow'||view==='garden'?view:view==='coral'||view==='glide'?'reef':null
   function loadBed(name) {
     const entry={}
     beds.set(name,entry)
     entry.ready=import('./meadow.js').then(async ({meadowPack,createMeadow})=>{
-      const packed=await meadowPack(abort.signal,name==='reef')
+      const packed=await meadowPack(abort.signal,name)
       if(disposed)return
-      foliage??=water.groundMaterial('foliage')
+      const garden=name==='garden'
+      const material=garden?water.groundMaterial('foliage',{bedSlope:true}):(foliage??=water.groundMaterial('foliage'))
       shaded??=water.groundMaterial('sand',{vertexColors:true})
-      entry.bed=createMeadow(packed,site,meshes[0],foliage,shaded,{bare:sand,reef:name==='reef'})
+      entry.bed=createMeadow(packed,site,meshes[0],material,shaded,{bare:sand,reef:name==='reef',garden})
       scene.add(entry.bed.group)
     }).catch(error=>{entry.error=error}).finally(()=>{if(!disposed)invalidate()})
     return entry
@@ -95,6 +96,7 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
     hint: 'WASD to swim · E / Q to rise or dive · Drag to look',
     receiver, site, rig,
     get meadow() { return beds.get('meadow')?.bed },
-    get reef() { return beds.get('reef')?.bed }
+    get reef() { return beds.get('reef')?.bed },
+    get garden() { return beds.get('garden')?.bed }
   }
 }
