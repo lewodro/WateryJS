@@ -37,7 +37,7 @@ export function photonMaterial(u,layer,field) {
 
 // Rooted instances use the same height-dependent phase as the GL pass.
 // Frequencies complete an integer number of cycles at the 1000 s wrap.
-function vegetation(material,u,color,bedSlope){
+function vegetation(material,u,color,bedSlope,detailMap){
   const r=attribute('lagoonRoot','vec4'), h=attribute('lagoonHabit','vec4')
   const t=uniform(u.lgLevel.value,'vec4').w, f=uv().x
   const wave=sin(dot(r.xz,vec2(1.42,.75)).sub(t.mul(1.21265476)).add(f.mul(.86)))
@@ -64,15 +64,25 @@ function vegetation(material,u,color,bedSlope){
   material.positionNode=r.xyz.add(vec3(planar.x,lift,planar.y).mul(r.w))
   const normal=varying(modelNormalMatrix.mul(vec3(lateral.x,ny,lateral.y)).normalize())
   const tint=varying(color.mul(h.z).mul(mix(.22,1.29,smoothstep(.06,.91,f))))
-  return {normal,tint}
+  if(!detailMap)return {normal,tint}
+  // Project in rest space so the fine texture follows the current. A
+  // weighted triplanar lookup avoids UV seams around the tentacle tips.
+  const p=varying(positionGeometry).div(.089)
+  const n0=varying(normalGeometry).normalize(), w=n0.mul(n0)
+  const detail=texture(detailMap,p.yz).mul(w.x).add(texture(detailMap,p.xz).mul(w.y)).add(texture(detailMap,p.xy).mul(w.z))
+  const relief=detail.a.sub(.5).mul(.8).add(detail.b.sub(.5).mul(.67))
+  const pores=detail.g.mul(.32).sub(detail.r.mul(.86)).mul(.46)
+  const strength=varying(h.w).mul(-1.5).add(1.04).clamp(.39,1)
+  return {normal,tint:tint.mul(relief.add(pores).mul(strength).add(1).max(.08))}
 }
 
-export function groundMaterial(u, kind, maps, vertexColors, bedSlope) {
+export function groundMaterial(u, kind, maps, vertexColors, bedSlope, detailMap, occlusionMap) {
   const material = new NodeMaterial()
   material.name = 'Lagoon ground'
   const color=vertexColors?attribute('color','vec3'):vec3(1)
-  const {normal,tint}=kind.x===2?vegetation(material,u,color,bedSlope):{normal:normalWorld,tint:color}
-  material.fragmentNode = wgslFn(groundWGSL)(positionWorld, normal, tint, ...controls(u, kind), ...images([maps.caustic, maps.swell]))
+  const {normal,tint}=kind.x===2?vegetation(material,u,color,bedSlope,detailMap):{normal:normalWorld,tint:color}
+  const albedo=occlusionMap?tint.mul(mix(vec3(1),texture(occlusionMap,uv()).rrr,vec3(1,.93,.84))):tint
+  material.fragmentNode = wgslFn(groundWGSL)(positionWorld, normal, albedo, ...controls(u, kind), ...images([maps.caustic, maps.swell]))
   material.blending = NoBlending
   material.fog = false
   return material

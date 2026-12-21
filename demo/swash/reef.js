@@ -1,5 +1,5 @@
 import {
-  BufferGeometry, Color, DataTexture, DoubleSide, Group, InstancedMesh,
+  BufferAttribute, BufferGeometry, Color, DataTexture, DoubleSide, Frustum, Group, Vector3, InstancedMesh,
   LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshBasicMaterial
 } from 'three'
 import { meadowPack, readBeds } from '../lagoon/bed.js'
@@ -137,7 +137,49 @@ function shelf(x,z){
 
 export { meadowPack }
 
-export function createShallows(packed,beach,ground){
+// The close meshes keep the same three draws. Compact the instance
+// streams only when the view changes appreciably. A generous border
+// covers refraction at the edge and the drift between camera updates.
+function coastalView(group,stats){
+  const sources=group.children.filter(mesh=>mesh.count).map(mesh=>({
+    mesh,poses:mesh.instanceMatrix.array.slice(0,mesh.count*16),
+    colors:mesh.instanceColor.array.slice(0,mesh.count*3)
+  }))
+  const frustum=new Frustum(),clip=new Matrix4()
+  const eye=new Vector3(Infinity,0,0),look=new Vector3(),last=new Vector3()
+  let aspect,field
+  return camera=>{
+    camera.getWorldDirection(look)
+    if(camera.aspect===aspect&&camera.fov===field&&eye.distanceToSquared(camera.position)<.09**2&&look.dot(last)>.9998)return
+    aspect=camera.aspect;field=camera.fov
+    eye.copy(camera.position);last.copy(look)
+    clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    frustum.setFromProjectionMatrix(clip,camera.coordinateSystem,camera.reversedDepth)
+    stats.triangles=stats.draws=0
+    for(const {mesh,poses,colors} of sources){
+      const matrix=mesh.instanceMatrix,tint=mesh.instanceColor
+      let count=0
+      plant: for(let k=0;k<poses.length;k+=16){
+        const x=poses[k+12],y=poses[k+13],z=poses[k+14]
+        for(const {normal:n,constant} of frustum.planes){
+          if(n.x*x+n.y*y+n.z*z+constant< -1.16)continue plant
+        }
+        for(let i=0;i<16;i++)matrix.array[16*count+i]=poses[k+i]
+        for(let i=0;i<3;i++)tint.array[3*count+i]=colors[3*k/16+i]
+        count++
+      }
+      mesh.count=count
+      mesh.visible=count>0
+      if(count){
+        matrix.needsUpdate=tint.needsUpdate=true
+        stats.triangles+=count*mesh.geometry.index.count/3
+        stats.draws++
+      }
+    }
+  }
+}
+
+export function createShallows(packed,beach,ground,ultra=false){
   const group=new Group(), bare=ground.material
   group.name='Reef lagoon'
   group.visible=false
@@ -166,12 +208,24 @@ export function createShallows(packed,beach,ground){
   const pose=new Matrix4(), color=new Color(),stats={count:0,triangles:0,draws:0}
   const sample={}
   const depthAt=(x,z)=>beach.level-beach.surface(x,z,sample).y
-  const beds=readBeds(packed,BufferGeometry,{standsOnly:true,depthAt})
+  const beds=readBeds(packed,BufferGeometry,{standsOnly:!ultra,depthAt})
   for(const {height,capacity,levels,roots,form} of beds){
     const [geometry]=levels
+    for(const unused of levels.slice(1))unused.dispose()
     if(!capacity){geometry.dispose();continue}
     const {position:p,color:c,normal:n}=geometry.attributes
     const cushion=form==='cushionSponge'
+    if(cushion&&ultra){
+      // The full colony already has lobes. Keep the fine pores on top
+      // by projecting the same mat onto its actual footprint.
+      geometry.computeBoundingBox()
+      const {min,max}=geometry.boundingBox, uv=new Float32Array(p.count*2)
+      for(let j=0;j<p.count;j++){
+        uv[2*j]=(p.getX(j)-min.x)/(max.x-min.x)
+        uv[2*j+1]=(p.getZ(j)-min.z)/(max.z-min.z)
+      }
+      geometry.setAttribute('uv',new BufferAttribute(uv,2))
+    }
     const masked=!cushion&&geometry.hasAttribute('uv')
     const mesh=new InstancedMesh(geometry,cushion?pad:masked?forked:sprig,capacity)
     mesh.name=geometry.name
@@ -262,5 +316,5 @@ export function createShallows(packed,beach,ground){
     tips.dispose();forked.dispose()
     skin.dispose();pad.dispose()
   }
-  return {group,show,stats,dispose}
+  return {group,show,stats,dispose,update:ultra?coastalView(group,stats):null}
 }

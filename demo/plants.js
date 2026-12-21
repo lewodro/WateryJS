@@ -5,19 +5,29 @@ export const species = {whiteWaterLily:2,waterCrowfoot:1,yellowIris:1,woodFern:1
 
 // Six instancing prototypes baked from WeedsJS. The scene owns all GPU
 // resources. Only the small packed input survives a change of scene.
-let packed
+let packed, detail, loading
 export async function preparePlants() {
   if(packed)return
   const response = await fetch(new URL('./land/plants.bin',import.meta.url))
   if (!response.ok) throw Error('Could not load the bank plants')
   packed = await response.arrayBuffer()
 }
-function unpack(dusk) {
+export async function prepareDetail(){
+  if(detail)return
+  loading??=fetch(new URL('./land/banks.bin',import.meta.url)).then(response=>{
+    if(!response.ok)throw Error('Missing close-up bank plants')
+    return response.arrayBuffer()
+  })
+  try{detail=await loading}
+  catch(error){loading=null;console.warn('Using standard bank detail',error)}
+}
+function unpack(dusk,close=false) {
   const result = {}
   let offset = 0
   for(const name of Object.keys(species)) {
+    if(close&&species[name]===2)continue
     const g=new BufferGeometry()
-    offset=readPlant(packed,offset,g)
+    offset=readPlant(close?detail:packed,offset,g)
     const {position:{array:position,count:n},color:{array:color}}=g.attributes
     if(dusk&&(name==='whiteWaterLily'||name==='waterCrowfoot')){
       // The evening key is orange already: keep the leaf green, blush the
@@ -44,6 +54,22 @@ function unpack(dusk) {
     result[name]=g
   }
   return result
+}
+
+// Only swap shared prototypes. Placements and the floating pad animation
+// belong to the scene and must survive a quality change.
+export function bankDetail(scene,lake,ultra){
+  const close=!!(ultra&&detail)
+  let types
+  for(const mesh of scene.children){
+    if(!mesh.isInstancedMesh||species[mesh.name]!==1||!!mesh.userData.close===close)continue
+    types??=unpack(lake,close)
+    mesh.geometry.dispose()
+    mesh.geometry=types[mesh.name]
+    mesh.boundingSphere=mesh.boundingBox=null
+    mesh.userData.close=close
+  }
+  return !!types
 }
 
 export function aquaticPlants(scene,{seed,lake,center,bed,light,shelf,clear}) {

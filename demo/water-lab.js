@@ -2,6 +2,7 @@ import * as T from 'three'
 import { setPlay } from './dock.js'
 import { grade } from './grade.js'
 import { createPacer } from './pace.js'
+import { qualityControl } from './quality.js'
 
 const params = new URLSearchParams(location.search)
 const fixed = params.has('frame')
@@ -38,10 +39,15 @@ export async function open(build,{label,views}) {
   let playing = !fixed && !matchMedia('(prefers-reduced-motion: reduce)').matches
   let time = Math.max(0,Number(params.get('frame'))||0), previous = 0, last = null, dirty = false, request = 0, lab, drawing = false
   let transport
-  const pacer = createPacer(params.get('fps') === '30' ? 30 : 60)
+  const quality = qualityControl(r,params,level=>{
+    pacer = createPacer(quality.fps)
+    lab?.setQuality?.(level)
+    resize()
+  })
+  let pacer = createPacer(quality.fps)
   document.body.prepend(r.domElement)
   function resize() {
-    const dpr = Math.min(1.5, Math.max(.5, Number(params.get('dpr')) || devicePixelRatio), Math.sqrt(2380000 / Math.max(1, innerWidth * innerHeight)))
+    const dpr = quality.ratio(Math.min(1.5,devicePixelRatio,Math.sqrt(2380000/Math.max(1,innerWidth*innerHeight))))
     r.setPixelRatio(dpr)
     r.setSize(innerWidth,innerHeight)
     camera.aspect = innerWidth/innerHeight
@@ -71,7 +77,8 @@ export async function open(build,{label,views}) {
     }
     schedule()
   }
-  lab = await build({r,scene,camera,params,seed,fixed,inputs,invalidate})
+  lab = await build({r,scene,camera,params,seed,fixed,inputs,invalidate,quality})
+  quality.shadows(scene)
   const water = lab.water
   if (water?.stats?.renderer !== (r.isWebGPURenderer ? 'webgpu':'webgl2')) throw Error('Water renderer failed to initialise')
   function choose(next) {

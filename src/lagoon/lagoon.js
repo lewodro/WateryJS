@@ -177,15 +177,25 @@ export async function createLagoon({
     if (gpu) maps.coverNode.value = glMaps.lgCover.value
   }
 
-  function groundMaterial(kind = 'sand', { vertexColors = false, bedSlope = false } = {}) {
+  function groundMaterial(kind = 'sand', { vertexColors = false, bedSlope = false, detailMap = null, occlusionMap = null } = {}) {
     const leaf = kind === 'foliage'
     if (kind !== 'sand' && kind !== 'stone' && !leaf) throw new RangeError('Ground kind is sand, stone or foliage')
+    if(occlusionMap&&(kind!=='sand'||!occlusionMap.isTexture))throw new TypeError('Expected a sand occlusion texture')
+    if(detailMap&&(!leaf||!detailMap.isTexture))throw new TypeError('Expected a foliage detail texture')
     const k = new Vector4(leaf ? 2 : kind === 'stone' ? 1 : 0, 0, 0, 0)
-    const material = gpu ? native.groundMaterial(u, k, maps, leaf || vertexColors, bedSlope) : new ShaderMaterial({
+    const material = gpu ? native.groundMaterial(u, k, maps, leaf || vertexColors, bedSlope, detailMap, occlusionMap) : new ShaderMaterial({
       vertexColors: leaf || vertexColors, defines: leaf ? { LG_FOLIAGE: 1, LG_BED_SLOPE: bedSlope ? 1 : 0 } : {},
       name: 'Lagoon ground', uniforms: { ...u, lgKind: { value: k }, lgCaustic: glMaps.lgCaustic, lgSwell: glMaps.lgSwell },
       vertexShader: groundVertexGLSL, fragmentShader: groundFragmentGLSL, blending: NoBlending
     })
+    if (!gpu&&occlusionMap) {
+      material.defines.LG_OCCLUSION=1
+      material.uniforms.lgOcclusion={value:occlusionMap}
+    }
+    if (!gpu&&detailMap) {
+      material.defines.LG_DETAIL=1
+      material.uniforms.lgDetail={value:detailMap}
+    }
     if (leaf) { material.side = DoubleSide; material.name = 'Lagoon foliage' }
     materials.push(material)
     return material

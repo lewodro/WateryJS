@@ -16,7 +16,7 @@ registerHooks({resolve(id,ctx,next) {
   if (id==='three') return {shortCircuit:true,url:three}
   return next(id,ctx)
 }})
-const {getPlantData,getLagoonPlan,plantCatalog}=await import(pathToFileURL(resolve(root,'src/geometry.js')))
+const {getPlantData,getPlantMap,getLagoonPlan,plantCatalog}=await import(pathToFileURL(resolve(root,'src/geometry.js')))
 // Round the foreground bulbs once at export. Only edges with both ends
 // above the stalks are split. Adjacent faces reuse the same tangent-aware
 // midpoint, including the triangles across the cutoff.
@@ -54,7 +54,7 @@ function roundTips({attributes:a,index}){
   return {attributes:{position:p,normal:n,color:c},index:out}
 }
 const chunks=[]
-function pack(name,lod,options) {
+function pack(name,lod,options,target=chunks) {
   const shape=getPlantData(name,{lod,...options})
   const {attributes:a,index}=name==='seaAnemone'&&lod==='near'?roundTips(shape):shape
   const count=a.position.length/3
@@ -67,7 +67,7 @@ function pack(name,lod,options) {
   }
   console.log(name,count,index.length/3)
   for(const a of [new Uint32Array([count,index.length]),p,n,c,new Uint16Array(index)])
-    chunks.push(Buffer.from(a.buffer))
+    target.push(Buffer.from(a.buffer))
   return a.uv
 }
 const reef=process.argv.includes('--reef'), garden=process.argv.includes('--garden')
@@ -100,8 +100,10 @@ if(garden||reef||process.argv.includes('--lagoon')){
   // Keep the relative positions of all the colonies intact.
   const offsetX=garden?-.92:0
   const beds=Object.entries(plan.roots)
+  const shells=[]
+  let mask=0
   chunks.push(Buffer.from([reef?2:1,beds.length]))
-  for(const [kind,roots] of beds){
+  for(const [i,[kind,roots]] of beds.entries()){
     // Retain the colony positions while changing the low red silhouette.
     const name=reef?({reefRose:'antlerAlga',scrollAlga:'cushionSponge'}[kind]??kind):kind
     const header=Buffer.alloc(10)
@@ -112,6 +114,11 @@ if(garden||reef||process.argv.includes('--lagoon')){
     if(garden){
       options.variant=name==='seaAnemone'?1:name==='seaStar'?2:0
       options.maturity=name==='seaStar'?.09:name==='seaAnemone'?.19:.44
+      if(plantCatalog[name].lods.includes('macro')){
+        if(i>=16)throw Error('Too many garden beds')
+        mask|=1<<i
+        pack(name,'macro',options,shells)
+      }
     }
     pack(name,'near',options)
     pack(name,'mid',options)
@@ -138,6 +145,17 @@ if(garden||reef||process.argv.includes('--lagoon')){
   const id=garden?'garden':reef?'reef':'lagoon'
   await writeFile('demo/land/'+id+'.bin',bytes)
   console.log(id,bytes.length,'bytes')
+  if(garden){
+    // A bit per bed. The close-ups reuse the normal pack's roots and colours.
+    const map=getPlantMap('reefSkin')
+    const header=Buffer.from(new Uint16Array([1,mask,map.width,map.height]).buffer)
+    const detail=Buffer.concat([header,...shells,Buffer.from(map.data)])
+    await writeFile('demo/land/corals.bin',detail)
+    console.log('corals',detail.length,'bytes')
+  }
+}else if(process.argv.includes('--banks-close')){
+  for(const [name,lod] of Object.entries(species))if(lod<2)pack(name,'near',{seed:319,maturity:.61,growth:1,wetness:.21})
+  await writeFile('demo/land/banks.bin',Buffer.concat(chunks))
 }else{
   for(const [name,lod] of Object.entries(species))pack(name,lod,{seed:319,maturity:.61,growth:1,wetness:.21})
   await writeFile('demo/land/plants.bin',Buffer.concat(chunks))

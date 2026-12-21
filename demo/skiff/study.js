@@ -41,7 +41,7 @@ function skyDome() {
   return dome
 }
 
-export async function build({ r, scene, camera, params, seed, fixed, inputs, invalidate }) {
+export async function build({ r, scene, camera, params, seed, fixed, inputs, invalidate, quality }) {
   const sim = createSimulation({ seed })
   r.toneMappingExposure = .92
   camera.fov = 43
@@ -90,7 +90,7 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
   const buffer = new T.Vector2()
   scene.add(spray.object)
 
-  const water = await createSkiffWater({ renderer: r, waves, hull, wake, land: landSamples(), optics, sky, mirror: 0.5 })
+  const water = await createSkiffWater({ renderer: r, waves, hull, wake, land: landSamples(), optics, sky, mirror: quality?.level===2?.75:.5 })
   const pointer = { yaw: 0, pitch: 0, zoom: 1 }
   function draw(t, dt, view) {
     if (!Number.isFinite(t) || t < 0) t = 0

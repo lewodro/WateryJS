@@ -33,6 +33,11 @@ try {
     const software=await page.evaluate(()=>study.r.backend.device.adapterInfo.isFallbackAdapter)
     assert.equal(software,true,'Expected a software adapter')
   }
+  assert.equal(await page.inputValue('#quality'),gpu&&!option('software')?'2':'1')
+  async function quality(level){
+    await page.selectOption('#quality',String(level),{force:true})
+    await page.evaluate(()=>renderAt(0))
+  }
   async function snapshot() {
     // Present the fixed frame before reading it back. Switching materials
     // can otherwise capture the previous composition on a busy GPU.
@@ -50,10 +55,10 @@ try {
   // Starting on the sandbar must leave the optional canopy unloaded.
   const packs = []
   page.on('response', r => {
-    const name = /\/(lagoon|reef|garden)(?:-[^/]+)?\.bin(?:\?|$)/.exec(r.url())?.[1]
+    const name = /\/(lagoon|reef|garden|corals)(?:-[^/]+)?\.bin(?:\?|$)/.exec(r.url())?.[1]
     if (name) packs.push(r.ok() ? name : r.status())
   })
-  await page.goto(url + '?study=lagoon&view=reef&frame=0&dpr=1&' + (gpu ? 'gpu' : 'gl'),
+  await page.goto(url + '?study=lagoon&view=reef&frame=0&q=1&dpr=1&' + (gpu ? 'gpu' : 'gl'),
     { waitUntil: 'domcontentloaded', timeout: 60000 })
   await page.waitForFunction(() => window.failure || window.ready, null, { timeout: 60000 })
   assert.equal(await page.evaluate(() => window.failure), undefined)
@@ -133,6 +138,14 @@ try {
   })
   assert.ok(animals)
   const corals = await snapshot()
+  assert.deepEqual(packs, ['lagoon','reef','garden'])
+  await quality(2)
+  await page.waitForFunction(()=>study.lab.garden.group.children.some(m=>m.name.endsWith('Macro')))
+  await page.evaluate(()=>renderAt(0))
+  assert.ok(await page.evaluate(()=>study.lab.garden.stats.triangles>200000))
+  assert.ok(!corals.equals(await snapshot()))
+  await quality(1)
+  assert.ok(await sameLagoonFrame(corals),'High must restore both the shells and the original sand')
   assert.ok(!flowers.equals(corals))
   await page.evaluate(() => { study.choose('meadow'); renderAt(0) })
   assert.ok(await sameLagoonFrame(grass), 'The coral garden must release the shaded sand')
@@ -142,12 +155,12 @@ try {
   assert.ok(!corals.equals(await snapshot()))
   await page.evaluate(() => { study.choose('meadow'); renderAt(2.4) })
   assert.ok(!grass.equals(await snapshot()))
-  assert.deepEqual(packs, ['lagoon', 'reef', 'garden'])
+  assert.deepEqual(packs, ['lagoon', 'reef', 'garden', 'corals'])
   assert.deepEqual(errors, [])
   console.log(stats.renderer, 'lagoon gardens, replay and lazy loading passed')
 
   packs.length = 0
-  await page.goto(url + '?study=swash&view=cove&frame=0&dpr=1&' + (gpu ? 'gpu' : 'gl'),
+  await page.goto(url + '?study=swash&view=cove&frame=0&q=1&dpr=1&' + (gpu ? 'gpu' : 'gl'),
     { waitUntil: 'domcontentloaded', timeout: 90000 })
   await page.waitForFunction(() => window.failure || window.ready, null, { timeout: 90000 })
   assert.equal(await page.evaluate(() => window.failure), undefined)
@@ -162,6 +175,12 @@ try {
   })
   assert.ok(low)
   const coast = await snapshot()
+  await quality(2)
+  const full=await page.evaluate(()=>study.lab.reef.stats)
+  assert.ok(full.draws===3&&full.triangles>140000&&full.triangles<1200000)
+  assert.ok(!coast.equals(await snapshot()))
+  await quality(1)
+  assert.ok(coast.equals(await snapshot()),'The compact shore must restore the original planting')
   assert.ok(!coast.equals(cove))
   await page.evaluate(() => { study.choose('cove'); renderAt(0) })
   assert.ok(cove.equals(await snapshot()), 'Leaving the reef must restore the cove lighting and sand')

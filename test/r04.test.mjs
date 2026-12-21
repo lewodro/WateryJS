@@ -155,9 +155,52 @@ test('the coral garden follows the live site with no per-frame normal sampling',
     }
   }
   assert.ok(rigid>=4&&moving>0)
+  const standard={...bed.stats}
+  const close=await readFile(new URL('../demo/land/corals.bin',import.meta.url))
+  const data=close.buffer.slice(close.byteOffset,close.byteOffset+close.byteLength)
+  assert.ok(data.byteLength<850*1024)
+  const macro=new MeshBasicMaterial(), lit=new MeshBasicMaterial()
+  let disposed=0
+  bed.addCorals(data,texture=>{
+    assert.equal(texture.image.width,128)
+    assert.equal(texture.image.height,128)
+    texture.addEventListener('dispose',()=>disposed++)
+    return macro
+  },sun.water,texture=>{
+    assert.ok(texture.image.data.some(x=>x<120))
+    texture.addEventListener('dispose',()=>disposed++)
+    return lit
+  })
+  bed.addCorals(data,()=>assert.fail('Only one copy per garden'))
+  assert.equal(bed.group.children.length,34)
+  bed.setQuality(2)
+  bed.update(camera,true)
+  const rich={...bed.stats}
+  assert.equal(rich.count,standard.count)
+  assert.ok(rich.triangles>standard.triangles*2&&rich.triangles<750000)
+  assert.equal(floor.material,lit)
+  assert.equal(samples,first)
+  const submissions=versions()
+  bed.update(camera,true)
+  assert.deepEqual(versions(),submissions)
+  for(const mesh of bed.group.children.slice(-7)){
+    assert.equal(mesh.material,macro)
+    assert.ok(mesh.geometry.index.array.every(i=>i<mesh.geometry.attributes.position.count))
+    assert.ok(mesh.geometry.attributes.lagoonSlope.array.every(Number.isFinite))
+  }
+  bed.setQuality(1)
+  bed.update(camera,true)
+  assert.deepEqual(bed.stats,standard)
+  assert.equal(floor.material,shade)
+  assert.ok(bed.group.children.slice(-7).every(m=>!m.visible))
+  bed.setQuality(2)
+  bed.update(camera,true)
+  assert.deepEqual(bed.stats,rich)
   bed.update(camera,false)
   assert.equal(floor.material,bare)
   bed.dispose()
+  assert.equal(disposed,2)
+  macro.dispose();lit.dispose()
   assert.equal(bed.group.children.length,0)
   for(const mesh of [floor,...stones])mesh.geometry.dispose()
   bare.dispose();shade.dispose();shell.dispose()

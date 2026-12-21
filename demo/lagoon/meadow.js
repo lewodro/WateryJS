@@ -1,8 +1,8 @@
 import {
-  BufferAttribute, DataTexture, LinearFilter, DynamicDrawUsage, Frustum, Group, Matrix4, InstancedBufferGeometry,
+  BufferAttribute, DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat, DynamicDrawUsage, Frustum, Group, Matrix4, InstancedBufferGeometry,
   InstancedInterleavedBuffer, InterleavedBufferAttribute, Mesh, Vector3
 } from 'three'
-import { readBeds } from './bed.js'
+import { readBeds, readCorals } from './bed.js'
 export { meadowPack } from './bed.js'
 
 // A soft footprint on the actual sand mesh anchors the blades without
@@ -33,6 +33,59 @@ function contactShade(ground) {
     }
   }
   return {rgb, shade}
+}
+
+// Bake two soft footprints from the planted geometry once. The overhead
+// component anchors bodies, the offset one follows the refracted sun. Only
+// a single mipmapped channel is needed when drawing the sand.
+function footprints(beds,floor,sun) {
+  const size=1024, step=size/16
+  const shade=new Uint8Array(size*size), touch=new Uint8Array(shade.length)
+  function stamp(map,x,z,r,strength){
+    const u=(x+8)*step-.5, v=(z+12)*step-.5
+    if(u<5||u>=size-5||v<5||v>=size-5)return
+    for(let i=Math.ceil(v-r);i<=v+r;i++)for(let j=Math.ceil(u-r);j<=u+r;j++){
+      const d=((i-v)**2+(j-u)**2)/(r*r)
+      if(d<1){
+        const index=i*size+j
+        map[index]=Math.max(map[index],strength*(1-d))
+      }
+    }
+  }
+  for(const {pages,rows,size:count,slopes,rigid} of beds){
+    const p=pages[0].geometry.attributes.position
+    for(let i=0;i<8*count;i+=8){
+      const scale=rows[i+3], c=rows[i+4]*scale, s=rows[i+5]*scale
+      const sx=slopes[i/4],sz=slopes[i/4+1]
+      const slope=Math.max(.4,sun[1]-sx*sun[0]-sz*sun[2])
+      for(let j=0;j<p.count;j++){
+        const dx=c*p.getX(j)-s*p.getZ(j),dz=s*p.getX(j)+c*p.getZ(j)
+        const x=rows[i]+dx,z=rows[i+2]+dz
+        const h=Math.max(0,scale*p.getY(j)-(rigid?0:sx*dx+sz*dz))
+        if(h<.27)stamp(touch,x,z,1.8+h*6,151/(1+10*h))
+        stamp(shade,x-h*sun[0]/slope,z-h*sun[2]/slope,1.45+Math.min(2.5,h*6),rigid?109:87/(1+2*h))
+      }
+    }
+  }
+  // Soften the penumbra over two texels, leaving the points of contact crisp.
+  const pixels=new Uint8Array(shade.length).fill(255)
+  for(let i=2*size;i<pixels.length-2*size;i++){
+    const a=shade[i]+shade[i-1]+shade[i+1]+shade[i-size]+shade[i+size]
+    const b=shade[i-2]+shade[i+2]+shade[i-2*size]+shade[i+2*size]
+    pixels[i]=(255-touch[i])*(1-(a*2+b)/(14*255))
+  }
+  const pos=floor.attributes.position,uv=new Float32Array(pos.count*2)
+  for(let i=0;i<pos.count;i++){
+    uv[i*2]=(pos.getX(i)+8)/16
+    uv[i*2+1]=(pos.getZ(i)+12)/16
+  }
+  floor.setAttribute('uv',new BufferAttribute(uv,2))
+  const map=new DataTexture(pixels,size,size,RedFormat)
+  map.generateMipmaps=true
+  map.minFilter=LinearMipmapLinearFilter
+  map.magFilter=LinearFilter
+  map.needsUpdate=true
+  return map
 }
 
 // Splat the actual middle-detail vertices into an overhead colour survey.
@@ -140,7 +193,7 @@ export function createMeadow(packed,site,floor,material,sand,{bare=floor.materia
       size++
     })
     count+=size
-    beds.push({pages,rows,size,height,slopes})
+    beds.push({pages,rows,size,height,slopes,rigid:flex===0})
   }
   if(!floor.geometry.attributes.color){
     floorColor.array.set(rgb)
@@ -152,14 +205,37 @@ export function createMeadow(packed,site,floor,material,sand,{bare=floor.materia
   const clip=new Matrix4(), frustum=new Frustum()
   const stats={count,draws:0,triangles:0}
   const detail=garden?2.16:reef?1.31:1.52, middle=garden?4.18:reef?3.12:3.59
-  let lens=0,aspect=0
+  let lens=0,aspect=0,quality=1,skin,occlusion,litSand
+  function setQuality(level){
+    if(quality===level)return
+    quality=level
+    lens=0
+  }
+  function addCorals(data,materialFor,sun,sandFor){
+    if(skin||!garden||!beds.length)return
+    const {shapes,map}=readCorals(data,InstancedBufferGeometry,beds.length)
+    const close=materialFor(map)
+    skin=map
+    if(sandFor){
+      occlusion=footprints(beds,floor.geometry,sun)
+      litSand=sandFor(occlusion)
+    }
+    for(const {i,geometry} of shapes){
+      const bed=beds[i]
+      const batch=page(geometry,close,bed.size,bed.height,true,bed.rigid)
+      batch.mesh.name=geometry.name
+      bed.pages.push(batch)
+      group.add(batch.mesh)
+    }
+    lens=0
+  }
   function update(camera,visible) {
     if(visible&&!group.visible){
       floorColor.array.set(rgb)
       floorColor.needsUpdate=true
     }
     group.visible=visible
-    floor.material=visible?sand:bare
+    floor.material=visible?(quality===2&&litSand?litSand:sand):bare
     if (!visible) return
     camera.updateMatrixWorld()
     camera.getWorldDirection(look)
@@ -171,6 +247,8 @@ export function createMeadow(packed,site,floor,material,sand,{bare=floor.materia
     lens=camera.fov; aspect=camera.aspect
     clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
     frustum.setFromProjectionMatrix(clip,camera.coordinateSystem,camera.reversedDepth)
+    const nearRange=detail*(quality===2?1.56:quality?1:.72)
+    const midRange=middle*(quality===2?1.33:quality?1:.8)
     stats.draws=stats.triangles=0
     for (const {pages,rows,size,height,slopes} of beds) {
       for (const p of pages) p.geometry.instanceCount=0
@@ -184,12 +262,15 @@ export function createMeadow(packed,site,floor,material,sand,{bare=floor.materia
         if (d>12**2) continue
         // Stagger the hand-off by root and overlap by at least the
         // distance the eye may travel between two culling updates.
-        const near=detail+.17*rows[k+4], mid=middle+.36*rows[k+5]
-        for(let tier=0;tier<3;tier++){
-          const start=tier===0?-1:tier===1?near:mid
-          const end=tier===0?near:tier===1?mid:11.42
+        const near=nearRange+.17*rows[k+4], mid=midRange+.36*rows[k+5]
+        // The extra pass uses exactly the same root, tilt and sway. The
+        // existing fade windows shrink the two silhouettes across the seam.
+        const macro=quality===2&&pages[3]?2.1+.19*rows[k+5]:-1
+        for(let tier=macro>0?-1:0;tier<3;tier++){
+          const start=tier<0?-1:tier===0?macro:tier===1?near:mid
+          const end=tier<0?macro:tier===0?near:tier===1?mid:11.42
           if(d<Math.max(0,start-.42)**2||d>(end+.42)**2)continue
-          const p=pages[tier], base=p.data.stride*p.geometry.instanceCount++, dst=p.data.array
+          const p=pages.at(tier), base=p.data.stride*p.geometry.instanceCount++, dst=p.data.array
           for(let m=0;m<8;m++)dst[base+m]=rows[k+m]
           dst[base+8]=start-.28; dst[base+9]=start+.28
           dst[base+10]=end-.28; dst[base+11]=end+.28
@@ -215,10 +296,12 @@ export function createMeadow(packed,site,floor,material,sand,{bare=floor.materia
     if (!beds.length) return
     group.removeFromParent()
     cover.map.dispose()
+    skin?.dispose()
+    occlusion?.dispose()
     if(group.visible)floor.material=bare
     for (const {pages} of beds) for(const {geometry} of pages) geometry.dispose()
     group.clear()
     beds.length=0
   }
-  return {group,update,dispose,stats,cover}
+  return {group,update,dispose,stats,cover,setQuality,addCorals}
 }

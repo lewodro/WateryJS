@@ -459,6 +459,14 @@ export const groundVertexGLSL = /* glsl */`
 varying vec3 lgWorld;
 varying vec3 lgNormalW;
 varying vec3 lgTint;
+#ifdef LG_OCCLUSION
+varying vec2 lgSandUV;
+#endif
+#ifdef LG_DETAIL
+varying vec3 lgRest;
+varying vec3 lgDirection;
+varying float lgStrength;
+#endif
 #ifdef LG_FOLIAGE
 attribute vec4 lagoonRoot;
 attribute vec4 lagoonHabit;
@@ -471,6 +479,9 @@ uniform vec4 lgEye;
 #endif
 void main(){
   vec3 q=position,n=normal;
+  #ifdef LG_OCCLUSION
+    lgSandUV=uv;
+  #endif
   #ifdef USE_COLOR
     lgTint=color;
   #else
@@ -478,6 +489,11 @@ void main(){
   #endif
   #ifdef LG_FOLIAGE
     vec4 r=lagoonRoot,h=lagoonHabit;
+    #ifdef LG_DETAIL
+      lgRest=position/.089;
+      lgDirection=normal;
+      lgStrength=clamp(1.04-1.5*h.w,.39,1.);
+    #endif
     float t=lgLevel.w,f=uv.x;
     float wave=sin(dot(r.xz,vec2(1.42,.75))-t*1.21265476+f*.86);
     float eddy=sin(dot(r.xz,vec2(-.82,2.4))-t*.74141587+f*.61);
@@ -508,7 +524,30 @@ void main(){
 export const groundFragmentGLSL = [
   header(['lgCaustic', 'lgSwell']), library, ground,
   'varying vec3 lgWorld;', 'varying vec3 lgNormalW;', 'varying vec3 lgTint;',
-  'void main(){gl_FragColor=lgGround(lgWorld,lgNormalW,lgTint,dFdx(lgWorld),dFdy(lgWorld));}'
+  /* glsl */`
+  #ifdef LG_OCCLUSION
+    uniform sampler2D lgOcclusion;
+    varying vec2 lgSandUV;
+  #endif
+  #ifdef LG_DETAIL
+    uniform sampler2D lgDetail;
+    varying vec3 lgRest;
+    varying vec3 lgDirection;
+    varying float lgStrength;
+  #endif
+  void main(){
+    vec3 tint=lgTint;
+    #ifdef LG_OCCLUSION
+      tint*=mix(vec3(1.),texture2D(lgOcclusion,lgSandUV).rrr,vec3(1.,.93,.84));
+    #endif
+    #ifdef LG_DETAIL
+      vec3 w=normalize(lgDirection); w*=w;
+      vec4 d=texture2D(lgDetail,lgRest.yz)*w.x+texture2D(lgDetail,lgRest.xz)*w.y+texture2D(lgDetail,lgRest.xy)*w.z;
+      float shade=(d.a-.5)*.8+(d.b-.5)*.67+(d.g*.32-d.r*.86)*.46;
+      tint*=max(.08,1.+shade*lgStrength);
+    #endif
+    gl_FragColor=lgGround(lgWorld,lgNormalW,tint,dFdx(lgWorld),dFdy(lgWorld));
+  }`
 ].join('\n')
 
 export const compositeVertexGLSL = 'varying vec2 lgCoord; void main(){lgCoord=uv;gl_Position=vec4(position.xy,0.,1.);}'

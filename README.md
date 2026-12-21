@@ -61,7 +61,7 @@ In [Beach](https://maxliebscher.github.io/WateryJS/?study=swash&view=reef), watc
 
 [![Knobby sea star in a sunlit sand channel between sea fans and anemones](docs/media/coral-garden.webp)](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=garden)
 
-[Swim through the coral garden](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=garden) with **WASD**. Follow the sandy gap past a pineapple sea cucumber and look for the star between the anemones. The fans and tentacles bend in the current. [Inspect the individual forms in WeedsJS](https://maxliebscher.github.io/WeedsJS/plants.html?site=coralGarden).
+[Swim through the coral garden](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=garden) with **WASD**. Follow the sandy gap past a pineapple sea cucumber and look for the star between the anemones. The fans and tentacles bend in the current. Switch between [Ultra](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=garden&q=2) and [High](https://maxliebscher.github.io/WateryJS/?study=lagoon&view=garden&q=1) to see the extra branches, grooves and pores up close. [Inspect the individual forms in WeedsJS](https://maxliebscher.github.io/WeedsJS/plants.html?site=coralGarden).
 
 ### A wave folds, a plate gives way
 
@@ -100,6 +100,8 @@ npm run dev
 ```
 
 Open the local address printed by Vite. The main lab is at `/` and the cove is at `/examples/lab.html`. To try any gallery scene locally, copy the part of its link beginning with `?` after the local address. Try `/?scene=lake&view=snell&env=original` first.
+
+Use **Quality** in the dock on any of the 21 scenes. Hardware WebGPU starts on **Ultra** with extra samples and longer detail ranges in the lagoon. WebGL 2 starts on **High**. **Eco** cuts resolution and caps animation at 30 FPS. The lab remembers manual changes. A link can override the selection with `?q=2` for Ultra, `?q=1` for High or `?q=0` for Eco.
 
 The main lab selects WebGPU when available and falls back to WebGL 2. Use `?gpu` to require native WebGPU or `?gl` to exercise WebGL 2. In the cove, **Space** pauses, **H** hides the controls and **R** restarts the camera flight.
 
@@ -171,4 +173,4 @@ The browser checks use Playwright Chromium. Install it with `npx playwright inst
 
 WateryJS is released under the [MIT license](LICENSE). The wind spectrum, shoaling, run-up, sediment and water optics are implemented in WateryJS. [Three.js](https://threejs.org/) is the runtime peer dependency.
 
-The lab uses [GeoloJS](https://github.com/maxliebscher/GeoloJS/commit/b634f3b3ea13c9a62a46fed70a32103f01bc8370) stones and six bank and pond plants from [WeedsJS](https://github.com/maxliebscher/WeedsJS/commit/402008b3d6c0963514a0c50bf97635c78f50a1da). The meadow, reef and coral garden use additional submerged forms from [WeedsJS](https://github.com/maxliebscher/WeedsJS). Their [stone](demo/land/LICENSE) and [plant](demo/land/WeedsJS.txt) notices ship with the demo. Rebuild the banks with `node tools/plants.mjs /path/to/WeedsJS`. Append `--lagoon` for seagrass, `--reef` for the shared algae or `--garden` for the coral garden. See the [submerged layouts](docs/rendering.md#submerged-vegetation) for the corresponding WeedsJS inputs. The demo and film stay outside the runtime package.
+The lab uses [GeoloJS](https://github.com/maxliebscher/GeoloJS/commit/b634f3b3ea13c9a62a46fed70a32103f01bc8370) stones and six bank and pond plants from [WeedsJS](https://github.com/maxliebscher/WeedsJS/commit/402008b3d6c0963514a0c50bf97635c78f50a1da). The meadow, reef and coral garden use additional submerged forms from [WeedsJS](https://github.com/maxliebscher/WeedsJS). Their [stone](demo/land/LICENSE) and [plant](demo/land/WeedsJS.txt) notices ship with the demo. Rebuild the banks with `node tools/plants.mjs /path/to/WeedsJS`. Append `--banks-close` for the [fine bank meshes](https://github.com/maxliebscher/WeedsJS/commit/ab0021cce232364daf6ddbbbdae975a2c0e6427c), `--lagoon` for seagrass, `--reef` for the shared algae or `--garden` for both coral garden packs. See the [submerged layouts](docs/rendering.md#submerged-vegetation) for the corresponding WeedsJS inputs. The demo and film stay outside the runtime package.

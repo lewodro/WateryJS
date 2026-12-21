@@ -38,6 +38,7 @@ export function dock(current,{primary=false,cove=false}={}){
         ${button('next','Next scene',icon('next'))}
       </div>
       ${primary||cove?'':'<label class="lens">'+icon('camera')+'<select id="view" aria-label="Camera"></select>'+icon('chevron')+'</label>'}
+      <label class="quality"><span>Quality</span><select id="quality" aria-label="Quality"><option value="2">Ultra</option><option value="1">High</option><option value="0">Eco</option></select>${icon('chevron')}</label>
       <div class="actions">
         ${primary||cove?button('plants','Vegetation',icon('leaf')+'<span>Vegetation</span><i></i>'):''}
         ${button('reset',primary?'Reset camera':'Restart',icon('reset'))}
@@ -76,7 +77,7 @@ export function dock(current,{primary=false,cove=false}={}){
     const view=$('view')?.value
     if(current==='swash'&&view==='reef'&&id==='lagoon')target.searchParams.set('view','glide')
     if(current==='lagoon'&&(view==='glide'||view==='coral'||view==='garden')&&id==='swash')target.searchParams.set('view','reef')
-    for(const k of ['gpu','gl','dpr','seed','fps','bake','bench','env'])if(from.has(k))target.searchParams.set(k,from.get(k))
+    for(const k of ['gpu','gl','q','dpr','seed','fps','bake','bench','env'])if(from.has(k))target.searchParams.set(k,from.get(k))
     location.assign(target)
   }
   area.onchange=()=>{area.blur();go(area.value)}

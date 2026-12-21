@@ -14,13 +14,13 @@ const shots={
   berg:{eye:null,fov:46}
 }
 // ?eye=x,y,z,x,y,z places the camera by hand.
-export async function build({r,scene,camera,params,seed,inputs}){
+export async function build({r,scene,camera,params,seed,inputs,quality}){
   const gpu=!!r.isWebGPURenderer
   const sunlight=[1,.70,.43],sun=[-.80,.34,.42],optics={calm:1,fog:.00021,sun,sunlight,intensity:1.9,
     horizon:[.95,.70,.62,5.2],zenith:[.085,.20,.49,.55],volume:[.003,.068,.112],density:.8}
   const sea=await createOpenSea({renderer:r,seed,optics,scene:true,physicsGrid:64,windGain:.34,swellGain:.16,
     grid:{step:.3,growth:.034}})
-  const glacier=await createGlacier({renderer:r,seed,sea,detail:Number(params.get('detail'))||.7,events:[{at:5,where:-18,size:.9},{at:42,where:-104,size:.6},{at:80,where:52,size:.7}]})
+  const glacier=await createGlacier({renderer:r,seed,sea,detail:Number(params.get('detail'))||(quality?.level===2?1.15:.7),events:[{at:5,where:-18,size:.9},{at:42,where:-104,size:.6},{at:80,where:52,size:.7}]})
   const land=await createLand(glacier.front,{gpu,seed:seed%7})
   scene.add(sea.object,land.mesh,glacier.object)
   const direction=new T.Vector3(...sun).normalize()

@@ -23,7 +23,7 @@ const shots = {
   profile: { eye: [-2.64, .48, 1.73], target: [.25, .085, .9], drift: .02 }
 }
 
-export async function build({ r, scene, camera, params, seed, fixed, inputs, invalidate }) {
+export async function build({ r, scene, camera, params, seed, fixed, inputs, invalidate, quality = {level:1} }) {
   const beach = createBeach({ seed })
   const train = createWaveTrain({ seed, anchor: 6.0, depth: .4 })
   const swash = await createSwashSimulation({ renderer: r, backend: params.get('solver') ?? 'auto', beach, waves: train })
@@ -87,13 +87,22 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
   }
 
   const abort=new AbortController()
-  let reef, loading, failure, disposed=false
+  let reef, loading, failure, rebuildReef, disposed=false
   async function loadReef(){
     const {meadowPack,createShallows}=await import('./reef.js')
     const packed=await meadowPack(abort.signal,'reef')
     if(disposed)return
-    reef=createShallows(packed,beach,world.ground)
-    scene.add(reef.group)
+    let close
+    rebuildReef=level=>{
+      if((level===2)===close)return
+      const visible=reef?.group.visible
+      reef?.dispose()
+      close=level===2
+      reef=createShallows(packed,beach,world.ground,close)
+      scene.add(reef.group)
+      if(visible)reef.show(true)
+    }
+    rebuildReef(quality.level)
   }
   if(params.get('view')==='reef'){
     try{await loadReef()}catch(error){dispose();throw error}
@@ -118,6 +127,7 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
     swash.advance(Math.max(0, t))
     last = t
     aim(t, dt, view)
+    if(show)reef?.update?.(camera)
     float(swash.displayClock - 2 * (swash.glide ?? 0))
     water.render(scene, camera, t)
   }
@@ -150,6 +160,7 @@ export async function build({ r, scene, camera, params, seed, fixed, inputs, inv
 
   return {
     water, draw, proof, dispose, reset,
+    setQuality(level){rebuildReef?.(level)},
     resize() { invalidate?.() },
     hint: 'Drag or use arrows to look · Scroll to zoom',
     get reef() { return reef },

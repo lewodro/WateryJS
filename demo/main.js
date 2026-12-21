@@ -5,7 +5,8 @@ import { createAirProbe, createWaterSpray, createSplash, createSurfSplash, creat
 import { wadeStudy } from './wade.js'
 import { inland as names, setPlay } from './dock.js'
 import { createPacer } from './pace.js'
-import { preparePlants } from './plants.js'
+import { qualityControl } from './quality.js'
+import { preparePlants, prepareDetail, bankDetail } from './plants.js'
 import { shore, surfStudy } from './shore.js'
 import { gustStudy } from './gust.js'
 import { creek } from './creek.js'
@@ -101,7 +102,7 @@ async function start() {
   let clipEnded = false
   const soundMix = () => ({current: {creek:0.43,rapids:0.94,falls:1,rain:0.28,lake:0.03,shore:0.49}[mode],
     wind:site.settings.wind, rain:site.settings.rain, gain:mode === 'rapids' ? 0.57 : 0.73})
-  let preparing, splash = null
+  let preparing, splash = null, selection=0
   // The surf throws real sheets and mist. Other scenes keep plain drops.
   async function splashes() {
     const old = splash, zone = site.settings.sheet?.zone
@@ -121,6 +122,23 @@ async function start() {
       diffuse:sunlight.map(v=>v*.6), ambient:[.57,.6,.62], source:createSurfSplash(zone)})
     await water.setSplash(splash)
   }
+  const quality=qualityControl(r,params,async level=>{
+    pacer=createPacer(quality.fps)
+    water.set({mirror:mirrorScale(),lightField:lightSize(mode)})
+    resize()
+    if(neutral||mode==='shore')return
+    const target=scene
+    if(level===2)await prepareDetail()
+    if(scene===target&&quality.level===level&&bankDetail(scene,site.lake,level===2)){
+      r.shadowMap.needsUpdate=true
+      refresh()
+    }
+  })
+  const mirrorScale=()=>+(params.get('mirror')??(quality.level===2?.66:quality.level===0||innerWidth<700?0:.46))
+  function lightSize(name){
+    if(name!=='creek'&&name!=='lake')return 0
+    return Number(params.get('light')??(params.has('lean')?0:quality.level===2?768:!quality.level||innerWidth<700?256:448))
+  }
   function discard(scene,site){
     site.probe?.dispose()
     site.settings.survey?.dispose()
@@ -128,6 +146,7 @@ async function start() {
     release(scene)
   }
   async function choose(name,replant=false) {
+    const version=++selection
     preparing?.abort()
     if (name === mode && !replant) return false
     const next = new T.Scene()
@@ -155,21 +174,28 @@ async function start() {
     landscape.settings.crossing=swim ? Number(params.get('port') ?? .105) : 0
     landscape.settings.surfaceSpeed=Number(params.get('surfaceSpeed') ?? (name==='lake' ? .27 : name==='creek' ? .34 : 1))
     landscape.settings.causticSpeed=Number(params.get('causticSpeed') ?? (swim ? .18 : .24))
-    landscape.settings.lightField=swim ? Number(params.get('light') ?? (params.has('lean')?0:innerWidth<700?256:448)) : 0
+    if(!neutral&&name!=='shore'&&quality.level===2){
+      await prepareDetail()
+      if(version!==selection){discard(next,landscape);return false}
+      if(quality.level===2)bankDetail(next,landscape.lake,true)
+    }
+    landscape.settings.lightField=lightSize(name)
+    quality.shadows(next)
     if(landscape.settings.foamDrift){
       landscape.settings.foamDrift=Number(params.get('drift') ?? (params.has('lean')?0:
         innerWidth<700?960:landscape.settings.foamDrift))
     }
+    const ultra=quality.level===2&&!params.has('lean')
     landscape.settings.airProbe=null
     if (swim && !params.has('noProbe')) {
-      landscape.probe=createAirProbe(r,{size:innerWidth<700?256:512,samples,
+      landscape.probe=createAirProbe(r,{size:ultra?768:innerWidth<700?256:512,samples,
         type:r.isWebGPURenderer || r.extensions.has('EXT_color_buffer_float') ? T.HalfFloatType:T.UnsignedByteType})
       landscape.settings.airProbe=landscape.probe.capture(next,landscape.lake?2.54:.08,0,landscape.lake?2.35:1.04)
     }
-    if (params.has('survey') || swim || (innerWidth>=700 && !params.has('lean'))) {
+    if (ultra || params.has('survey') || swim || (innerWidth>=700 && !params.has('lean'))) {
       const span = landscape.lake ? 7 : name==='shore'?9:3.5
       landscape.settings.survey = createBedSurvey(r,{minX:-span,maxX:span,minZ:name==='shore'?-17:-5,maxZ:4,
-        width:1024,height:1024,type:r.isWebGPURenderer || r.extensions.has('EXT_color_buffer_float') ?
+        width:ultra?1536:1024,height:ultra?1536:1024,type:r.isWebGPURenderer || r.extensions.has('EXT_color_buffer_float') ?
           T.HalfFloatType : T.UnsignedByteType}).capture(next)
     } else landscape.settings.survey = null
     if (water) {
@@ -203,7 +229,7 @@ async function start() {
   await choose(names.includes(params.get('scene')) ? params.get('scene') : 'creek')
   water = await createWater({renderer:r,seed,detail:!params.has('lean'),samples,backend:params.get('bake') ?? 'auto',...site.settings,
     dynamics: +(params.get('cells') ?? (params.has('lean') || !r.isWebGPURenderer && !r.extensions.has('EXT_color_buffer_float') ? 0 : 384)),
-    mirror: +(params.get('mirror') ?? (innerWidth < 700 ? 0 : 0.46)), sediment:0.72,
+    mirror: mirrorScale(), sediment:0.72,
     debug: params.get('debug') ?? 'final'})
   await splashes()
   const listener=createWaterListener({water})
@@ -334,7 +360,7 @@ async function start() {
   function resize() {
     snellMargin=undefined
     const dpr = Math.min(1.75,devicePixelRatio,Math.sqrt(2304000/(innerWidth*innerHeight)))
-    r.setPixelRatio(+(params.get('dpr') || dpr))
+    r.setPixelRatio(quality.ratio(dpr))
     r.setSize(innerWidth,innerHeight)
     camera.aspect = innerWidth/innerHeight
     camera.updateProjectionMatrix()
@@ -352,7 +378,7 @@ async function start() {
     status.hidden = true
     refresh()
   }
-  const pacer = createPacer(params.get('fps') === '30' ? 30 : 60)
+  let pacer = createPacer(quality.fps)
   function update(now) {
     request = undefined
     if (document.hidden || warming) return

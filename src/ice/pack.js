@@ -81,6 +81,11 @@ function stamp(points,halo,depth,seed,inset=3){
   const g=new BufferGeometry()
   g.setAttribute('position',new BufferAttribute(new Float32Array(p),3))
   g.setAttribute('color',new BufferAttribute(new Float32Array(c),3))
+  // The batch transform reads a normal even on this unlit chart. The
+  // encoded distance in position.y is data, not a surface slope.
+  const up=new Float32Array(p.length)
+  for(let i=1;i<up.length;i+=3)up[i]=1
+  g.setAttribute('normal',new BufferAttribute(up,3))
   g.setIndex(index)
   return g
 }

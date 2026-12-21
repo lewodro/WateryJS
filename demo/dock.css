@@ -19,7 +19,10 @@ svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 #brand{padding:0 5px}
 .mark{color:var(--mint);width:26px;height:26px;stroke-width:2}
 strong{font-size:19px;letter-spacing:-.8px;font-weight:700}
-.picker,.lens{background:var(--wash);border:1px solid #ebfff412;border-radius:14px;min-height:48px}
+.quality{position:relative;display:flex;align-items:center;width:92px;flex-shrink:0}
+.quality span{position:absolute;top:5px;left:11px;font:600 10px/14px system-ui;letter-spacing:1.15px;color:var(--mint);text-transform:uppercase;pointer-events:none}
+#quality{padding:12px 23px 0 11px;font-size:15px}
+.picker,.lens,.quality{background:var(--wash);border:1px solid #ebfff412;border-radius:14px;min-height:48px}
 .choice,.lens{position:relative;display:flex;align-items:center;justify-content:center}
 .choice{width:128px}
 select{min-width:0;width:100%;border-radius:10px;height:46px;padding:0 28px 0 12px;font-size:14px}
@@ -54,7 +57,10 @@ small{font-size:12px;color:#c1d4d1;line-height:20px;text-align:center}
 footer:has(section#dive:not([hidden])) small,footer:not(:has(> :not([hidden]))),#panel.folded header>:not(#brand),#panel.folded :is(footer,strong){display:none}
 #panel.folded{padding:4px;border-radius:50%}
 @media(hover:hover){button:hover,#plants:hover,select:hover{background:#bdfff11b;color:white}#play:hover{background:#dcfff5;color:#081b18}}
-@media(max-width:735px){
+@media(max-width:815px){
+  .quality{width:80px}
+  .quality span{letter-spacing:.8px;font-size:9px}
+  #quality{font-size:14px}
   #panel{padding:8px;bottom:max(10px,env(safe-area-inset-bottom));max-width:calc(100% - 16px);border-radius:19px}
   header{gap:7px}strong{display:none}
   .choice{width:118px}
@@ -69,13 +75,21 @@ footer:has(section#dive:not([hidden])) small,footer:not(:has(> :not([hidden]))),
   section#dive{gap:3px}
   .angles{padding-left:3px}
 }
-@media(max-width:565px){
+@media(max-width:650px){
   #panel:not(.folded){width:min(440px,calc(100% - 14px))}
-  header{flex-wrap:wrap;gap:6px}
-  .picker,.choice{flex:1}
-  .picker{min-width:0}
-  .choice{min-width:0}
-  .lens{order:4;width:100%;flex-basis:100%;min-height:36px;border-radius:11px}
+  header{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"brand picker actions" "lens lens quality";gap:6px}
+  header:not(:has(.lens)){grid-template-areas:"brand picker picker" "quality quality actions"}
+  #panel.folded header{display:flex}
+  #brand{grid-area:brand}
+  .picker{grid-area:picker;min-width:0}
+  .choice{flex:1;min-width:0}
+  .actions{grid-area:actions;justify-content:flex-end}
+  .quality,.lens{width:100%;min-height:36px;border-radius:11px}
+  .lens{grid-area:lens}
+  .quality{grid-area:quality;min-width:80px;max-width:126px}
+  .quality span{display:none}
+  #quality{height:36px;font-size:14px;padding-top:0}
+  header:not(:has(.lens)) #plants span{display:inline}
   #view{height:36px;font-size:14px}
   #plants i{display:none}
   .actions button,.picker button{padding:0;min-width:35px}

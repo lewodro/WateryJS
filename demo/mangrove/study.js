@@ -20,17 +20,22 @@ const waves=1.9
 // dotted lines along distant crests in the other.
 const shade=[.165,.23,.235],sea=[.255,.345,.33]
 
-export async function build({r,scene,camera,params,seed,inputs}){
+export async function build({r,scene,camera,params,seed,inputs,quality}){
   const site=createSite(scene,seed)
   // The reflected camera clips the dome at the water. Below that edge it would
   // see black, and every distant crest would get a dark dotted rim.
   scene.background=new Color(...sea)
   const small=innerWidth<700
   const float=r.isWebGPURenderer||r.extensions.has('EXT_color_buffer_float')
-  const survey=createBedSurvey(r,{...area,width:768,height:768,type:float?HalfFloatType:UnsignedByteType}).capture(scene)
+  const lighting=level=>({
+    lightField:float?level===2?640:small||level===0?256:384:0,
+    mirror:level===2?.42:small||level===0?.16:.22
+  })
+  const size=quality?.level===2?1280:768
+  const survey=createBedSurvey(r,{...area,width:size,height:size,type:float?HalfFloatType:UnsignedByteType}).capture(scene)
   const water=await createWater({renderer:r,seed,detail:true,backend:params.get('bake')??'auto',
     field:site.field,bank:site.bank,weatherField:site.weather,survey,
-    dynamics:float?small?320:448:0,lightField:float?small?256:384:0,mirror:small?.16:.22,crossing:.105,
+    dynamics:float?small?320:448:0,...lighting(quality?.level),crossing:.105,
     // Rays that leave the mirrored picture end here. Those off the back of a
     // crest point at or below the horizon, see seaward(). The steep ones meet
     // the canopy.
@@ -85,6 +90,7 @@ export async function build({r,scene,camera,params,seed,inputs}){
     foam.render(r,camera)
   }
   return {water,site,draw,
+    setQuality(level){water.set(lighting(level))},
     prepare(t,view){place(view);return water.prepare(scene,camera,t)},
     reset(){last=null},
     proof(){

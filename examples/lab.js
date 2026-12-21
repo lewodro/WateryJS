@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {dock,setPlay} from '../demo/dock.js'
+import {qualityControl} from '../demo/quality.js'
 import {grade} from '../demo/grade.js'
 import {createWaterUniforms,getWaterPreset,createSplashPool,createBuoyancySolver,
   createWetnessTracker,sampleWaveHeight} from '../src/index.js'
@@ -234,13 +235,16 @@ function renderAt(t){
  renderer.autoClear=false;renderer.render(sheet,camera);if(!under)renderer.render(fx,camera);renderer.autoClear=true
  renderer.setRenderTarget(null);renderer.render(output,flat)
 }
+let repaint
+const quality=qualityControl(renderer,params,()=>{resize();repaint?.()})
 function resize(){
- const w=innerWidth,h=innerHeight,ratio=capture?1:min(devicePixelRatio,1.5,1920/w)
+ const w=innerWidth,h=innerHeight,ratio=capture?1:quality.ratio(min(devicePixelRatio,1.5,1920/w))
  camera.aspect=w/h;renderer.setPixelRatio(ratio);renderer.setSize(w,h,false)
  renderer.getDrawingBufferSize(u.res.value)
  const {x,y}=u.res.value
  for(const f of [opaque,final])f.setSize(x,y)
- reflected.setSize(Math.ceil(x*.58),Math.ceil(y*.58))
+ const scale=quality.level===2?.86:quality.level?.58:.36
+ reflected.setSize(Math.ceil(x*scale),Math.ceil(y*scale))
  dissolve=0
 }
 function stats(){return [renderer.info.render.calls,renderer.info.render.triangles,spray.activeCount]}
@@ -274,9 +278,10 @@ if(!capture){
  }
  let last=0,id=0,drag=null
  function schedule(){if(!document.hidden&&!id)id=requestAnimationFrame(loop)}
+ repaint=schedule
  function loop(now){
    id=0
-   if(!freeze&&last&&now-last<16.3){schedule();return}
+   if(!freeze&&last&&now-last<1000/quality.fps-.4){schedule();return}
    const d=last?min(.066,(now-last)/1000):0;last=now
    if(!freeze){clock+=d;if(clock>=15){hold();clock-=15;start-=15}}
    const dest=Number(dive)

@@ -1,12 +1,38 @@
-import { BufferAttribute } from 'three'
+import { BufferAttribute, DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping } from 'three'
 import { readPlant } from '../plant-data.js'
 
 export async function meadowPack(signal, layout = 'meadow') {
-  const url = layout === 'garden' ? new URL('../land/garden.bin', import.meta.url) :
+  const url = layout === 'corals' ? new URL('../land/corals.bin', import.meta.url) :
+    layout === 'garden' ? new URL('../land/garden.bin', import.meta.url) :
     layout === 'reef' ? new URL('../land/reef.bin', import.meta.url) : new URL('../land/lagoon.bin', import.meta.url)
   const response = await fetch(url, { signal })
   if (!response.ok) throw new Error('Could not load the lagoon plants')
   return response.arrayBuffer()
+}
+
+// Sparse macro meshes in bed order, followed by one tileable RGBA map.
+// This payload contains no site data and is only used for close inspection.
+export function readCorals(packed, Geometry, count) {
+  const view=new DataView(packed)
+  const mask=view.getUint16(2,true), w=view.getUint16(4,true), h=view.getUint16(6,true)
+  if(view.getUint16(0,true)!==1||!mask||mask>=2**count||!w||!h)throw Error('Invalid coral header')
+  let offset=8
+  const shapes=[]
+  for(let i=0;i<count;i++)if(mask&(1<<i)){
+    const geometry=new Geometry()
+    offset=readPlant(packed,offset,geometry)
+    geometry.name='Canopy '+(i+1)+' · Macro'
+    shapes.push({i,geometry})
+  }
+  if(offset+w*h*4!==packed.byteLength)throw Error('Invalid coral texture')
+  const map=new DataTexture(new Uint8Array(packed,offset),w,h)
+  map.wrapS=map.wrapT=RepeatWrapping
+  map.generateMipmaps=true
+  map.minFilter=LinearMipmapLinearFilter
+  map.magFilter=LinearFilter
+  map.anisotropy=4
+  map.needsUpdate=true
+  return {shapes,map}
 }
 
 // Version 2 tags the stands that carry a pair of normalized UV bytes.

@@ -16,7 +16,12 @@ export function createRipples(renderer,bed){
   for(const key in u)u[key]={value:u[key]}
   const pass=new T.RawShaderMaterial({glslVersion:T.GLSL3,uniforms:u,depthTest:false,depthWrite:false,
     vertexShader:'in vec3 position;in vec2 uv;out vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
-    fragmentShader:SWE_STEP_GLSL.replace('#version 300 es','').replace('fragOut = vec2(clamp','vec2 rim=min(vUv,1.-vUv); fragOut = mix(.70,1.,smoothstep(.0,.06,min(rim.x,rim.y)))*vec2(clamp')})
+    // Keep an explicit four-channel output on ANGLE. The RG target
+    // stores just elevation and velocity.
+    fragmentShader:SWE_STEP_GLSL.replace('#version 300 es','')
+      .replace('out vec2 fragOut;', 'out vec4 fragOut;')
+      .replaceAll('fragOut = vec2(0.0);','fragOut = vec4(0.0);')
+      .replace('fragOut = vec2(clamp','vec2 rim=min(vUv,1.-vUv); fragOut=vec4(0.); fragOut.rg = mix(.70,1.,smoothstep(.0,.06,min(rim.x,rim.y)))*vec2(clamp')})
   const quad=new T.Mesh(new T.PlaneGeometry(2,2),pass),cam=new T.Camera()
   quad.frustumCulled=false
   function reset(){
