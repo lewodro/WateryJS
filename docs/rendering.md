@@ -447,7 +447,7 @@ Limits: one opaque depth layer, so a receiver hidden behind a foreground object 
 
 ```js
 import * as THREE from 'three'
-import { createWaterSurface, createCourseGeometry, createPondGeometry } from 'wateryjs'
+import { createWaterSurface, createCourseGeometry, createPondGeometry } from 'wateryjs/surface'
 
 const brook = createWaterSurface(THREE, {
   geometry: createCourseGeometry(THREE, [
