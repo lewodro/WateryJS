@@ -26,6 +26,14 @@ uniform vec2 uFlowDir;
 uniform float uFlowSpeed;
 uniform float uTemperatureC;
 
+#ifdef WATER_COURSE
+attribute vec4 course; // metres along, metres across, downstream direction in XZ
+varying vec4 vCourse;
+#endif
+#ifdef WATER_SHORE
+attribute float shore; // 0 at the bank, 1 in open water
+#endif
+
 varying vec3 vWorldPos;
 varying vec3 vNormal;
 varying vec2 vUv;
@@ -112,6 +120,11 @@ void main() {
 
   vec2 flowOffset = uFlowDir * (uFlowSpeed * uTime);
   vec2 sampleXZ = xz - flowOffset;
+#ifdef WATER_COURSE
+  // Ripples travel along the bed and turn with it.
+  vCourse = course;
+  sampleXZ = course.xy - vec2(uFlowSpeed * uTime, 0.0);
+#endif
 
   vec3 tangent = vec3(1.0, 0.0, 0.0);
   vec3 binormal = vec3(0.0, 0.0, 1.0);
@@ -127,14 +140,24 @@ void main() {
   float fbmH = (fbm(sampleXZ * 0.35 + wDir * uTime * 0.35) - 0.5) * 0.12 * windAmp;
   disp.y += fbmH;
 
+#ifdef WATER_COURSE
+  // A narrow bed has no room for swell, and the banks must stay closed.
+  disp = vec3(0.0, disp.y * 0.12, 0.0);
+  vec3 lift = normalize(mix(vec3(0.0, 1.0, 0.0), cross(binormal, tangent), 0.35));
+  vNormal = normalize(vec3(course.z * lift.x - course.w * lift.z, lift.y, course.w * lift.x + course.z * lift.z));
+#else
+  vNormal = normalize(cross(binormal, tangent));
+#endif
   vec3 displacedWorld = worldBase.xyz + disp;
   vWorldPos = displacedWorld;
-  vNormal = normalize(cross(binormal, tangent));
   vCrest = clamp(disp.y * 1.8 + fbmH * 2.5, 0.0, 1.0);
 
   // Edge distance hint for shoreline foam / shallow absorption
   vec2 edgeDist = min(uv, 1.0 - uv);
   vDepthHint = clamp(min(edgeDist.x, edgeDist.y) * 6.0, 0.0, 1.0);
+#ifdef WATER_SHORE
+  vDepthHint = shore;
+#endif
 
   gl_Position = projectionMatrix * viewMatrix * vec4(displacedWorld, 1.0);
 }
@@ -162,12 +185,16 @@ uniform float uWaterDepth;
 uniform float uShoreFade;
 uniform float uIOR;
 uniform float uShaftStrength;
+uniform float uRipple;
 
 varying vec3 vWorldPos;
 varying vec3 vNormal;
 varying vec2 vUv;
 varying float vCrest;
 varying float vDepthHint;
+#ifdef WATER_COURSE
+varying vec4 vCourse;
+#endif
 
 float hash21(vec2 p) {
   p = fract(p * vec2(127.1, 311.7));
@@ -226,6 +253,17 @@ ${IMPACT_RIPPLE_GLSL}
 void main() {
   vec2 flowOffset = uFlowDir * (uFlowSpeed * uTime);
   vec2 sampleXZ = vWorldPos.xz - flowOffset;
+#ifdef WATER_COURSE
+  // The middle of the bed runs faster than the banks. Two staggered clocks
+  // hide the reset before the shear can pull the pattern apart.
+  float shear = uFlowSpeed * (0.45 + 0.75 * vDepthHint);
+  float clock = uTime * 0.25;
+  vec2 cycle = fract(vec2(clock, clock + 0.5));
+  vec2 streamA = vCourse.xy - vec2(shear * cycle.x * 4.0, 0.0);
+  vec2 streamB = vCourse.xy - vec2(shear * cycle.y * 4.0, 0.0) + 17.3;
+  float streamMix = abs(cycle.x * 2.0 - 1.0);
+  sampleXZ = vCourse.xy;
+#endif
 
   float iceFactor = smoothstep(0.0, 4.0, -uTemperatureC);
   float liquidFactor = 1.0 - iceFactor;
@@ -237,10 +275,19 @@ void main() {
   float nx = fbm((sampleXZ + vec2(nEps, 0.0)) * 0.9 + wDir * uTime * 0.6);
   float nz = fbm((sampleXZ + vec2(0.0, nEps)) * 0.9 + wDir * uTime * 0.6);
   vec2 microGrad = vec2(nx - n0, nz - n0) / nEps;
+#ifdef WATER_COURSE
+  // Long riffles along the bed, finer ones across it.
+  vec2 grain = vec2(0.8, 2.1);
+  vec2 qA = streamA * grain, qB = streamB * grain;
+  vec2 gradA = vec2(fbm(qA + vec2(nEps, 0.0)), fbm(qA + vec2(0.0, nEps))) - fbm(qA);
+  vec2 gradB = vec2(fbm(qB + vec2(nEps, 0.0)), fbm(qB + vec2(0.0, nEps))) - fbm(qB);
+  vec2 riffle = mix(gradA, gradB, streamMix) / nEps;
+  microGrad = vec2(vCourse.z * riffle.x - vCourse.w * riffle.y, vCourse.w * riffle.x + vCourse.z * riffle.y);
+#endif
   vec2 rainGrad = rainRippleOffset(vWorldPos.xz, uTime, uRainIntensity * liquidFactor);
   vec3 impactData = sampleImpactRipples(vWorldPos.xz, uTime) * liquidFactor;
 
-  float detailScale = clamp(0.18 + uWindSpeed * 0.04, 0.15, 0.55) * liquidFactor;
+  float detailScale = clamp(0.18 + uWindSpeed * 0.04, 0.15, 0.55) * liquidFactor * uRipple;
   vec3 N = normalize(vNormal + vec3(-(microGrad.x * detailScale + rainGrad.x + impactData.x), 0.0, -(microGrad.y * detailScale + rainGrad.y + impactData.y)));
 
   vec3 V = normalize(cameraPosition - vWorldPos);
@@ -303,6 +350,9 @@ void main() {
   vec3 refr = refract(-V, N, 1.0 / uIOR);
   vec2 refractedXZ = vWorldPos.xz + refr.xz * (depth / max(0.15, abs(refr.y)));
   vec2 refractedSampleXZ = refractedXZ - flowOffset;
+#ifdef WATER_COURSE
+  refractedSampleXZ = refractedXZ; // the bed stays where it is
+#endif
 
   // Shallow-to-deep absorption + refracted underwater floor tint
   float depthFactor = clamp(vDepthHint * (1.2 - uClarity * 0.4), 0.0, 1.0);
@@ -321,6 +371,9 @@ void main() {
 
   // Shoreline & wave crest foam (depth-aware shoreline fade)
   float foamNoise = fbm(sampleXZ * 1.6 - wDir * uTime * 0.4);
+#ifdef WATER_COURSE
+  foamNoise = mix(fbm(streamA * 1.6), fbm(streamB * 1.6), streamMix);
+#endif
   float shoreFoam = (1.0 - smoothstep(0.0, 0.22, vDepthHint)) * smoothstep(0.35, 0.72, foamNoise) * shoreClip;
   float crestFoam = smoothstep(0.55, 0.92, vCrest + foamNoise * 0.35) * clamp(uWindSpeed * 0.12, 0.0, 1.0);
   float foamMask = clamp((shoreFoam + crestFoam + impactData.z) * uFoamStrength * liquidFactor, 0.0, 1.0);
@@ -396,6 +449,7 @@ export function createWaterUniforms(options = {}, THREE = null) {
 
   return {
     uTime: { value: merged.time ?? 0 },
+    uRipple: { value: merged.ripple ?? 1 },
     uWindSpeed: { value: merged.windSpeed ?? 2.0 },
     uWindDir: { value: makeVec2(THREE, windDir[0], windDir[1]) },
     uFlowDir: { value: makeVec2(THREE, flowDir[0], flowDir[1]) },
@@ -498,6 +552,113 @@ export function syncWaterUniforms(uniforms, signals, dt = 0, mesh = null) {
 }
 
 /**
+ * Water that follows a bed: a ribbon along `path`, ordered downstream.
+ * The level of each point is its `y`. Bends are rounded, ripples follow them.
+ *
+ * @param {object} THREE
+ * @param {{x:number,y:number,z:number,width?:number}[]} path
+ * @param {object} [options]
+ * @param {number} [options.width=3] - Metres, unless a point has its own
+ * @param {number} [options.step=2] - Metres between two cross sections
+ * @param {number} [options.across=6] - Quads from bank to bank
+ */
+export function createCourseGeometry(THREE, path, { width = 3, step = 2, across = 6 } = {}) {
+  if (!Array.isArray(path) || path.length < 2) throw new TypeError('A water course needs at least two points')
+  for (const p of path) if (![p.x, p.y, p.z, p.width ?? width].every(Number.isFinite) || !((p.width ?? width) > 0)) throw new TypeError('Invalid point in the water course')
+  if (!(step > 0) || !Number.isInteger(across) || across < 2) throw new RangeError('Invalid resolution of the water course')
+  const rows = []
+  // Centripetal spline: uneven spacing of the points makes no loops.
+  const gap = (a, b) => Math.max(1e-4, Math.hypot(b.x - a.x, b.z - a.z) ** 0.5)
+  const blend = (a, b, u, v, t) => ((v - t) * a + (t - u) * b) / (v - u)
+  for (let i = 0; i + 1 < path.length; i++) {
+    const b = path[i], c = path[i + 1]
+    const a = path[i - 1] ?? { x: 2 * b.x - c.x, z: 2 * b.z - c.z }, d = path[i + 2] ?? { x: 2 * c.x - b.x, z: 2 * c.z - b.z }
+    const t1 = gap(a, b), t2 = t1 + gap(b, c), t3 = t2 + gap(c, d), n = Math.max(1, Math.ceil(Math.hypot(c.x - b.x, c.z - b.z) / step))
+    for (let k = 0; k < n + (i + 2 === path.length ? 1 : 0); k++) {
+      const s = k / n, t = t1 + (t2 - t1) * s
+      const on = q => {
+        const A = blend(a[q], b[q], 0, t1, t), B = blend(b[q], c[q], t1, t2, t), C = blend(c[q], d[q], t2, t3, t)
+        return blend(blend(A, B, 0, t2, t), blend(B, C, t1, t3, t), t1, t2, t)
+      }
+      rows.push({ x: on('x'), y: b.y + (c.y - b.y) * s, z: on('z'), w: (b.width ?? width) * (1 - s) + (c.width ?? width) * s })
+    }
+  }
+  const position = [], normal = [], uv = [], course = [], shore = [], index = []
+  let along = 0
+  rows.forEach((p, i) => {
+    const q = rows[Math.max(0, i - 1)], r = rows[Math.min(rows.length - 1, i + 1)], l = Math.hypot(r.x - q.x, r.z - q.z) || 1
+    const tx = (r.x - q.x) / l, tz = (r.z - q.z) / l
+    if (i) along += Math.hypot(p.x - q.x, p.z - q.z)
+    for (let k = 0; k <= across; k++) {
+      const v = k / across, side = (v - 0.5) * p.w
+      position.push(p.x - tz * side, p.y, p.z + tx * side)
+      normal.push(0, 1, 0)
+      uv.push(along, v)
+      course.push(along, side, tx, tz)
+      shore.push(1 - Math.abs(2 * v - 1) ** 2)
+      if (i && k) {
+        const e = i * (across + 1) + k
+        index.push(e - across - 2, e - across - 1, e - 1, e - across - 1, e, e - 1)
+      }
+    }
+  })
+  const geometry = new THREE.BufferGeometry()
+  for (const [name, data, size] of [['position', position, 3], ['normal', normal, 3], ['uv', uv, 2], ['course', course, 4], ['shore', shore, 1]]) geometry.setAttribute(name, new THREE.Float32BufferAttribute(data, size))
+  geometry.setIndex(index)
+  return geometry
+}
+
+/**
+ * Still water inside an outline that its centre can see all of. Flat at Y = 0.
+ *
+ * @param {object} THREE
+ * @param {{x:number,z:number}[]} outline
+ * @param {object} [options]
+ * @param {number} [options.shelf=3] - Metres from the bank to open water
+ * @param {number} [options.rings=10]
+ */
+export function createPondGeometry(THREE, outline, { shelf = 3, rings = 10 } = {}) {
+  if (!Array.isArray(outline) || outline.length < 3 || !outline.every(p => Number.isFinite(p.x) && Number.isFinite(p.z))) throw new TypeError('A pond needs an outline of at least three points')
+  if (!(shelf > 0) || !Number.isInteger(rings) || rings < 2) throw new RangeError('Invalid shelf or rings')
+  const n = outline.length, cx = outline.reduce((s, p) => s + p.x, 0) / n, cz = outline.reduce((s, p) => s + p.z, 0) / n
+  const turn = outline.reduce((s, p, i) => { const q = outline[(i + 1) % n]; return s + p.x * q.z - q.x * p.z }, 0) > 0
+  const position = [cx, 0, cz], normal = [0, 1, 0], uv = [cx, cz], shore = [1], index = []
+  for (let r = 1; r <= rings; r++) {
+    const k = 1 - (1 - r / rings) ** 1.6
+    outline.forEach((p, i) => {
+      const x = cx + (p.x - cx) * k, z = cz + (p.z - cz) * k
+      let d = Infinity
+      for (let j = 0; j < n; j++) {
+        const a = outline[j], b = outline[(j + 1) % n], vx = b.x - a.x, vz = b.z - a.z
+        const t = Math.max(0, Math.min(1, ((x - a.x) * vx + (z - a.z) * vz) / (vx * vx + vz * vz || 1)))
+        d = Math.min(d, Math.hypot(x - a.x - vx * t, z - a.z - vz * t))
+      }
+      position.push(x, 0, z)
+      normal.push(0, 1, 0)
+      uv.push(x, z)
+      shore.push(Math.min(1, d / shelf))
+      const j = (i + 1) % n, o = 1 + (r - 1) * n, q = o - n
+      const add = (a, b, c) => turn ? index.push(a, c, b) : index.push(a, b, c)
+      if (r === 1) add(0, o + i, o + j)
+      else { add(q + i, o + i, o + j); add(q + i, o + j, q + j) }
+    })
+  }
+  const geometry = new THREE.BufferGeometry()
+  for (const [name, data, size] of [['position', position, 3], ['normal', normal, 3], ['uv', uv, 2], ['shore', shore, 1]]) geometry.setAttribute(name, new THREE.Float32BufferAttribute(data, size))
+  geometry.setIndex(index)
+  return geometry
+}
+
+/** The scene's fog, tone mapping and output colour space, as for any built-in material. */
+function matchScene(vertex, fragment) {
+  const output = '#include <tonemapping_fragment>\n  #include <colorspace_fragment>\n  #include <fog_fragment>'
+  return [
+    vertex.replace('void main() {', '#include <fog_pars_vertex>\nvoid main() {').replace(/(gl_Position = [^;]+;)/, 'vec4 mvPosition = viewMatrix * vec4(displacedWorld, 1.0);\n  $1\n  #include <fog_vertex>'),
+    fragment.replace('void main() {', '#include <fog_pars_fragment>\nvoid main() {').replaceAll(/(gl_FragColor = [^;]+;)/g, '$1\n  ' + output)
+  ]
+}
+
+/**
  * Create a Three.js real-time procedural water surface mesh + ShaderMaterial.
  *
  * @param {object} THREE - The Three.js module namespace (`import * as THREE from 'three'`)
@@ -506,6 +667,11 @@ export function syncWaterUniforms(uniforms, signals, dt = 0, mesh = null) {
  * @param {number} [options.depth=100]
  * @param {number} [options.segments=128]
  * @param {number} [options.waterLevel=0]
+ * @param {object} [options.geometry] - Replaces the rectangle. `createCourseGeometry` and
+ *   `createPondGeometry` supply the attributes `course` and `shore`
+ * @param {number} [options.ripple=1] - Strength of the fine ripples, 0 for a mirror
+ * @param {boolean} [options.matchScene=false] - Apply the renderer's tone mapping, its
+ *   output colour space and the fog of the scene
  */
 export function createWaterSurface(THREE, options = {}) {
   if (!THREE || typeof THREE.ShaderMaterial !== 'function' || typeof THREE.PlaneGeometry !== 'function') {
@@ -518,17 +684,24 @@ export function createWaterSurface(THREE, options = {}) {
   const segmentsZ = options.segmentsZ ?? options.segments ?? 128
   const waterLevel = options.waterLevel ?? 0
 
-  const geometry = new THREE.PlaneGeometry(width, depth, segmentsX, segmentsZ)
-  if (typeof geometry.rotateX === 'function') {
+  const geometry = options.geometry ?? new THREE.PlaneGeometry(width, depth, segmentsX, segmentsZ)
+  if (!options.geometry && typeof geometry.rotateX === 'function') {
     geometry.rotateX(-Math.PI / 2)
   }
 
   const uniforms = createWaterUniforms(options, THREE)
+  const defines = {}
+  if (geometry.attributes?.course) defines.WATER_COURSE = ''
+  if (geometry.attributes?.shore) defines.WATER_SHORE = ''
+  if (options.matchScene) Object.assign(uniforms, THREE.UniformsUtils.clone(THREE.UniformsLib.fog))
+  const [vertexShader, fragmentShader] = options.matchScene ? matchScene(WATER_VERTEX_GLSL, WATER_FRAGMENT_GLSL) : [WATER_VERTEX_GLSL, WATER_FRAGMENT_GLSL]
 
   const material = new THREE.ShaderMaterial({
-    vertexShader: WATER_VERTEX_GLSL,
-    fragmentShader: WATER_FRAGMENT_GLSL,
+    vertexShader,
+    fragmentShader,
     uniforms,
+    defines,
+    fog: !!options.matchScene,
     transparent: true,
     depthWrite: false,
     side: options.side ?? THREE.DoubleSide,

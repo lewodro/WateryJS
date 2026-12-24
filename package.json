@@ -13,6 +13,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.js",
+    "./surface": "./src/water-surface.js",
     "./waves": "./src/spectrum.js",
     "./compute": "./src/wave-compute.js",
     "./optics": "./src/optics.js",
