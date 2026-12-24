@@ -441,6 +441,31 @@ The study `?scene=lake&study=optics&view=transit` (also `scene=creek`) builds a 
 
 Limits: one opaque depth layer, so a receiver hidden behind a foreground object is replaced, not reconstructed. The survey is a static top-down layer. Occluders are rectangles; other scene objects do not cast refracted shadows. The water surface orientation used for the sun entry is the light-clock wave field, not the local solver or hull heads. The GPU entry uses two fixed-point steps without a fold test; the CPU twin reports folds.
 
+## Light streams and ponds
+
+`createWaterSurface` draws one transparent surface for `WebGLRenderer` without captures or simulation. By default it is a rectangle. Two geometry builders fit it to a landscape:
+
+```js
+import * as THREE from 'three'
+import { createWaterSurface, createCourseGeometry, createPondGeometry } from 'wateryjs'
+
+const brook = createWaterSurface(THREE, {
+  geometry: createCourseGeometry(THREE, [
+    { x: 0, y: 12.4, z: 0 }, { x: 20, y: 12.1, z: 6, width: 4 }, { x: 45, y: 11.6, z: 2 }
+  ], { width: 2.6 }),
+  flowSpeed: 0.7, windSpeed: 0.6, matchScene: true
+})
+const pond = createWaterSurface(THREE, {
+  geometry: createPondGeometry(THREE, outline, { shelf: 3 }), waterLevel: 11.6, matchScene: true
+})
+scene.add(brook.mesh, pond.mesh)
+brook.syncSignals(null, deltaSeconds)
+```
+
+Order the points of a course downstream. `y` is the water level and `width` the distance between the banks, both in metres. The curve passes through every point. Ripples run along the bed, turn with it and slow down towards the banks. `ripple` scales the fine ripples, for example 0.4 for a sheltered pond. A pond lies flat at `waterLevel`. Its centre has to see the whole outline. Let both surfaces reach a little into the ground, so that the terrain draws the shoreline.
+
+`matchScene: true` applies the tone mapping and output colour space of the renderer and the fog of the scene. The banks need a carved bed in the terrain: the shader has no scene depth and estimates it from the distance to the edge. The sky reflection is one colour, `skyColor`. For reflections, refraction and waves with a bed, use `createWater`. Try [examples/courses.html](https://github.com/maxliebscher/WateryJS/blob/main/examples/courses.html).
+
 ## Limits and technical references
 
 The main ray sees one opaque depth layer. Reprojection rejects foreground and limits screen-edge displacement. The survey adds a second direction, so hidden receivers still rely on the available captures. A mirror is exact only at the reference plane. Off-plane waves perturb it by an estimated ray length. River and lake crossings use the displaced interface. Jets and overturning profiles sample the lens against layered columns. A native runout samples the film texture. The lens grid interpolates across small features, and a very thin fold or isolated droplet can change sides within one cell. The crest model, advected foam and shallow-water solver approximate a local break. The package has no general three-dimensional fluid solver.

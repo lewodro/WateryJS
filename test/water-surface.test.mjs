@@ -1,4 +1,5 @@
 import test from 'node:test'
+import * as THREE from 'three'
 import assert from 'node:assert/strict'
 import {
   WATER_VERTEX_GLSL,
@@ -6,6 +7,8 @@ import {
   createWaterUniforms,
   syncWaterUniforms,
   createWaterSurface,
+  createCourseGeometry,
+  createPondGeometry,
 } from '../src/index.js'
 
 test('WATER_VERTEX_GLSL and WATER_FRAGMENT_GLSL are non-empty and declare key uniforms', () => {
@@ -214,4 +217,70 @@ test('createWaterSurface integrates with Three.js-compatible namespace, syncSign
   surface.dispose()
   assert.ok(geoDisposed, 'dispose() should dispose geometry')
   assert.ok(matDisposed, 'dispose() should dispose material')
+})
+
+const upward = geometry => {
+  const p = geometry.attributes.position, i = geometry.index.array
+  let area = 0
+  for (let k = 0; k < i.length; k += 3) {
+    const [a, b, c] = [i[k], i[k + 1], i[k + 2]]
+    const y = (p.getZ(b) - p.getZ(a)) * (p.getX(c) - p.getX(a)) - (p.getX(b) - p.getX(a)) * (p.getZ(c) - p.getZ(a))
+    assert.ok(y > -1e-6, 'triangle faces down')
+    area += y / 2
+  }
+  return area
+}
+
+test('a water course passes through its points, keeps its width and faces up', () => {
+  const path = [{ x: 0, y: 5, z: 0 }, { x: 12, y: 4.8, z: 5, width: 4 }, { x: 30, y: 4.1, z: -3 }]
+  const g = createCourseGeometry(THREE, path, { width: 3, step: 1, across: 6 })
+  const p = g.attributes.position, c = g.attributes.course, s = g.attributes.shore, rows = p.count / 7
+  for (const q of path) {
+    let best = Infinity
+    for (let r = 0; r < rows; r++) best = Math.min(best, Math.hypot(p.getX(r * 7 + 3) - q.x, p.getY(r * 7 + 3) - q.y, p.getZ(r * 7 + 3) - q.z))
+    assert.ok(best < 1e-5)
+  }
+  for (let r = 0; r < rows; r++) {
+    const w = Math.hypot(p.getX(r * 7) - p.getX(r * 7 + 6), p.getZ(r * 7) - p.getZ(r * 7 + 6))
+    assert.ok(w > 2.99 && w < 4.01)
+    assert.equal(s.getX(r * 7), 0)
+    assert.equal(s.getX(r * 7 + 3), 1)
+    assert.ok(Math.abs(Math.hypot(c.getZ(r * 7), c.getW(r * 7)) - 1) < 1e-6)
+    if (r) assert.ok(c.getX(r * 7) > c.getX(r * 7 - 7) && p.getY(r * 7) <= p.getY(r * 7 - 7))
+  }
+  assert.ok(upward(g) > 90)
+  assert.throws(() => createCourseGeometry(THREE, [{ x: 0, y: 0, z: 0 }]), /two points/)
+  assert.throws(() => createCourseGeometry(THREE, [path[0], { x: 1, y: NaN, z: 0 }]), /Invalid point/)
+  assert.throws(() => createCourseGeometry(THREE, path, { step: 0 }), RangeError)
+})
+
+test('a pond fills its outline in either direction', () => {
+  const outline = Array.from({ length: 16 }, (_, i) => ({ x: 9 + 12 * Math.cos(i / 8 * Math.PI), z: -4 + 7 * Math.sin(i / 8 * Math.PI) }))
+  const expected = outline.reduce((s, p, i) => s + (p.x * outline[(i + 1) % 16].z - outline[(i + 1) % 16].x * p.z) / 2, 0)
+  for (const o of [outline, [...outline].reverse()]) {
+    const g = createPondGeometry(THREE, o, { shelf: 2 })
+    assert.ok(Math.abs(upward(g) - expected) < 1e-3)
+    const s = g.attributes.shore.array
+    assert.equal(s[0], 1)
+    assert.ok(s.slice(-16).every(v => v < 1e-6))
+  }
+  assert.throws(() => createPondGeometry(THREE, [{ x: 0, z: 0 }]), /three points/)
+})
+
+test('custom geometry selects the shader variant and scene output is opt-in', () => {
+  const plain = createWaterSurface(THREE)
+  assert.deepEqual(plain.material.defines, {})
+  assert.equal(plain.material.fog, false)
+  assert.equal(plain.material.fragmentShader, WATER_FRAGMENT_GLSL)
+  const geometry = createCourseGeometry(THREE, [{ x: 0, y: 0, z: 0 }, { x: 9, y: 0, z: 0 }])
+  const brook = createWaterSurface(THREE, { geometry, matchScene: true })
+  assert.equal(brook.mesh.geometry, geometry)
+  assert.deepEqual(Object.keys(brook.material.defines), ['WATER_COURSE', 'WATER_SHORE'])
+  assert.ok(brook.uniforms.fogColor)
+  for (const chunk of ['tonemapping_fragment', 'colorspace_fragment', 'fog_fragment']) {
+    assert.equal(brook.material.fragmentShader.split('#include <' + chunk + '>').length, 3)
+  }
+  assert.ok(brook.material.vertexShader.includes('#include <fog_vertex>'))
+  plain.dispose()
+  brook.dispose()
 })

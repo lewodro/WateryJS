@@ -62,6 +62,8 @@ export {
   createWaterUniforms,
   syncWaterUniforms,
   createWaterSurface,
+  createCourseGeometry,
+  createPondGeometry,
 } from './water-surface.js'
 
 export {

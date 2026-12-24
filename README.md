@@ -155,7 +155,7 @@ Call `const lake = await makeLake(renderer, scene, camera)` once. In your existi
 
 `water.query(x, z)` returns the highest surface. For a swimmer beneath a breaking lip, use `water.columnAt(x, y, z)` to check the water interval at the swimmer’s height. There can be air below the highest surface.
 
-For FeldenEngine, `createWaterModule` publishes `waterLevel` through the host signals. Pass that level to `water.set({ level })` for one body of water. A network manages the levels of its connected bodies separately. The lighter `createWaterSurface` API used in WebGL 2 projects remains available.
+For FeldenEngine, `createWaterModule` publishes `waterLevel` through the host signals. Pass that level to `water.set({ level })` for one body of water. A network manages the levels of its connected bodies separately. The lighter `createWaterSurface` API used in WebGL 2 projects remains available. It also draws [streams along a path and ponds inside an outline](docs/rendering.md#light-streams-and-ponds).
 
 ## Build and verify
 
