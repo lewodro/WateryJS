@@ -466,6 +466,22 @@ Order the points of a course downstream. `y` is the water level and `width` the 
 
 `matchScene: true` applies the tone mapping and output colour space of the renderer and the fog of the scene. The banks need a carved bed in the terrain: the shader has no scene depth and estimates it from the distance to the edge. The sky reflection is one colour, `skyColor`. For reflections, refraction and waves with a bed, use `createWater`. Try [examples/courses.html](https://github.com/maxliebscher/WateryJS/blob/main/examples/courses.html).
 
+## Still ponds with a mirror
+
+`createStillSurface` draws a calm pond as one ordinary opaque mesh for a `WebGLRenderer` host that owns its frame, for example with accumulated stills or its own tone mapping. It reflects the scene in a planar mirror.
+
+```js
+import { createStillSurface } from 'wateryjs/still'
+
+const pond = createStillSurface({ outline: [[0, 0], [30, 0], [30, 18], [0, 18]], level: 11.6, ripple: 0.05 })
+scene.add(pond.mesh)
+pond.update({ seconds, sun: directionToSun, sunlight: 0xfff0d6 })
+pond.capture(renderer, scene, camera, width / 2, height / 2)
+renderer.render(scene, camera)
+```
+
+`outline` is a simple polygon of `[x, z]` points and may be concave. `holes` lists islands. `ripple` is the steepest slope of the small waves and `drift` their speed in metres per second. Call `capture` before every picture with the camera of that picture. Its last argument lists objects to leave out of the mirror. The camera has to stay above the water. There is no refraction, bed or shoreline foam: `deep` is the one colour that comes back out of the water. Try [examples/still.html](https://github.com/maxliebscher/WateryJS/blob/main/examples/still.html).
+
 ## Limits and technical references
 
 The main ray sees one opaque depth layer. Reprojection rejects foreground and limits screen-edge displacement. The survey adds a second direction, so hidden receivers still rely on the available captures. A mirror is exact only at the reference plane. Off-plane waves perturb it by an estimated ray length. River and lake crossings use the displaced interface. Jets and overturning profiles sample the lens against layered columns. A native runout samples the film texture. The lens grid interpolates across small features, and a very thin fold or isolated droplet can change sides within one cell. The crest model, advected foam and shallow-water solver approximate a local break. The package has no general three-dimensional fluid solver.

@@ -33,7 +33,8 @@
     "./surf": "./src/surf-zone.js",
     "./breaker": "./src/breaker.js",
     "./plunge": "./src/plunge.js",
-    "./rapids": "./src/rapids.js"
+    "./rapids": "./src/rapids.js",
+    "./still": "./src/still.js"
   },
   "files": [
     "src",
