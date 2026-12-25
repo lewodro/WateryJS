@@ -38,6 +38,7 @@ test('the surface keeps its outline and level, faces up and leaves islands out',
 test('rejects broken input and updates light and time', () => {
   assert.throws(() => createStillSurface({ outline: [[0, 0], [1, 1]] }), TypeError)
   assert.throws(() => createStillSurface({ outline: [[0, 0], [1, 0], [NaN, 1]] }), TypeError)
+  for (const holes of [null, {}, [5], [[]], [[[2, 2], [4, 2]]], [[[2, 2], [4, 2], [4, Infinity]]], [5, [2, 2]]]) assert.throws(() => createStillSurface({ outline: square, holes }), TypeError, JSON.stringify(holes))
   assert.throws(() => createStillSurface({ outline: square, ripple: -1 }), RangeError)
   for (const o of [{ ripple: Infinity }, { tile: Infinity }, { tile: 0 }, { drift: [1] }, { drift: [1, 0, 2] }, { drift: [Infinity, 0] }, { drift: [1, NaN] }, { drift: null }, { drift: 'ab' }]) assert.throws(() => createStillSurface({ outline: square, ...o }), RangeError, JSON.stringify(o))
   const calm = createStillSurface({ outline: square, ripple: 0, drift: [0, 0] }); assert.equal(calm.uniforms.uRipple.value.x, 0); calm.dispose()

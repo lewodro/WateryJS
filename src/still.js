@@ -61,7 +61,8 @@ void main(){
  * `deep` is the light that comes back out of the water, linear RGB, to be scaled with the daylight of the host.
  */
 export function createStillSurface({ outline, holes = [], level = 0, ripple = .05, tile = 2.6, drift = [.05, .03], deep = 0x2a3324, sky = 0x9fb4c8, seed = 1 } = {}) {
-  if (!Array.isArray(outline) || outline.length < 3 || ![...outline, ...holes.flat()].every(p => Number.isFinite(p?.[0]) && Number.isFinite(p?.[1])) || !Number.isFinite(level)) throw new TypeError('A still surface needs an outline of [x, z] points and a level')
+  const polygon = o => Array.isArray(o) && o.length >= 3 && o.every(p => Number.isFinite(p?.[0]) && Number.isFinite(p?.[1]))
+  if (!polygon(outline) || !Array.isArray(holes) || !holes.every(polygon) || !Number.isFinite(level)) throw new TypeError('A still surface needs an outline and islands of at least three [x, z] points and a level')
   if (!(Number.isFinite(ripple) && ripple >= 0) || !(Number.isFinite(tile) && tile > 0)) throw new RangeError('Ripples need a slope of zero or more and a tile above zero')
   if (!Array.isArray(drift) || drift.length !== 2 || !drift.every(Number.isFinite)) throw new RangeError('drift must be two finite numbers in metres per second')
   const ring = o => o.map(([x, z]) => new Vector2(x, -z)), shape = new Shape(ring(outline)); shape.holes = holes.map(o => new Shape(ring(o)))
