@@ -566,7 +566,7 @@ export function createCourseGeometry(THREE, path, { width = 3, step = 2, across 
   if (!Array.isArray(path) || path.length < 2) throw new TypeError('A water course needs at least two points')
   for (const p of path) if (![p.x, p.y, p.z, p.width ?? width].every(Number.isFinite) || !((p.width ?? width) > 0)) throw new TypeError('Invalid point in the water course')
   for (let i = 1; i < path.length; i++) if (Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z) < 1e-6) throw new RangeError('Repeated point in the water course')
-  if (!(step > 0) || !Number.isInteger(across) || across < 2) throw new RangeError('Invalid resolution of the water course')
+  if (!(Number.isFinite(step) && step > 0) || !Number.isInteger(across) || across < 2) throw new RangeError('Invalid resolution of the water course')
   const rows = []
   // Centripetal spline: uneven spacing of the points makes no loops.
   const gap = (a, b) => Math.max(1e-4, Math.hypot(b.x - a.x, b.z - a.z) ** 0.5)
@@ -620,7 +620,7 @@ export function createCourseGeometry(THREE, path, { width = 3, step = 2, across 
  */
 export function createPondGeometry(THREE, outline, { shelf = 3, rings = 10 } = {}) {
   if (!Array.isArray(outline) || outline.length < 3 || !outline.every(p => Number.isFinite(p.x) && Number.isFinite(p.z))) throw new TypeError('A pond needs an outline of at least three points')
-  if (!(shelf > 0) || !Number.isInteger(rings) || rings < 2) throw new RangeError('Invalid shelf or rings')
+  if (!(Number.isFinite(shelf) && shelf > 0) || !Number.isInteger(rings) || rings < 2) throw new RangeError('Invalid shelf or rings')
   const n = outline.length, cx = outline.reduce((s, p) => s + p.x, 0) / n, cz = outline.reduce((s, p) => s + p.z, 0) / n
   const turn = outline.reduce((s, p, i) => { const q = outline[(i + 1) % n]; return s + p.x * q.z - q.x * p.z }, 0) > 0
   const position = [cx, 0, cz], normal = [0, 1, 0], uv = [cx, cz], shore = [1], index = []

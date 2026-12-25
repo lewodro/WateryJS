@@ -253,6 +253,7 @@ test('a water course passes through its points, keeps its width and faces up', (
   assert.throws(() => createCourseGeometry(THREE, [path[0], { x: 1, y: NaN, z: 0 }]), /Invalid point/)
   assert.throws(() => createCourseGeometry(THREE, [path[0], { ...path[0], y: 4 }, path[1]]), /Repeated point/)
   assert.throws(() => createCourseGeometry(THREE, path, { step: 0 }), RangeError)
+  assert.throws(() => createCourseGeometry(THREE, path, { step: Infinity }), RangeError)
 })
 
 test('a pond fills its outline in either direction', () => {
@@ -266,6 +267,7 @@ test('a pond fills its outline in either direction', () => {
     assert.ok(s.slice(-16).every(v => v < 1e-6))
   }
   assert.throws(() => createPondGeometry(THREE, [{ x: 0, z: 0 }]), /three points/)
+  assert.throws(() => createPondGeometry(THREE, outline, { shelf: Infinity }), RangeError)
 })
 
 test('custom geometry selects the shader variant and scene output is opt-in', () => {
