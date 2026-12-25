@@ -251,6 +251,7 @@ test('a water course passes through its points, keeps its width and faces up', (
   assert.ok(upward(g) > 90)
   assert.throws(() => createCourseGeometry(THREE, [{ x: 0, y: 0, z: 0 }]), /two points/)
   assert.throws(() => createCourseGeometry(THREE, [path[0], { x: 1, y: NaN, z: 0 }]), /Invalid point/)
+  assert.throws(() => createCourseGeometry(THREE, [path[0], { ...path[0], y: 4 }, path[1]]), /Repeated point/)
   assert.throws(() => createCourseGeometry(THREE, path, { step: 0 }), RangeError)
 })
 

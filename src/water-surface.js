@@ -565,6 +565,7 @@ export function syncWaterUniforms(uniforms, signals, dt = 0, mesh = null) {
 export function createCourseGeometry(THREE, path, { width = 3, step = 2, across = 6 } = {}) {
   if (!Array.isArray(path) || path.length < 2) throw new TypeError('A water course needs at least two points')
   for (const p of path) if (![p.x, p.y, p.z, p.width ?? width].every(Number.isFinite) || !((p.width ?? width) > 0)) throw new TypeError('Invalid point in the water course')
+  for (let i = 1; i < path.length; i++) if (Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z) < 1e-6) throw new RangeError('Repeated point in the water course')
   if (!(step > 0) || !Number.isInteger(across) || across < 2) throw new RangeError('Invalid resolution of the water course')
   const rows = []
   // Centripetal spline: uneven spacing of the points makes no loops.
