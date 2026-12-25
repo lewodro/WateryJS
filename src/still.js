@@ -62,7 +62,8 @@ void main(){
  */
 export function createStillSurface({ outline, holes = [], level = 0, ripple = .05, tile = 2.6, drift = [.05, .03], deep = 0x2a3324, sky = 0x9fb4c8, seed = 1 } = {}) {
   if (!Array.isArray(outline) || outline.length < 3 || ![...outline, ...holes.flat()].every(p => Number.isFinite(p?.[0]) && Number.isFinite(p?.[1])) || !Number.isFinite(level)) throw new TypeError('A still surface needs an outline of [x, z] points and a level')
-  if (!(ripple >= 0) || !(tile > 0)) throw new RangeError('Ripples need a slope of zero or more and a tile above zero')
+  if (!(Number.isFinite(ripple) && ripple >= 0) || !(Number.isFinite(tile) && tile > 0)) throw new RangeError('Ripples need a slope of zero or more and a tile above zero')
+  if (!Array.isArray(drift) || drift.length !== 2 || !drift.every(Number.isFinite)) throw new RangeError('drift must be two finite numbers in metres per second')
   const ring = o => o.map(([x, z]) => new Vector2(x, -z)), shape = new Shape(ring(outline)); shape.holes = holes.map(o => new Shape(ring(o)))
   const geometry = new ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, level, 0), { data, size } = rippleSlopes({ seed })
   const slopes = new DataTexture(data, size, size, RGBAFormat, UnsignedByteType)

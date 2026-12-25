@@ -39,6 +39,8 @@ test('rejects broken input and updates light and time', () => {
   assert.throws(() => createStillSurface({ outline: [[0, 0], [1, 1]] }), TypeError)
   assert.throws(() => createStillSurface({ outline: [[0, 0], [1, 0], [NaN, 1]] }), TypeError)
   assert.throws(() => createStillSurface({ outline: square, ripple: -1 }), RangeError)
+  for (const o of [{ ripple: Infinity }, { tile: Infinity }, { tile: 0 }, { drift: [1] }, { drift: [1, 0, 2] }, { drift: [Infinity, 0] }, { drift: [1, NaN] }, { drift: null }, { drift: 'ab' }]) assert.throws(() => createStillSurface({ outline: square, ...o }), RangeError, JSON.stringify(o))
+  const calm = createStillSurface({ outline: square, ripple: 0, drift: [0, 0] }); assert.equal(calm.uniforms.uRipple.value.x, 0); calm.dispose()
   const pond = createStillSurface({ outline: square }); pond.update({ seconds: 4, sun: new Vector3(0, 3, 4) })
   assert.equal(pond.uniforms.uTime.value, 4); assert.ok(Math.abs(pond.uniforms.uSun.value.length() - 1) < 1e-9); pond.dispose()
 })
