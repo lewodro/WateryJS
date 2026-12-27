@@ -7,3 +7,9 @@ test-results/
 .env
 .env.*
 *.tgz
+.barrel-cache/
+*.wbc
+*.wbc.part
+!test/fixtures/barrel.wbc
+
+tools/film/__pycache__/

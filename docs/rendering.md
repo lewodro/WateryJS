@@ -210,6 +210,23 @@ With `runout: true`, `createWater({renderer, sheet: surf})` prepares the solver 
 
 `createCascade({spill, bed})` draws a waterfall and its receiving pool. The pool answers the water that lands. Strong strands raise boils and send out rings, and their foam drifts downstream in patches. All of it is a function of the landing history, so a seek reproduces the same picture. The free jet has a lower surface from section discharge and speed. For a suspended channel use `local: true` and `inletFloor` in metres. Link the same spillway to its feeding reach. The reach supplies the flow and floor in the overlap. In the overhang the receiving bed and the underside of the channel remain distinct. A custom discharge history can require CPU evaluation of the falling surface. The fall may be 20 m high. Use the sampling API for live geometry. The GPU grid retains a rest mesh on the CPU.
 
+### Travelling barrel
+
+See [offline baking and playback](barrel.md) for the worker commands, frame cache, cameras and limits. Keep the group at the origin and the camera inside the volume from (−10, 0, 0) to (10, 8, 12). Use Three’s WebGPURenderer with its WebGL 2 fallback.
+
+```js
+import {createBarrel} from 'wateryjs/barrel'
+
+const cache=await (await fetch('/.barrel-cache/5.wbc')).arrayBuffer()
+const wave=createBarrel({cache,quality:'film'})
+scene.add(wave.group)
+const frame=await wave.decode(0)
+wave.update(frame)
+renderer.render(scene,camera)
+```
+
+Decode ahead of display when possible. Indices start at zero within the cache. Update binds a decoded volume and reuses the spray buffers. Remove the group and call wave.dispose() at teardown.
+
 ### Water queries and contact
 
 ```js
