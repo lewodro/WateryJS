@@ -27,6 +27,7 @@
     "./interaction": "./src/interaction.js",
     "./ice": "./src/ice/index.js",
     "./ice/clear": "./src/ice/clear.js",
+    "./ice/seasonal": { "types": "./src/ice/seasonal.d.ts", "default": "./src/ice/seasonal.js" },
     "./swash": "./src/swash/index.js",
     "./offshore": "./src/offshore/index.js",
     "./skiff": "./src/skiff/index.js",

@@ -70,6 +70,8 @@ In [Beach](https://maxliebscher.github.io/WateryJS/?study=swash&view=reef), watc
   <a href="https://maxliebscher.github.io/WateryJS/?study=freeze&amp;view=step"><img src="docs/media/ice.webp" width="49%" alt="The rim of a frozen lake breaks into floating plates beneath a boot"></a>
 </p>
 
+**[Seasonal ice](docs/seasonal-ice.md)** in WebGPU or WebGL 2. Start the development server and open `examples/ice-studies.html`: tilt the lake, look into the low sun, step on a frozen puddle or inspect needle ice. The age slider takes each surface from first skin to old ice.
+
 **[Explore the breaking wave](https://maxliebscher.github.io/WateryJS/examples/barrel.html)** in WebGL 2. Drag to orbit, switch between Outside and Tube, or slow the break to quarter speed. [Lite mode](https://maxliebscher.github.io/WateryJS/examples/barrel.html?quality=lite) reduces the load on integrated graphics. [Local setup](docs/barrel.md)
 
 Ride under a [breaking wave](https://maxliebscher.github.io/WateryJS/?scene=shore&study=barrel&view=ride) and press **Play** to ride again. Compare the [impact from shore](https://maxliebscher.github.io/WateryJS/?scene=shore&study=impact&view=crash). Follow the foam into the [run-up around the stones](https://maxliebscher.github.io/WateryJS/?study=swash&view=macro). At the [ice edge](https://maxliebscher.github.io/WateryJS/?study=freeze&view=step), a footfall loads the rim before cracks connect and pieces break free.

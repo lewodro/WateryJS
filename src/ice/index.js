@@ -120,3 +120,4 @@ export async function createIceEdge({renderer,seed=6138,thickness=.016,x=0,z=0,l
 }
 export {createClearIce} from './clear.js'
 export {iceMarks} from './marks.js'
+export {createSeasonalIce} from './seasonal.js'
