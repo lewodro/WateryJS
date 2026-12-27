@@ -26,6 +26,7 @@
     "./network": "./src/network.js",
     "./interaction": "./src/interaction.js",
     "./ice": "./src/ice/index.js",
+    "./ice/clear": "./src/ice/clear.js",
     "./swash": "./src/swash/index.js",
     "./offshore": "./src/offshore/index.js",
     "./skiff": "./src/skiff/index.js",

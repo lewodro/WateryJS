@@ -531,3 +531,41 @@ The surface test measures fixed water patches at 896 by 630 from 2.1 to 10.1 s (
 The creek patch includes moving wakes and foam, so local motion increases. The lake result is unchanged. At 60 Hz the lake and creek views changed by 16.05 and 11.43 codes on average over the first quarter second. The surface test checks this longer interval and contrast to catch frozen or overly blurred water. Results apply to these views, times and render settings. Use `npm run test:surface` for 60 Hz or `npm run test:surface -- http://127.0.0.1:4173/ current 241 gpu "{}" final 30` for 30 Hz.
 
 The light test keeps the camera stationary and samples the lower half of a 768 × 432 frame at 60 Hz. In the 121-frame sequence the mean absolute difference of successive 8-bit display luma values was 0.99 for the creek and 1.14 for the lake. The respective 99th percentiles were 5 and 6. Over the two seconds the first-to-last mean difference was 14.28 and 17.95. This tests temporal smoothness alongside visible movement. It does not measure reflections, the entire view or dropped presentation frames.
+
+## Clear ice
+
+Start Vite with `npm run dev` and open
+`/examples/ice.html?view=own` for the ten-second bay shot.
+Append `&gl` to force WebGL 2 or `&frame=96` to hold a frame.
+Append `&cache=/test-results/ice2048` for a [local optical bake](film.md).
+The browser reads the film cache with simpler shading and geometry.
+The separate regression cache described in the film workflow supports
+`/examples/ice.html?view=glide&cache=/test-results/ice-test`.
+
+```js
+import {createClearIce,iceMarks} from 'wateryjs/ice/clear'
+import {MeshStandardNodeMaterial} from 'three/webgpu'
+
+const marks = iceMarks({seed: 6138, thickness: .15})
+const ice = await createClearIce({marks, size: 160})
+scene.add(ice.object)
+mesh.material = ice.submerged(new MeshStandardNodeMaterial({color: 0xb6c666}))
+scene.add(mesh)
+```
+
+Use Three's WebGPURenderer with either backend. Keep the eye above y=0,
+the slab at the origin and submerged meshes entirely below the bottom
+face. Size is the side length in metres. The default mark patch covers
+the camera path near the origin. Pass your own directed cuts, faults,
+air and chip arrays for other locations. The host supplies lighting,
+shoreline and a bed or background. The mirror adds a second scene pass.
+
+Call submerged once per dedicated material before compilation. It replaces
+the position and emissive nodes and grades colorNode or the base color.
+Meshes and instances can share the result. Subdivide long faces because
+Snell refraction is evaluated at vertices. The browser approximates
+extinction using vertical depth. The film renderer traces full paths.
+Optional loss, fog, light and n follow WIC2. Call ice.update with an
+immutable highlight row when the frame changes. Without a cache the
+slab is static. Dispose host meshes and materials separately. Calling
+ice.dispose removes the group and releases its own resources.

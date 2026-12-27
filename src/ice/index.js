@@ -118,3 +118,5 @@ export async function createIceEdge({renderer,seed=6138,thickness=.016,x=0,z=0,l
   return {object,mesh:sheet.mesh,materials,uniforms:u,view,load,release,reset,update,query,events,dispose,
     get state(){return state},get version(){return version},get time(){return now}}
 }
+export {createClearIce} from './clear.js'
+export {iceMarks} from './marks.js'
