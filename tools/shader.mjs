@@ -89,3 +89,11 @@ const dest = new URL('../src/surface-wgsl.js', import.meta.url)
 if (process.argv.includes('--check')) {
   if (output !== (await readFile(dest, 'utf8')).replaceAll('\r\n', '\n')) throw new Error('Run npm run shader')
 } else await writeFile(dest, output)
+
+import {scene} from '../src/above/scene.js'
+const coast = new Transpiler(new GLSLDecoder(), new WGSLEncoder()).parse(scene)
+const abovePath = new URL('../src/above/scene-wgsl.js', import.meta.url)
+const aboveText = '// Source: scene.js. Rebuild with npm run shader.\nexport const scene = `' + coast.slice(coast.indexOf('fn mod_float_float')) + '`\n'
+if (process.argv.includes('--check')) {
+  if (aboveText !== (await readFile(abovePath,'utf8')).replaceAll('\r\n','\n')) throw new Error('Run npm run shader')
+} else await writeFile(abovePath,aboveText)

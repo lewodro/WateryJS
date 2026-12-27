@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>WateryJS · Above</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body{margin:0;background:#10292e;color:white;font:14px system-ui}
+    canvas{display:block;width:100vw;height:100dvh}
+    nav:not([hidden]){
+      position:fixed;bottom:max(18px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+      display:grid;grid-template-columns:1fr 1fr 70px;gap:8px;
+      background:#041f24db;padding:10px;border-radius:12px;box-shadow:0 6px 28px #0003;
+      width:min(390px,calc(100vw - 42px))
+    }
+    button,select{min-width:0;font:inherit;color:inherit;background:#18383d;border:1px solid #ffffff36;padding:8px;border-radius:5px}
+    input{grid-column:1/-1;width:100%;margin:0;accent-color:#a9e3ce}
+    button{background:#a9e3ce;color:#082323;font-weight:600;cursor:pointer}
+    :focus-visible{outline:2px solid white}
+  </style>
+</head>
+<body>
+  <canvas aria-label="Procedural coastal and inland water"></canvas>
+  <nav aria-label="Flight controls">
+    <select aria-label="Place">
+      <option>Sand spit</option><option>Tidal flats</option><option>Delta</option><option>River bend</option><option>Salt lakes</option>
+    </select>
+    <select aria-label="View">
+      <option>Survey</option><option>Flight</option><option>Low · 50 m</option><option>Eye · 2 m</option><option>Detail</option><option>Shore</option><option>Drift</option>
+    </select>
+    <button>Pause</button>
+    <input type="range" min="0" max="200" step=".01" value="0" aria-label="Time in seconds">
+  </nav>
+  <script type="module" src="./above.js"></script>
+</body>
+</html>

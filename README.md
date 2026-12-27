@@ -92,6 +92,12 @@ Ride under a [breaking wave](https://maxliebscher.github.io/WateryJS/?scene=shor
 | [Pack ice](https://maxliebscher.github.io/WateryJS/?study=pack) | Floes drift, freeze into one sheet and break up again with bright melt ponds. |
 | [Optics](https://maxliebscher.github.io/WateryJS/?scene=lake&study=optics&view=transit&inspect=1) | Follow the ray path and inspect which surface supplies the colour at each pixel. |
 
+### Reef life
+
+[Take the dive](https://maxliebscher.github.io/WateryJS/examples/reef-life.html?view=dive) from the [crown-of-thorns colony](https://maxliebscher.github.io/WateryJS/examples/reef-life.html?view=thorns) through the [coral garden](https://maxliebscher.github.io/WateryJS/examples/reef-life.html?view=garden) and [mangrove roots](https://maxliebscher.github.io/WateryJS/examples/reef-life.html?view=roots) to the [seagrass meadow](https://maxliebscher.github.io/WateryJS/examples/reef-life.html?view=grass). Watch the school bank over the blades as a current crosses the bed.
+
+Open the [lighter garden](https://maxliebscher.github.io/WateryJS/examples/reef-life.html?view=garden&quality=light) on a laptop. The [example](examples/reef-life.html) builds the reef, fish and water procedurally.
+
 ## Run the lab
 
 Version 0.7 uses a new [wind spectrum](src/waves.md). Rebuild cached wave atlases when upgrading. The same seed now produces a different wave pattern.
@@ -108,6 +114,12 @@ Open the local address printed by Vite. The main lab is at `/` and the cove is a
 Use **Quality** in the dock on any of the 21 scenes. Hardware WebGPU starts on **Ultra** with extra samples and longer detail ranges in the lagoon. WebGL 2 starts on **High**. **Eco** cuts resolution and caps animation at 30 FPS. The lab remembers manual changes. A link can override the selection with `?q=2` for Ultra, `?q=1` for High or `?q=0` for Eco.
 
 The main lab selects WebGPU when available and falls back to WebGL 2. Use `?gpu` to require native WebGPU or `?gl` to exercise WebGL 2. In the cove, **Space** pauses, **H** hides the controls and **R** restarts the camera flight.
+
+## Living water
+
+Drag through the [glasshouse pond](https://maxliebscher.github.io/WateryJS/examples/living.html?view=pond) to part the duckweed. Watch the opening close from [water level](https://maxliebscher.github.io/WateryJS/examples/living.html?view=eye). The [mineral spring](https://maxliebscher.github.io/WateryJS/examples/living.html?view=spring) and [salt pools](https://maxliebscher.github.io/WateryJS/examples/living.html?view=salt) show how deposits and depth change the colour of shallow water.
+
+Open `/examples/living.html` locally. The [living water guide](docs/living-pond.md) covers the other fixed cameras and the typed `wateryjs/living` entry for duckweed, advected surface films and foam that drains over a height field.
 
 ## Quick start
 
@@ -148,6 +160,7 @@ Call `const lake = await makeLake(renderer, scene, camera)` once. In your existi
 
 | Task | Start here |
 | --- | --- |
+| Add an animated underwater habitat | [Reef life, worker loading and camera stops](docs/reef-life.md) |
 | Draw into an existing render pipeline | [Frame ownership, colour and depth](docs/rendering.md#owning-a-frame) |
 | Keep off-screen terrain visible through the surface | [Air probe, bed survey and waterline](docs/rendering.md#crossing-the-surface) |
 | Carry foam around rocks | [Creek flow and transport](docs/rendering.md#foam-in-a-creek) · [Current survey](src/reach.md) |

@@ -126,6 +126,7 @@ export function createWaterWeather({minX=-8,maxX=8,minZ=-8,maxZ=8,width=48,heigh
     return out
   }
   function texture(gpu){
+    if(disposed)throw Error('Weather disposed')
     if(tick<0)advance(0)
     let stored=maps.get(gpu)
     if(!stored){

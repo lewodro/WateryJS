@@ -47,3 +47,24 @@ test('createWaterModule works with plain object signals', () => {
   assert.ok(signals.waterLevel > 0)
   mod.dispose()
 })
+
+test('createWaterModule validates baseLevel and avoids drainage overshoot on large dt', () => {
+  assert.throws(() => createWaterModule({ baseLevel: NaN }), RangeError)
+  const mod = createWaterModule({ baseLevel: 1.0 })
+  const signals = { windSpeed: 0, rainIntensity: 10, temperatureC: 5, snowDepth: 0 }
+  mod.init({ signals })
+  mod.update(2.0, { signals })
+  assert.ok(signals.waterLevel > 1.0)
+  signals.rainIntensity = 0
+  mod.update(1000, { signals })
+  assert.equal(signals.waterLevel, 1.0)
+  mod.dispose()
+})
+
+test('createWaterWeather refuses texture creation after dispose', async () => {
+  const { createWaterWeather } = await import('../src/weather.js')
+  const weather = createWaterWeather({ width: 4, height: 4 })
+  weather.advance(0)
+  weather.dispose()
+  assert.throws(() => weather.texture(false), /Weather disposed/)
+})

@@ -214,7 +214,8 @@ export async function lab(action,id=fixture){
   if(action==='pack'){
     const npm=process.env.WATERY_NPM||join(process.execPath,'../node_modules/npm/bin/npm-cli.js')
     assert.ok(npm&&existsSync(npm)&&npm.endsWith('npm-cli.js'),'Local npm required')
-    const [pkg]=JSON.parse(run(npm,'pack','--offline','--ignore-scripts','--pack-destination',output,'--json'))
+    const rawPacked=JSON.parse(run(npm,'pack','--offline','--ignore-scripts','--pack-destination',output,'--json'))
+    const pkg=Array.isArray(rawPacked)?rawPacked[0]:(rawPacked.files?rawPacked:Object.values(rawPacked)[0])
     assert.ok(/^wateryjs-[\d.a-z-]+\.tgz$/.test(pkg.filename))
     for(const {path} of pkg.files){
       assert.ok(!path.includes('..')&&/^(src\/|docs\/[^/]+\.md$|package.json$|LICENSE$|README.md$)/.test(path),'Unexpected package entry '+path)

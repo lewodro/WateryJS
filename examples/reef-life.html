@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WateryJS · Reef life</title>
+<style>
+body{margin:0;background:linear-gradient(#126381,#043551 48%,#011c32) fixed;color:white;font:14px system-ui}
+canvas{display:block;width:100vw;height:100dvh}
+canvas[data-opening]{opacity:0}
+canvas[data-ready]{animation:surface .54s ease-out}
+@keyframes surface{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){canvas[data-ready]{animation:none}}
+nav:empty{display:none}
+nav{position:fixed;bottom:4%;left:50%;transform:translateX(-50%);display:flex;background:#001824bb;border-radius:24px;padding:4px}
+button{color:inherit;background:none;border:none;padding:.75em 1em;border-radius:20px;cursor:pointer}
+button[aria-pressed=true]{background:#ddfff5;color:#053848}
+@media(max-width:500px){button{padding:.7em .5em}}
+</style>
+<nav aria-label="Dive views"></nav>
+<script type="module" src="./reef-life.js"></script>
+</html>
