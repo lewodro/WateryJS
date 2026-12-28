@@ -733,6 +733,7 @@ export async function createSeasonalIce({kind='lake',seed=6138,quality='high',br
     return release
   }
   function update(seconds){
+    if(!Number.isFinite(seconds))throw new RangeError('Expected finite seconds')
     elapsed.value=Math.min(2,Math.max(0,seconds-release))
     advance.value=ramp(0,.19,seconds-split)
     damage.value=ramp(0,.29,seconds-release)

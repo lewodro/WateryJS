@@ -35,6 +35,7 @@ test('loads can be replayed and thicker ice resists failure',async t=>{
   assert.equal(ice.step(0,0),Infinity)
   assert.equal(ice.update(1),0)
   assert.throws(()=>ice.step(NaN,0),RangeError)
+  for(const seconds of [NaN,Infinity,-Infinity,undefined])assert.throws(()=>ice.update(seconds),RangeError)
 })
 
 test('seasonal presets reject invalid setup',async()=>{
