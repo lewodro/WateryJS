@@ -68,6 +68,20 @@ test('inclusions stay inside both slab boundaries and host materials remain owne
   ice.dispose()
 })
 
+test('clear ice refuses malformed slabs, marks and optical constants',async()=>{
+  await assert.rejects(createClearIce({...meta,marks:null}),TypeError)
+  for(const patch of [
+    {size:0},{size:Infinity},{seed:null},{seed:NaN},
+    {marks:{...meta.marks,thickness:0}},
+    {marks:{...meta.marks,cuts:[[0,0,1]]}},
+    {marks:{...meta.marks,faults:[[0,0,1,2,NaN]]}},
+    {marks:{...meta.marks,chips:[[0,0,1,2,3]]}},
+    {marks:{...meta.marks,air:[[0,0,0,1,NaN]]}},
+    {loss:[1,2]},{loss:'abc'},{loss:[1,2,NaN]},
+    {fog:[null,0,0]},{fog:null}
+  ])await assert.rejects(createClearIce({...meta,...patch}),RangeError)
+})
+
 test('transport fans contain six populated strata and remain below the ice',()=>{
   const boles=meta.wood.filter(row=>row[6]>=.028)
   assert.equal(boles.length,1202)

@@ -2,10 +2,19 @@ import {iceMarks} from './marks.js'
 export {iceMarks}
 import {createWaterGrain} from '../microstructure.js'
 
+const triple=value=>value!=null&&value.length===3&&Array.from(value).every(Number.isFinite)
+const rows=(value,min,max)=>Array.isArray(value)&&value.every(
+  row=>row!=null&&row.length>=min&&row.length<=max&&Array.from(row).every(Number.isFinite))
+
 /** Horizontal slab, metres, y=0. Uses WebGPURenderer on either backend. */
 export async function createClearIce({seed=6138,marks=iceMarks({seed}),size=160,
   loss=[.71,.19,.135],fog=[.002,.103,.155],light,n}={}){
-  if(!(size>0&&Number.isFinite(size)&&marks.thickness>0&&marks.thickness<2))throw RangeError('Invalid slab')
+  if(!Number.isFinite(seed)||!(size>0&&Number.isFinite(size)))throw RangeError('Invalid slab')
+  if(!marks||typeof marks!=='object')throw TypeError('Expected ice marks')
+  if(!(marks.thickness>0&&marks.thickness<2)||
+     !rows(marks.cuts,4,5)||!rows(marks.faults,4,5)||!rows(marks.air,5,5)||!rows(marks.chips,3,4))
+    throw RangeError('Invalid ice marks')
+  if(!triple(loss)||!triple(fog))throw RangeError('Expected three loss and fog values')
   if(light&&(!Number.isInteger(n)||n<=0||light.length!==3*n*n))throw RangeError('Expected three light planes')
   const T=await import('three/webgpu')
   const {Fn,Loop,uv,vec3,vec4,float,positionLocal,positionWorld,cameraPosition,modelWorldMatrix,modelWorldMatrixInverse,
