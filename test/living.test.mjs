@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Mesh, PlaneGeometry, BufferAttribute } from 'three'
 import { raisedFronds } from '../src/living/fronds.js'
+import { movingCarpet } from '../src/living/layers.js'
 import { advectFilm } from '../src/living/film.js'
 import { runoff } from '../src/living/foam.js'
 import * as living from 'wateryjs/living'
@@ -73,6 +74,24 @@ test('raised fronds stay attached to both triangles and follow openings', () => 
   fronds.dispose()
   grid.dispose()
   mesh.material.dispose()
+})
+
+test('a moving carpet rejects non-finite touches, dents and time', () => {
+  const geometry = new PlaneGeometry(2,2,4,4).rotateX(-Math.PI/2)
+  const carpet = movingCarpet({ mesh: new Mesh(geometry), dispose(){ geometry.dispose() } },4)
+  const position = geometry.attributes.position, original = position.array.slice()
+  assert.throws(()=>carpet.touch(NaN,0),RangeError)
+  assert.throws(()=>carpet.touch(0,Infinity),RangeError)
+  carpet.touch(.2,.3)
+  assert.throws(()=>carpet.update(NaN),RangeError)
+  assert.deepEqual(position.array,original)
+  for(const args of [[0,0,0,.01],[0,0,NaN,.01],[NaN,0,1,.01],[0,0,1,Infinity]])
+    assert.throws(()=>carpet.dent(...args),RangeError)
+  assert.deepEqual(position.array,original)
+  carpet.update(.016)
+  assert.ok(position.array.every(Number.isFinite))
+  assert.notDeepEqual(position.array,original)
+  carpet.dispose()
 })
 
 test('a partial wash reaches only the newly crossed rows', () => {

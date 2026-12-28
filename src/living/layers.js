@@ -103,6 +103,7 @@ export function movingCarpet(layer,cells,blades){
   const touches=new Float32Array(3*12)
   let next=0, active=false
   function touch(x,z) {
+    if(!Number.isFinite(x)||!Number.isFinite(z))throw new RangeError('Expected finite touch coordinates')
     touches[next++]=x
     touches[next++]=z
     touches[next++]=1
@@ -110,6 +111,7 @@ export function movingCarpet(layer,cells,blades){
     active=true
   }
   function update(dt) {
+    if(!Number.isFinite(dt))throw new RangeError('Expected finite seconds')
     if(!active){
       if(dirty) raised?.sync()
       dirty=false
@@ -149,6 +151,7 @@ export function movingCarpet(layer,cells,blades){
     p.needsUpdate=true
   }
   function dent(x,z,radius,depth){
+    if(![x,z,radius,depth].every(Number.isFinite)||!(radius>0))throw new RangeError('Invalid dent')
     dirty=true
     for(let i=0;i<base.length;i+=3){
       const d=(base[i]-x)**2+(base[i+2]-z)**2
