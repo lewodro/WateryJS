@@ -65,6 +65,10 @@ export function runoff(height,n,size=6){
 }
 
 export function createClingingFoam({size=6,quality='high',seed=6,height=()=>0,segments=quality==='low'?160:320}={}){
+  if(!(Number.isFinite(size)&&size>0))throw new RangeError('Expected a positive finite size')
+  if(quality!=='low'&&quality!=='high')throw new RangeError('Expected low or high quality')
+  if(!Number.isFinite(seed))throw new RangeError('Expected a finite seed')
+  if(typeof height!=='function')throw new TypeError('height must be a function')
   if(!Number.isInteger(segments)||segments<2) throw new RangeError('Expected at least two foam segments')
   const low=quality==='low',n=segments+1
   const ctx=paint(low?768:1536), noise=noiseField(seed), rand=randomStream(seed)
@@ -104,6 +108,11 @@ export function createClingingFoam({size=6,quality='high',seed=6,height=()=>0,se
   })
   const layer=surfaceLayer(ctx.canvas,size,n-1), geo=layer.mesh.geometry
   const p=geo.attributes.position, h=new Float32Array(n*n), pore=h.slice()
+  for(let i=0;i<h.length;i++){
+    const value=height(p.getX(i),p.getZ(i))
+    if(!Number.isFinite(value)){layer.dispose();throw new RangeError('Expected finite foam height')}
+    h[i]=value
+  }
   const color=new BufferAttribute(new Float32Array(n*n*4),4)
   geo.setAttribute('color',color)
   // Interpolate gas coverage before converting to reflectance. A narrow
@@ -137,7 +146,6 @@ export function createClingingFoam({size=6,quality='high',seed=6,height=()=>0,se
   layer.mesh.add(shadow)
   for(let i=0;i<h.length;i++){
     const x=p.getX(i),z=p.getZ(i)
-    h[i]=height(x,z)
     p.setY(i,h[i]+.004)
     pore[i]=noise(x*6,z*6)*.024+rand()*.009
     coverage.setY(i,noise(x*22,z*21))
@@ -164,6 +172,7 @@ export function createClingingFoam({size=6,quality='high',seed=6,height=()=>0,se
     state.fill(i,crest)
   }
   function update(dt){
+    if(!Number.isFinite(dt))throw new RangeError('Expected finite seconds')
     paths.advance(dt,wetCell)
     state.step(dt)
     for(let i=0;i<h.length;i++){
@@ -184,7 +193,12 @@ export function createClingingFoam({size=6,quality='high',seed=6,height=()=>0,se
     p.needsUpdate=true
     color.needsUpdate=true
   }
-  return {...layer,update,washAt:state.washAt,dispose(){shade.dispose();transfer.dispose();layer.dispose()},wash:level=>{paths.stop(); state.wash(level)},surge}
+  function wash(level){
+    if(!Number.isFinite(level))throw new RangeError('Expected finite wash level')
+    paths.stop()
+    state.wash(level)
+  }
+  return {...layer,update,washAt:state.washAt,dispose(){shade.dispose();transfer.dispose();layer.dispose()},wash,surge}
 }
 
 // The continuous fault field can jump across a crack. Interpolate the

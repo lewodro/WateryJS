@@ -23,6 +23,9 @@ export function advectFilm(uv,base,time,forward=false){
 }
 
 export function createSurfaceFilm({size=6,quality='high',seed=83,warm=false}={}){
+  if(!(Number.isFinite(size)&&size>0))throw new RangeError('Expected a positive finite size')
+  if(quality!=='low'&&quality!=='high')throw new RangeError('Expected low or high quality')
+  if(!Number.isFinite(seed))throw new RangeError('Expected a finite seed')
   const low=quality==='low', ctx=paint(low?768:2048)
   const n=noiseField(seed), r=randomStream(seed)
   pixels(ctx,(x,y,data,i)=>{
@@ -73,6 +76,7 @@ export function createSurfaceFilm({size=6,quality='high',seed=83,warm=false}={})
   layer.mesh.add(raft.mesh)
   let time=5
   function update(dt){
+    if(!Number.isFinite(dt))throw new RangeError('Expected finite seconds')
     time+=dt
     raft.update(dt,time)
     advectFilm(uv.array,base,time)
