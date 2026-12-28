@@ -82,6 +82,20 @@ test('clear ice refuses malformed slabs, marks and optical constants',async()=>{
   ])await assert.rejects(createClearIce({...meta,...patch}),RangeError)
 })
 
+test('clear ice validates highlight rows before moving chips',async t=>{
+  const ice=await createClearIce({...meta,light})
+  t.after(()=>ice.dispose())
+  const flakes=ice.object.children.find(m=>m.count===meta.marks.chips.length)
+  const buffer=flakes.instanceMatrix.array,initial=buffer.slice()
+  for(const hits of [null,undefined,[0],[0,240,1],[meta.marks.chips.length,1],[-1,1],[.5,1],[0,NaN],[0,Infinity],[0,-1]])
+    assert.throws(()=>ice.update(hits),RangeError)
+  assert.deepEqual(buffer,initial)
+  ice.update([0,240])
+  assert.ok(Math.abs(buffer[0])>Math.abs(initial[0]))
+  ice.update([])
+  assert.deepEqual(buffer,initial)
+})
+
 test('transport fans contain six populated strata and remain below the ice',()=>{
   const boles=meta.wood.filter(row=>row[6]>=.028)
   assert.equal(boles.length,1202)

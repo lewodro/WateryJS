@@ -139,7 +139,14 @@ export async function createClearIce({seed=6138,marks=iceMarks({seed}),size=160,
   }
   let previous=null
   function update(hits){
+    if(!hits||typeof hits.length!=='number')throw new RangeError('Expected chip index and strength pairs')
     if(hits===previous)return
+    if(!Number.isInteger(hits.length)||hits.length%2)throw new RangeError('Expected chip index and strength pairs')
+    for(let i=0;i<hits.length;i+=2){
+      const id=hits[i],strength=hits[i+1]
+      if(!Number.isInteger(id)||id<0||id>=flakes.count||!(Number.isFinite(strength)&&strength>=0))
+        throw new RangeError('Invalid ice highlight')
+    }
     const matrices=flakes.instanceMatrix.array
     if(previous)for(let i=0;i<previous.length;i+=2){
       const offset=previous[i]*16
